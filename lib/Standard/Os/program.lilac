@@ -158,6 +158,11 @@ kill_program: function (program: Program) nothing {
     }
 }
 
+/// The number of `program`'s process, as the system shows it. Not after [release_program].
+program_number: function (program: Program) @bit32 => match PLATFORM {
+    .Windows => Windows.GetProcessId(@address_to_ptr(program.value))
+} else @truncate(program.value)
+
 /// Gives back what this program knows `program` by. That doesn't end it.
 release_program: function (program: Program) nothing {
     match PLATFORM {

@@ -201,7 +201,10 @@ WorkReport: structure {
 
             look.running.for_each((thread) {
                 if thread.is_profilers {
-                    report.profiler = done_of(thread.counts, scale).worked
+                    // One takes the samples, and one sends all to who watches.
+                    if done_of(thread.counts, scale).worked.get() -> worked: Int {
+                        report.profiler = .Some(report.profiler.get_or(0) + worked)
+                    }
                 } else {
                     report.add(thread, false, scale)
                 }
@@ -295,6 +298,7 @@ private {
                     name = system_name_of(thread)
                     own_name = Threads.ThreadName.NONE
                     is_profilers = thread.id == @atomic_load_relaxed_64(ref profilers_thread)
+                        or is_live_thread(thread.id)
                     counts = counts
                 })
             })

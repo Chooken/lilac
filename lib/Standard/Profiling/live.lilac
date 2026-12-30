@@ -1,0 +1,422 @@
+// A program's profile while it runs, for another program that shows it (`docs/profiling-plan.md`, "Live"). The
+// other one only reads: nothing it says reaches this program, but that it has gone.
+//
+// One thread does all of that. While nobody watches it sleeps in the system and nothing is recorded.
+// `live_lock` is held while it looks at a recording and by whoever begins or ends one, so none ends
+// under its hands. It isn't held while something is written.
+
+using Standard
+using Standard.Bytes as Bytes
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Os as Os
+using Standard.Sync as Sync
+
+/// Lets other programs of the same user watch this one while it runs: `lilac profile --live=<number>`, with the
+/// number of its process, or any other viewer that `Profile`'s `LiveConnection` is in. It ends when what it
+/// gives drops, so keep that for as long as others may watch.
+///
+///     _live: Profiling.LiveAccess = Profiling.allow_live()
+///     play()
+///
+/// While nobody watches, that is one thread that sleeps. When somebody comes, a recording begins with samples of
+/// all threads, unless there is a [Recording] already, which they see then. It ends when they go. A
+/// [start] of the program's own ends it too, and they see that one.
+///
+/// A viewer can't do anything but look, and one that is slow or gone keeps nobody waiting: it misses the oldest
+/// records then, and is told how many. Still, whoever may look sees names, paths and numbers of
+/// the program, so leave this out of what you give to others.
+///
+/// In a library that a program loaded nothing happens: the program decides. The same when it is allowed already.
+allow_live: function () access: LiveAccess {
+    access = LiveAccess { is_first = false }
+
+    if has_host() {
+        return
+    }
+
+    live_lock.lock_briefly()
+
+    if @atomic_load_32(ref live_state) == LIVE_OFF {
+        access.is_first = begin_live()
+    }
+
+    live_lock.unlock()
+
+    if access.is_first and @atomic_load_32(ref has_live_hook) == 0x0 {
+        @atomic_store_32(ref has_live_hook, 0x1)
+        Io.at_exit(ref finish_live)
+    }
+}
+
+/// While it is there others may watch this program: see [allow_live].
+LiveAccess: structure {
+    private {
+        is_first: Bool
+    }
+
+    /// Whether others can watch: not in a loaded library, and not where the system refused what it takes.
+    is_on: function (self: readonly LiveAccess) Bool => @atomic_load_32(ref live_state) != LIVE_OFF
+
+    /// Ends it now, before it drops. Who watches still gets the end.
+    end: function (self: LiveAccess) nothing {}
+
+    @on_drop: function (self) nothing {
+        if self.is_first {
+            end_live()
+        }
+    }
+}
+
+/// What the pipe of a program that lets others watch is for, as [Os.open_served_pipe] wants it.
+LIVE_PURPOSE: @byte_buffer => "lilac-profile"
+
+private {
+    /// What `live_state` says of the thread: there is none, it waits for somebody, or somebody watches.
+    LIVE_OFF: @bit32 => 0x0
+    LIVE_WAITS: @bit32 => 0x1
+    LIVE_SENDS: @bit32 => 0x2
+
+    /// How often it sends what is new, in nanoseconds.
+    LIVE_INTERVAL: @bit64 => 0x5F5E100
+
+    /// How long a program that ends waits for who watches to take the rest, in nanoseconds.
+    LIVE_PATIENCE: Int => 500000000
+
+    /// As `lilac profile` asks for: all there is that costs next to nothing.
+    LIVE_SAMPLES: Int => 1000
+    LIVE_BYTES_PER_ALLOCATION: Int => 0x80000
+
+    /// Held to begin or end a recording, and by the thread while it reads one.
+    live_lock: Sync.RawMutex
+
+    live_state: @bit32 = 0x0
+
+    /// 1 when the thread is to end what it does, and until when it may take for that.
+    live_ends: @bit32 = 0x0
+    live_deadline: @bit64 = 0x0
+
+    has_live_hook: @bit32 = 0x0
+
+    /// Whether the recording that goes on is one that began because somebody watches. With `live_lock` held.
+    is_live_recording: Bool = false
+
+    /// The thread, which is in no recording.
+    live_thread_id: @bit64 = 0x0
+
+    is_live_thread: function (id: @bit64) Bool => @atomic_load_64(ref live_thread_id) == id
+
+    LiveServer: structure {
+        served: Os.ServedPipe
+        thread: Optional[Os.HelperThread]
+    }
+
+    live_server: LiveServer = LiveServer {
+        served = Os.ServedPipe { listening = Os.Handle { value = 0x0 }, reader = .None }
+        thread = .None
+    }
+
+    live: function () ref LiveServer => ref live_server as ref unknown as ref LiveServer
+
+    set_live_recording: function (is_live: Bool) nothing {
+        is_own: ref Bool = ref is_live_recording as ref unknown as ref Bool
+        is_own = is_live
+    }
+
+    /// With `live_lock` held.
+    begin_live: function () has_begun: Bool {
+        has_begun = false
+
+        live().served = Os.serve_pipe(LIVE_PURPOSE) else {
+            return
+        }
+
+        @atomic_store_32(ref live_ends, 0x0)
+        @atomic_store_32(ref live_state, LIVE_WAITS)
+
+        helper: Os.HelperThread = Os.unsafe_spawn_helper(ref run_live) else {
+            @atomic_store_32(ref live_state, LIVE_OFF)
+            Os.stop_serving(live().served, LIVE_PURPOSE)
+            return
+        }
+
+        live().thread = .Some(helper)
+        has_begun = true
+    }
+
+    /// Asks the thread to end, and gives who watches a moment for what is left.
+    ask_live_to_end: function () nothing {
+        deadline: @bit64 = @i_add_64(Os.monotonic_nanos(), (LIVE_PATIENCE as Int64) as @bit64)
+        @atomic_store_64(ref live_deadline, deadline)
+        @atomic_store_32(ref live_ends, 0x1)
+        Os.wake_all(ref live_ends)
+    }
+
+    end_live: function () nothing {
+        ask_live_to_end()
+
+        loop {
+            state: @bit32 = @atomic_load_32(ref live_state)
+
+            if state == LIVE_OFF {
+                break
+            }
+
+            // It waits for somebody to come, however long that takes.
+            if state == LIVE_WAITS {
+                if Os.open_served_pipe(LIVE_PURPOSE, Os.process_number()) -> pipe: Os.Pipe {
+                    Os.close_pipe(pipe)
+                }
+            }
+
+            Os.wait_on_address_timeout(ref live_state, state, 0x989680)
+        }
+
+        if live().thread.get() -> helper: Os.HelperThread {
+            Os.join_helper(helper)
+        }
+
+        live().thread = .None
+    }
+
+    /// When the program ends. Who watches still gets the end, if they take it soon.
+    finish_live: function () nothing {
+        if @atomic_load_32(ref live_state) == LIVE_OFF {
+            return
+        }
+
+        ask_live_to_end()
+        began: Int = now()
+
+        loop {
+            state: @bit32 = @atomic_load_32(ref live_state)
+
+            if state != LIVE_SENDS {
+                break
+            }
+
+            if now() - began > LIVE_PATIENCE * 2 {
+                return
+            }
+
+            Os.wait_on_address_timeout(ref live_state, state, 0x989680)
+        }
+
+        Os.remove_served_name(LIVE_PURPOSE)
+    }
+
+    is_live_over: function () Bool => @atomic_load_32(ref live_ends) != 0x0
+
+    is_live_late: function () Bool =>
+        is_live_over()
+        and @i_greater_than_u_64(Os.monotonic_nanos(), @atomic_load_64(ref live_deadline))
+
+    set_live_state: function (state: @bit32) nothing {
+        @atomic_store_32(ref live_state, state)
+        Os.wake_all(ref live_state)
+    }
+
+    run_live: function (_nothing: ref unknown) nothing {
+        @atomic_store_64(ref live_thread_id, Os.current_thread_id())
+
+        loop if not is_live_over() {
+            Os.wait_for_reader(ref live().served) else {
+                break
+            }
+
+            if is_live_over() {
+                break
+            }
+
+            set_live_state(LIVE_SENDS)
+            send_live(ref live().served)
+            Os.end_reader(ref live().served)
+
+            if not is_live_over() {
+                set_live_state(LIVE_WAITS)
+            }
+        }
+
+        Os.stop_serving(live().served, LIVE_PURPOSE)
+        @atomic_store_64(ref live_thread_id, 0x0)
+        set_live_state(LIVE_OFF)
+    }
+
+    /// Sends the recording to who came, until it, they or the program ends.
+    send_live: function (served: ref Os.ServedPipe) nothing {
+        pipe: Os.Pipe = served.reader.get() else {
+            return
+        }
+
+        records: LiveRecords = LiveRecords.make(OUTSIDE) else {
+            return
+        }
+
+        number: @bit32 = begin_watching(OUTSIDE) else {
+            return
+        }
+
+        send_recording(pipe, number, ref records, ref served)
+        end_watching(OUTSIDE, number)
+    }
+
+    /// Until it is over, or they are gone.
+    send_recording: function (
+        pipe: Os.Pipe,
+        number: @bit32,
+        records: ref LiveRecords,
+        served: ref Os.ServedPipe
+    ) nothing {
+        sender: LiveSender =
+            LiveSender { pipe = pipe, writer = LiveWriter.new(OUTSIDE, number) }
+        sender.send_all(ref records, ref served) else {
+            return
+        }
+    }
+
+    /// Has `watcher` see the recording that goes on, from the oldest record that is left. When there is none one
+    /// begins. Fails when there is such a watcher already.
+    begin_watching: function (watcher: Int) number: @bit32 else nothing {
+        live_lock.lock_briefly()
+
+        if current_recording() == 0x0 {
+            options: RecordingOptions = RecordingOptions.DEFAULT
+            options.samples_per_second = LIVE_SAMPLES
+            options.bytes_per_allocation_sample = LIVE_BYTES_PER_ALLOCATION
+            options.watches_waits = true
+            set_live_recording(begin_with(options))
+        }
+
+        number = current_recording()
+        has_begun: Bool = begin_stream(watcher)
+        live_lock.unlock()
+
+        if not has_begun {
+            fail
+        }
+    }
+
+    /// The last one ends the recording, if it began because of them.
+    end_watching: function (watcher: Int, number: @bit32) nothing {
+        live_lock.lock_briefly()
+
+        if current_recording() == number {
+            end_stream(watcher)
+            recorder_lock.lock_briefly()
+            is_watched: Bool = stream_of(OUTSIDE).is_on or stream_of(INSIDE).is_on
+            recorder_lock.unlock()
+
+            if not is_watched {
+                end_live_recording()
+            }
+        }
+
+        live_lock.unlock()
+    }
+
+    /// Ends the recording if it began because somebody watches. With `live_lock` held.
+    end_live_recording: function () nothing {
+        if is_live_recording {
+            set_live_recording(false)
+            end_all(true)
+        }
+    }
+
+    /// How one viewer is told.
+    LiveSender: structure {
+        pipe: Os.Pipe
+        writer: LiveWriter
+
+        send_all: function (
+            self,
+            records: ref LiveRecords,
+            served: ref Os.ServedPipe
+        ) nothing else why: Os.Error {
+            _quiet: Quiet = Quiet.begin()
+
+            loop {
+                // Before it looks: so the last look is after that.
+                is_last: Bool = is_live_over()
+                state: CopyState = self.writer.look(ref records)
+                self.send_sections() else fail
+
+                if state != .HasEnded {
+                    self.send(records.bytes()) else fail
+                    self.writer.close_look(state)
+                    self.send_sections() else fail
+                }
+
+                Os.refuse_readers(ref served)
+
+                if state == .HasEnded or is_last and state == .CaughtUp {
+                    break
+                }
+
+                if state == .CaughtUp {
+                    Os.wait_on_address_timeout(ref live_ends, 0x0, LIVE_INTERVAL)
+                }
+            }
+
+            self.writer.end_section(SECTION_END)
+            self.send_sections() else fail
+            self.wait_until_taken(served) else fail
+        }
+
+        private {
+            send_sections: function (self) nothing else why: Os.Error {
+                self.send(self.writer.sections.bytes.get_unsafe_slice()) else fail
+                self.writer.sections.bytes.clear()
+            }
+
+            /// Writes all of it, as quickly as they read. Fails when they are gone, or the program's end can't wait
+            /// for them any longer.
+            send: function (self, bytes: UnsafeSlice[Byte]) nothing else why: Os.Error {
+                sent: Int = 0
+                loop if sent < bytes.get_count() {
+                    rest: UnsafeSlice[Byte] = bytes.slice(Range.of(sent, bytes.get_count()))
+                    count: @bit_native = Os.write_pipe(
+                        self.pipe,
+                        ref rest.base() as ref unknown,
+                        rest.get_count() as @bit_native
+                    ) else -> problem: Os.Error {
+                        self.wait_for_room(problem) else fail
+                        continue
+                    }
+
+                    sent += count as Int
+                }
+            }
+
+            wait_for_room: function (self, problem: Os.Error) nothing else why: Os.Error {
+                if problem != .WouldBlock and problem != .Interrupted or is_live_late() {
+                    why = problem
+                    fail
+                }
+
+                Os.wait_for_pipes(.Some(self.pipe), .None, .None, 0x32)
+            }
+
+            /// Closing the pipe can lose what they haven't read, so it waits a moment until they have gone
+            /// themselves. A program that ends doesn't: its pipe lasts until it is read.
+            wait_until_taken: function (
+                self,
+                served: readonly Os.ServedPipe
+            ) nothing else why: Os.Error {
+                loop {
+                    Os.flush_pipe(self.pipe) else -> problem: Os.Error {
+                        self.wait_for_room(problem) else fail
+                        continue
+                    }
+
+                    break
+                }
+
+                waited: Int = 0
+                loop if not is_live_over() and waited < 50 and not Os.has_reader_left(served) {
+                    Os.wait_on_address_timeout(ref live_ends, 0x0, 0x989680)
+                    waited += 1
+                }
+            }
+        }
+    }
+}

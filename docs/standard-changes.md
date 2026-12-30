@@ -1062,3 +1062,14 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Fixed.** A program with raw keys (`Terminal.RawMode`) that had started a thread before got an `E103` in `Standard`'s own code.
 - **Why.** Roadmap 33.6, `docs/profiling-plan.md`.
 - **Tests.** `crates/lilac-cli/tests/profile_command.rs`, `tests/profile`'s `Telling/comparing`, `tests/standard`'s `Os/process_work`, `globals.rs`.
+
+## A profile while the program runs
+
+- **What.** `Profiling.allow_live()` lets other programs of the same user watch this one, for as long as its `LiveAccess` lives, and `Profiling.OwnView` is the same for a panel of the program's own. A program that `lilac profile` built and somebody
+  starts by hand can always be watched.
+- **In `Profile`.** `LiveConnection` (`open` with a process's number, `read`, `processes`), `LiveProcess`, `LiveError`, `LiveProfile` and `MemoryMoment`. `SavedProfile` reads what came over the pipe too.
+- **In `Standard.Os`.** `serve_pipe`, `wait_for_reader`, `refuse_readers`, `has_reader_left`, `end_reader`, `stop_serving`, `open_served_pipe`, `open_served` and `next_served`: a pipe that another program of the same user finds by a process's number.
+  `unsafe_spawn_helper` and `join_helper`: a thread that counts for nothing. `process_path`: which program a process runs.
+- **Changed.** `List.add_view` makes room for twice as many when it has to grow, as `add_slice` does. Many small ones copied everything each time.
+- **Why.** Roadmap 33.7, `docs/profiling-plan.md`.
+- **Tests.** `tests/profile`'s `Living`, `tests/standard`'s `Os/served_pipe` and `Memory/memory_view`, `tests/run/deadlock_while_watchable`, `shared_library.rs`.

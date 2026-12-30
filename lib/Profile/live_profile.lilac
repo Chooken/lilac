@@ -1,0 +1,591 @@
+// `LiveProfile`: a profile that still grows, while the program that it is of runs.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+/// What a program that still runs notes of itself. Give it the bytes as they come, from a [LiveConnection] or anything
+/// else, and ask it again and again:
+///
+///     profile: LiveProfile = LiveProfile.new()
+///
+///     loop if connection.read(500) -> bytes: List[Byte] {
+///         profile.add(bytes.view()) else -> error: ProfileError { ... }
+///         print_line($"{profile.functions(folder)}")
+///     }
+///
+/// [functions] and [parts] are about the whole recording, and are added up while it comes. So to ask
+/// takes as long as there are different calls and places, however long the program has run. [timeline] is about a
+/// stretch of time, and takes as long as there is in it.
+///
+/// Those stretches can go back as far as there is memory for: see [LiveProfile.keeping]. What is about the whole
+/// recording stays right when the oldest records have gone.
+///
+/// Nothing in it is believed. When something can't be, [add] fails, now and from then on.
+LiveProfile: structure {
+    /// How many records the program had to give up before it could send them, since whoever read was too slow. They
+    /// are in nothing here.
+    missed: Int
+    /// Whether the program said that it is over. When the bytes end before that, it was ended from outside.
+    is_over: Bool
+    /// The program's memory over time, about once a second.
+    memory_over_time: List[MemoryMoment]
+
+    private {
+        sections: ProfileSections
+        has_begun: Bool
+        problem: Optional[ProfileError]
+        /// The beginning of a section whose end hasn't come.
+        rest: List[Byte]
+        /// How many bytes came before `rest`.
+        read: Int
+        /// How many of names, threads and calls, which are never given up.
+        kept: Int
+        checked_calls: Int
+
+        store: LiveStore
+        logs: List[LiveLog]
+        /// The place of each log in `logs`.
+        known_logs: Map[Uint64, Int]
+        sums: LiveSums
+        names: Optional[FunctionNames]
+        folder: String
+    }
+
+    /// One of nothing yet, that keeps 256 MiB of records: about eight million parts, or a day of a busy thread's
+    /// samples.
+    new: function () LiveProfile => LiveProfile.keeping(0x10000000)
+
+    /// One that keeps about `most_memory` bytes of records.
+    keeping: function (most_memory: Int) LiveProfile => LiveProfile {
+        missed = 0
+        is_over = false
+        memory_over_time = List[MemoryMoment].new()
+        sections = ProfileSections.new()
+        has_begun = false
+        problem = .None
+        rest = List[Byte].new()
+        read = 0
+        kept = 0
+        checked_calls = 0
+        store = LiveStore.new(most_memory)
+        logs = List[LiveLog].new()
+        known_logs = Map[Uint64, Int].new()
+        sums = LiveSums.new()
+        names = .None
+        folder = ""
+    }
+
+    /// Takes in the next bytes, as many as there are. They can end anywhere.
+    add: function (self, bytes: MemoryView[Byte]) nothing else error: ProfileError {
+        if self.problem.is_none() {
+            self.take_in(bytes) else -> problem: ProfileError {
+                // What nobody has looked at yet could lead anywhere.
+                self.sections.calls.remove_range(
+                    Range.of(self.checked_calls, self.sections.calls.get_count())
+                )
+                self.problem = .Some(problem)
+                error = problem
+                fail
+            }
+
+            return
+        }
+
+        error = self.problem.get_or(.NotAProfile)
+        fail
+    }
+
+    /// How many of the bytes until now are whole sections. The rest is the beginning of the next one. Whoever keeps
+    /// the bytes in a file and stops can end it there, and with the five bytes `7, 0, 0, 0, 0`.
+    whole_bytes: function (self: readonly LiveProfile) Int => self.read
+
+    /// Which program it is, and where it runs.
+    program: function (self: readonly LiveProfile) ProgramFacts => self.sections.program
+
+    /// How many nanoseconds of the recording there are until now.
+    length: function (self: readonly LiveProfile) Int =>
+        self.sections.clock.nanos_at(self.sections.clock.looked).max(0)
+
+    /// What the recording costs the program, and what it had to give up: more than [missed], since it only keeps so
+    /// much itself.
+    recorder: function (self: readonly LiveProfile) Profiling.RecorderUse => self.sections.recorder
+
+    /// What the samples cost it.
+    sampler: function (self: readonly LiveProfile) Profiling.SamplerUse => self.sections.sampler
+
+    /// Its memory, as it was less than about a second ago.
+    memory: function (self: readonly LiveProfile) Optional[Profiling.MemoryReport] =>
+        self.sections.memory
+
+    /// Who allocates, as it was about a second ago at most. The tracks of its threads are those of [timeline].
+    allocations: function (self: readonly LiveProfile) allocations: Profiling.AllocationReport {
+        allocations = self.sections.allocations
+        TimelineMaker.of(self.sections).find_tracks(ref allocations.threads)
+    }
+
+    /// How much each thread worked, as the system counts it, and like [allocations] otherwise.
+    work: function (self: readonly LiveProfile) work: Optional[Profiling.WorkReport] {
+        work = self.sections.work
+
+        if work.get_ref() -> found: ref Profiling.WorkReport {
+            TimelineMaker.of(self.sections).find_workers(ref found.threads)
+        }
+    }
+
+    /// How long the threads worked in each function since the recording began: see [FunctionTimes.of_folder], and
+    /// [FunctionTimes.of] for a `folder` of "".
+    ///
+    /// The first time it reads the names out of the program and its libraries, which can take a second. After that
+    /// only those of calls that are new.
+    functions: function (self, folder: readonly String) FunctionTimes =>
+        self.function_work(folder).times
+
+    /// [functions], and who called whom. For a stretch of time or some threads alone, keep a [FunctionNames] of
+    /// your own and give it the [timeline] of that stretch:
+    ///
+    ///     names: FunctionNames = FunctionNames.new(profile.program().written_at, folder)
+    ///     work: FunctionWork = names.work(profile.timeline(start, end), WorkFilter.ALL.on_track(0))
+    function_work: function (self, folder: readonly String) work: FunctionWork {
+        self.prepare_names(folder)
+        none: List[Profiling.CodeFile] = List[Profiling.CodeFile].new()
+        names: ref FunctionNames = ref self.names.get_ref_unchecked()
+
+        if self.sections.files.read() -> files: readonly List[Profiling.CodeFile] {
+            work = names.work_of(self.sections.calls, files, self.sums.work)
+        } else {
+            work = names.work_of(self.sections.calls, none, self.sums.work)
+        }
+    }
+
+    /// [functions], from the moment `start` until `end`, in nanoseconds since the recording began.
+    functions_between: function (
+        self,
+        start: Int,
+        end: Int,
+        folder: readonly String
+    ) times: FunctionTimes {
+        self.prepare_names(folder)
+        samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+        clock: ProfileClock = self.sections.clock
+        first: Uint64 = clock.ticks_at(start)
+        // A sample says where a thread was before it, so the next ones are about the stretch too.
+        last: Uint64 = clock.looked.min(clock.ticks_at(end.saturating_add(LONGEST_LOOK)))
+
+        index: Int = 0
+        loop if index < self.store.blocks.get_count() {
+            block: readonly LiveBlock = ref self.store.blocks.read(index)
+
+            if block.sample_count > 0 and block.records.get_count() > 0 and block.from <= last
+                    and block.to >= first {
+                self.sums.add_samples(ref samples, block, start, end, self.sections)
+            }
+
+            index += 1
+        }
+
+        // The thread that takes them can have had another log meanwhile.
+        samples.sort_by((a, b) => a.at < b.at)
+        sums: WorkSums = WorkSums.new()
+
+        samples.view().for_each((sample) {
+            sums.add(sample)
+        })
+
+        none: List[Profiling.CodeFile] = List[Profiling.CodeFile].new()
+        names: ref FunctionNames = ref self.names.get_ref_unchecked()
+
+        if self.sections.files.read() -> files: readonly List[Profiling.CodeFile] {
+            times = names.work_of(self.sections.calls, files, sums).times
+        } else {
+            times = names.work_of(self.sections.calls, none, sums).times
+        }
+    }
+
+    /// The parts of all threads since the recording began, those that go on with what they took until now. Tracks that
+    /// are no threads are only in [timeline].
+    parts: function (self: readonly LiveProfile) PartTree =>
+        self.sums.tree(self.logs, self.length(), self.sections.names)
+
+    /// Everything from the moment `start` until `end`, in nanoseconds since the recording began. A part that began
+    /// before is cut off there. Where records are gone already it begins with the oldest that are left.
+    timeline: function (
+        self: readonly LiveProfile,
+        start: Int,
+        end: Int
+    ) timeline: Profiling.Timeline {
+        clock: ProfileClock = self.sections.clock
+        clock.looked = clock.looked.min(clock.ticks_at(end))
+        last: Int = end.min(self.length())
+        first: Uint64 = clock.ticks_at(start)
+        maker: TimelineMaker = TimelineMaker.until(self.sections, clock, last)
+        blocks: List[ProfileBlock] = List[ProfileBlock].new()
+        bytes: List[Byte] = List[Byte].new()
+
+        index: Int = 0
+        loop if index < self.store.blocks.get_count() {
+            block: readonly LiveBlock = ref self.store.blocks.read(index)
+
+            if block.from <= clock.looked
+                    and block.records.get_count() > 0
+                    and (block.to >= first or self.is_open(block, self.store.dropped + index)) {
+                blocks.add(ProfileBlock {
+                    log = block.log
+                    sequence = block.sequence
+                    thread = block.thread
+                    first = 0
+                    start = bytes.get_count()
+                    count = block.get_count()
+                })
+
+                bytes.add_view(block.records.view())
+            }
+
+            index += 1
+        }
+
+        // What can't be read was found when it came, but for times that together are too long: then what
+        // there is stays.
+        maker.read_blocks(bytes, blocks) else {
+            timeline = maker.finish_from(start.max(0))
+            return
+        }
+
+        timeline = maker.finish_from(start.max(0))
+    }
+
+    private {
+        /// Larger ones are damage: a program sends at most 1 MiB of records at once, and 16 for all calls there can be.
+        LARGEST_SECTION: Int => 0x4000000
+
+        /// As much of what is never given up as is taken in.
+        MOST_KEPT: Int => 0x20000000
+
+        take_in: function (
+            self,
+            bytes: MemoryView[Byte]
+        ) nothing else error: ProfileError {
+            all: List[Byte] = self.rest
+            all.add_view(bytes)
+            self.rest.clear()
+            done: Int = 0
+
+            if not self.has_begun {
+                if all.get_count() < 12 {
+                    self.rest.add_view(all.view())
+                    return
+                }
+
+                head: ByteReader = ByteReader.of(all.view())
+                read_profile_head(ref head) else fail
+                self.has_begun = true
+                done = 12
+            }
+
+            loop if all.get_count() - done >= 5 and not self.is_over {
+                input: ByteReader = ByteReader.of(all.view_range(Range.of(done, done + 5)))
+                kind: Byte = input.byte() else {
+                    return
+                }
+
+                size: Uint32 = input.uint32() else {
+                    return
+                }
+
+                start: Int = done + 5
+                end: Int = start + size.to_int_wrapping()
+
+                if end - start > LARGEST_SECTION {
+                    error = .Damaged(ByteError { at = self.read + done, problem = .TooLarge })
+                    fail
+                }
+
+                if end > all.get_count() {
+                    break
+                }
+
+                self.take_section(
+                    kind,
+                    all.view_range(Range.of(start, end))
+                ) else -> wrong: ByteError {
+                    error = .Damaged(ByteError {
+                        at = self.read + start + wrong.at
+                        problem = wrong.problem
+                    })
+                    fail
+                }
+
+                done = end
+            }
+
+            self.read += done
+            self.rest.add_view(all.view_range(Range.of(done, all.get_count())))
+        }
+
+        take_section: function (
+            self,
+            kind: Byte,
+            bytes: MemoryView[Byte]
+        ) nothing else error: ByteError {
+            input: ByteReader = ByteReader.of(bytes)
+
+            if kind == 3 or kind == 4 or kind == 12 {
+                self.kept += bytes.get_count()
+
+                if self.kept > MOST_KEPT {
+                    error = ByteError { at = 0, problem = .TooLarge }
+                    fail
+                }
+            }
+
+            match kind {
+                5 => {
+                    // The whole of a block, as in a file.
+                    self.sections.blocks.clear()
+                    self.sections.take_section(5, ref input, 0) else fail
+                    self.add_records(self.sections.blocks.get(0), bytes) else fail
+                }
+                7 => {
+                    // What came after the last look counts too, as in a file.
+                    self.end_look() else fail
+                    self.is_over = true
+                }
+                13 => {
+                    before: Optional[List[Profiling.CodeFile]] = self.sections.files
+                    self.sections.take_section(13, ref input, 0) else fail
+
+                    // Calls name them by their places.
+                    if self.count_files() < count_in(before) {
+                        self.sections.files = before
+                        error = ByteError { at = 0, problem = .BadNumber }
+                        fail
+                    }
+                }
+                32 => {
+                    block: ProfileBlock = read_live_block(ref input, 0) else fail
+                    self.add_records(block, bytes) else fail
+                }
+                33 => {
+                    missed: Int = input.int() else fail
+                    self.missed = missed.max(0)
+                    self.end_look() else fail
+                }
+            } else {
+                self.sections.take_section(kind, ref input, 0) else fail
+            }
+
+            // After it are those of the allocators, sizes and types.
+            if kind == 8 {
+                self.note_memory()
+            }
+        }
+
+        add_records: function (
+            self,
+            block: ProfileBlock,
+            bytes: MemoryView[Byte]
+        ) nothing else error: ByteError {
+            place: Int = self.logs.get_count()
+
+            if self.known_logs.read(block.log) -> known: readonly Int {
+                place = known
+            } else {
+                self.known_logs.add(block.log, place)
+
+                self.logs.add(LiveLog {
+                    number = block.log
+                    blocks = List[Int].new()
+                    counted = 0
+                    open = List[OpenPart].new()
+                })
+            }
+
+            log: ref LiveLog = ref self.logs.get(place)
+            // The one that it filled last. A log has one from the moment it is known.
+            number: Int = log.last_block()
+
+            if number >= 0 and self.store.block(number).sequence == block.sequence {
+                if self.store.block(number).get_count() != block.first {
+                    error = ByteError { at = 0, problem = .BadNumber }
+                    fail
+                }
+            } else {
+                if block.first != 0 {
+                    error = ByteError { at = 0, problem = .BadNumber }
+                    fail
+                }
+
+                number = self.store.get_end()
+                log.blocks.add(number)
+
+                self.store.blocks.add(LiveBlock {
+                    log = block.log
+                    sequence = block.sequence
+                    thread = block.thread
+                    records = List[Byte].new()
+                    from = Uint64.MAX
+                    to = 0
+                    sample_count = 0
+                    is_needed = true
+                })
+            }
+
+            size: Int = block.count * RECORD_SIZE
+            stored: ref LiveBlock = ref self.store.block(number)
+            stored.records.add_view(bytes.view(Range.of(block.start, block.start + size)))
+            self.store.size += size
+        }
+
+        /// All that came until now belongs together: it is counted.
+        end_look: function (self) nothing else error: ByteError {
+            self.check_new_calls() else fail
+
+            index: Int = 0
+            loop if index < self.logs.get_count() {
+                self.count_log(ref self.logs.get(index)) else fail
+                index += 1
+            }
+
+            self.store.give_up()
+        }
+
+        /// Counts what a log wrote until the look, block after block. The one that it fills stays.
+        count_log: function (self, log: ref LiveLog) nothing else error: ByteError {
+            loop {
+                number: Int = log.blocks.get(0)
+                block: ref LiveBlock = ref self.store.block(number)
+                log.counted = self.sums.count(
+                    ref log,
+                    ref block,
+                    log.counted,
+                    self.sections
+                ) else fail
+
+                if log.counted < block.get_count() or log.blocks.get_count() == 1 {
+                    return
+                }
+
+                sequence: Uint64 = block.sequence
+                block.is_needed = false
+                log.blocks.remove(0)
+                log.counted = 0
+
+                self.last_until(number, log)
+
+                if self.store.block(log.blocks.get(0)).sequence != sequence.wrapping_add(1) {
+                    // Those between are gone, with the ends of these. The block says what goes on.
+                    log.open.clear()
+                }
+            }
+        }
+
+        /// The parts that are open at the end of block `number` go on until the log's next block says so itself.
+        last_until: function (self, number: Int, log: readonly LiveLog) nothing {
+            if log.open.get_count() == 0 {
+                return
+            }
+
+            next: readonly LiveBlock = ref self.store.block(log.blocks.read(0))
+            input: ByteReader = ByteReader.of(next.records.view())
+            until: Uint64 = self.sections.clock.looked
+
+            loop if ProfileRecord.read(ref input) -> record: ProfileRecord {
+                if record.has_time() {
+                    until = record.ticks
+                    break
+                }
+            }
+
+            block: ref LiveBlock = ref self.store.block(number)
+            block.to = block.to.max(until)
+        }
+
+        /// Each is in one of the files that there are.
+        check_new_calls: function (self) nothing else error: ByteError {
+            file_count: Int = self.count_files()
+
+            loop if self.checked_calls < self.sections.calls.get_count() {
+                if self.sections.calls.get(self.checked_calls).file >= file_count {
+                    error = ByteError { at = 0, problem = .BadNumber }
+                    fail
+                }
+
+                self.checked_calls += 1
+            }
+        }
+
+        count_files: function (self: readonly LiveProfile) Int => count_in(self.sections.files)
+
+        count_in: function (files: readonly Optional[List[Profiling.CodeFile]]) count: Int {
+            count = 0
+
+            if files.read() -> known: readonly List[Profiling.CodeFile] {
+                count = known.get_count()
+            }
+        }
+
+        /// Whether a part may go on in the block, though nothing was written to it for long.
+        is_open: function (
+            self: readonly LiveProfile,
+            block: readonly LiveBlock,
+            number: Int
+        ) is_open: Bool {
+            is_open = false
+
+            if self.known_logs.read(block.log) -> place: readonly Int {
+                log: readonly LiveLog = ref self.logs.read(place)
+                is_open = log.open.get_count() > 0 and log.last_block() == number
+            }
+        }
+
+        note_memory: function (self) nothing {
+            memory: Profiling.MemoryReport = self.sections.memory.get() else {
+                return
+            }
+
+            // A day of them.
+            if self.memory_over_time.get_count() == MOST_MOMENTS {
+                self.memory_over_time.remove_range(Range.of(0, MOST_MOMENTS / 8))
+            }
+
+            owned: Optional[Int] = .None
+
+            if memory.owned.get() -> amount: Profiling.MemoryAmount {
+                owned = .Some(amount.now)
+            }
+
+            self.memory_over_time.add(MemoryMoment {
+                at = self.length()
+                owned = owned
+                held = memory.held.now
+                used = memory.used.now
+            })
+        }
+
+        MOST_MOMENTS: Int => 86400
+
+        prepare_names: function (self, folder: readonly String) nothing {
+            if self.names.is_none() or self.folder != folder {
+                self.names = .Some(FunctionNames.new(self.sections.program.written_at, folder))
+                self.folder = folder
+            }
+        }
+
+        /// Threads that run are looked at more often than this.
+        LONGEST_LOOK: Int => 50000000
+    }
+}
+
+/// How much memory a program had at one moment, in bytes.
+MemoryMoment: structure {
+    /// In nanoseconds since the recording began.
+    at: Int
+    /// What the system has promised it. None where the system doesn't say.
+    owned: Optional[Int]
+    /// What its allocators took from the system.
+    held: Int
+    /// What they have given out.
+    used: Int
+}

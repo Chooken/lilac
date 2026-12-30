@@ -194,7 +194,7 @@ another runtime can do the same.
 6. **`lilac profile`** (M, and `scripts/package.sh` then copies the library `Profile`, which `lilac init` writes as a commented line: agreed on 2026-12-30): build, run, say it in words, keep it, compare two. It is written in Lilac: the first tool here that
    is, built by `scripts/package.sh`, and `lilac profile` starts it. In Rust the reader would have to be written twice. *Done when* the book's chapter that makes a program
    faster uses it.
-7. **Live** (M): the same profile over a pipe while the program runs. *Done when* a second program shows the first one's functions half a
+7. **Live** (M; [done](roadmap-done.md), 33.7): the same profile over a pipe while the program runs. *Done when* a second program shows the first one's functions half a
    second later.
 8. **Waffle** (M, in its own repository; what it needs of the library is [done](roadmap-done.md), 33.8): `Waffle.Profiling` keeps the card, its kinds and its advice. The window becomes a program
    of its own too, with pages for memory, waiting and the tree. *Done when* it shows a Lilac program that has nothing of Waffle, and the editor's profiler can do all it does today.
@@ -636,3 +636,47 @@ others are one sum. A thread that a C library started can't say it: the report h
 disk. Under *Worth a look*: more than a tenth of the work waited for a core, and more than 1,000 page faults in a frame. Nothing about what the system doesn't say.
 
 **Left out:** a word on more than 100 page faults that read from a disk, since a healthy program has those when it starts for the first time. And a table of threads with `--threads`, `WorkReport`'s own: it needs a flag, and isn't built.
+
+## Live (looked up on 2026-12-30, built until 2026-12-31, step 7)
+
+A program shows what it does while it runs, to another program or in a panel of its own.
+
+| | Who connects to whom | Before somebody comes | When the reader is slow or gone | Names |
+|---|---|---|---|---|
+| [Tracy](https://github.com/wolfpld/tracy/blob/master/manual/tracy.tex) (parts read, and of its client's code) | The viewer to the program: TCP port 8086 on all of the computer's networks, and a broadcast that says so. Nobody is asked who he is | It keeps everything in memory, gigabytes. Or, when built so, nothing | It keeps on. A program that ends waits for the viewer | The viewer asks for each |
+| [Unreal's Trace](https://dev.epicgames.com/documentation/en-us/unreal-engine/trace-in-unreal-engine-5) (read) | The program to a server that somebody runs | The last 4 MB, and events that come once are kept for who comes late | Not said | With the events |
+| [`perf`](https://docs.kernel.org/userspace-api/perf_ring_buffer.html) (read, and [`perf record`](https://man7.org/linux/man-pages/man1/perf-record.1.html)) | A reader maps the kernel's ring | Nothing | What doesn't fit is lost, counted, and a record says how much | A record for each file that is loaded |
+| [.NET](https://github.com/dotnet/diagnostics/blob/main/documentation/design-docs/ipc-protocol.md) (read) | The viewer to the program: a named pipe or a socket with the process's number in its name | Nothing | The newest events are dropped | With the events |
+| [Perfetto](https://perfetto.dev/docs/concepts/buffers) (read) | The program to a service | The service's ring | Lost and counted. Names come again from time to time | Once, then numbers |
+
+Of Superluminal only the pages on its command line were found: it makes a file first. The page on Java's flight recorder that says why it streams couldn't be opened. No paper of the last years is about this.
+
+**How it works.** `Profiling.allow_live()` has one thread wait at a pipe that only this user can open: on Windows a named pipe whose rights are the owner's alone, elsewhere a socket in a folder that only the user
+may enter. No port, so nothing outside of the computer. **It goes one way**: the program reads nothing from who watches, so there is nothing to believe or to get wrong.
+
+- **While nobody watches** nothing is recorded, and the thread sleeps in the system. A program that doesn't call it is as large as before, to the byte.
+- **When somebody comes,** the recording that goes on is shown, from the oldest record that is left. Without one, one begins with samples, allocations and waits, and ends when they go.
+- **The recorder's ring is the only store.** Ten times a second the thread copies what is new, at most 256 KiB while it holds the recorder's lock, and writes it after that. So a slow viewer
+  keeps nobody waiting and takes no memory: the oldest records are used again, and the viewer is told how many it missed.
+- **Names, calls and files** come before the first record that names them, since the viewer can't ask.
+- **At the program's end** the viewer has half a second to take the rest. A viewer that goes away is noticed, and the next one can come. A second one at the same time is told that somebody watches already.
+- **A name that somebody took before** is refused: the program makes the pipe as its first or not at all, and the viewer checks that the one it reached belongs to the same user and is the process that it asked for.
+- **A socket's file** is removed when the program ends. One that was killed leaves it, and the next program that lets others watch removes those whose process is gone.
+- **The thread counts for nothing else**: not as one that could end a deadlock, not in the count that a library's end looks at, in no recording, and not for the check of globals.
+
+**The viewer** (`LiveProfile`) keeps the records as they came, 16 bytes each and 256 MiB at most, and adds up functions and parts while they come. What was added up stays right when old records go. For a stretch of time it
+builds a timeline of the blocks in it alone. A panel in the program itself takes `Profiling.OwnView` in place of the pipe, and both can look at once.
+
+**The command** (agreed on 2026-12-31). `lilac profile --live` has the terminal, so what the program prints goes to a file and is shown at the end. The program gets no input. One that needs the terminal runs in one of its own, and
+`lilac profile --live=<name or number>` watches it: each program that `lilac profile` built lets others do that when somebody starts it by hand. At the end both say what `lilac profile` says. What is kept of a program that ran already is what
+came over the pipe, 512 MiB at most.
+
+**How late it is.** Another program saw 20 parts, and the work in them, 7 to 110 ms after each began.
+
+**What it costs** (Windows, 16 cores, others working meanwhile). A part costs 0.4 to 0.7 ns while nobody watches, and 28 to 43 ns while somebody does, as in any recording. With 2,160,000 parts of four threads, 66 MB: 0.46 s to
+take them all in, functions and parts in less than 0.1 ms each time after the first, a stretch with 1,000 parts in 1.4 ms, with 110,000 in 19 ms, and all of it in 0.33 s.
+
+**What went wrong on the way.** A thread with ten million parts a second always had full blocks to send, so the blocks that others were still filling never had their turn, and the samples with them: the table stood still. Threads
+without such a backlog go first now, up to half of what one look can send. And `List.add_view` made room for exactly what came each time, so putting a timeline together copied 43 GiB for 66 MB. `lilac profile` said so. It doubles now, as `add_slice` did.
+
+**Not here:** a program of another user, or one with administrator's rights, for a viewer without them. Watching from another computer. A program that never asked for it. On Linux and macOS it only compiles so far: nobody has run it there.

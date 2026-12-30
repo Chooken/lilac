@@ -309,6 +309,7 @@ private {
                         first = ticks
                         last = ticks
                         look = 0x0
+                        sent = @array(@bit32, 2) {}
                     }
                 )
 

@@ -27,15 +27,26 @@ TimelineMaker: structure {
         waited: Int
     }
 
-    of: function (sections: readonly ProfileSections) maker: TimelineMaker {
-        clock: ProfileClock = sections.clock
+    of: function (sections: readonly ProfileSections) TimelineMaker =>
+        TimelineMaker.until(
+            sections,
+            sections.clock,
+            sections.clock.nanos_at(sections.clock.looked)
+        )
 
+    /// [of], for records until the moment that `clock` says somebody looked at, which is the moment `end`. (A tick is
+    /// longer than a nanosecond.)
+    until: function (
+        sections: readonly ProfileSections,
+        clock: ProfileClock,
+        end: Int
+    ) maker: TimelineMaker {
         maker = TimelineMaker {
             clock = clock
             names = sections.names
             timeline = Profiling.Timeline {
                 start = 0
-                end = clock.nanos_at(clock.looked).max(0)
+                end = end.max(0)
                 tracks = List[Profiling.TimelineTrack].new()
                 names = sections.names
                 parts = List[Profiling.TimelinePart].new()
@@ -82,7 +93,9 @@ TimelineMaker: structure {
 
         order: List[ProfileBlock] = blocks
         order.sort_by((a, b) =>
-                if a.log != b.log then a.log < b.log else a.sequence < b.sequence)
+                if a.log != b.log then a.log < b.log
+                else if a.sequence != b.sequence then a.sequence < b.sequence
+                else a.first < b.first)
 
         index: Int = 0
         loop if index < order.get_count() {
@@ -91,8 +104,7 @@ TimelineMaker: structure {
 
             if index > 0 {
                 last: ProfileBlock = order.get(index - 1)
-                follows =
-                    last.log == block.log and last.sequence.wrapping_add(1) == block.sequence
+                follows = block.follows(last)
 
                 if last.log != block.log {
                     self.finish_log()
@@ -104,7 +116,10 @@ TimelineMaker: structure {
                 self.waiting.clear()
             }
 
-            self.go_to_thread(block.thread)
+            if block.first == 0 {
+                self.go_to_thread(block.thread)
+            }
+
             self.read_records(bytes, block) else fail
             index += 1
         }
@@ -114,7 +129,10 @@ TimelineMaker: structure {
     }
 
     /// The timeline, once all is read.
-    finish: function (self: TimelineMaker) timeline: Profiling.Timeline {
+    finish: function (self: TimelineMaker) Profiling.Timeline => self.finish_from(0)
+
+    /// [finish], without what was over before the moment `start`. A part that began before is cut off there.
+    finish_from: function (self: TimelineMaker, start: Int) timeline: Profiling.Timeline {
         timeline = @move(self.timeline)
         timeline.numbers.sort_by((a, b) => a.at < b.at)
         timeline.frames.sort_by((a, b) => a.number < b.number)
@@ -125,6 +143,11 @@ TimelineMaker: structure {
         timeline.wakes.sort_by((a, b) => a.at < b.at)
         order_parts(ref timeline)
         end_frames(ref timeline)
+
+        if start > 0 {
+            leave_out_before(ref timeline, start)
+        }
+
         nest_parts(ref timeline)
     }
 
@@ -453,42 +476,35 @@ TimelineMaker: structure {
     }
 }
 
+/// One record of 16 bytes.
+ProfileRecord: structure {
+    ticks: Uint64
+    kind: Uint32
+    depth: Int
+    name: Uint32
+
+    read: function (input: ref ByteReader) record: ProfileRecord else error: ByteError {
+        ticks: Uint64 = input.uint64() else fail
+        what: Uint32 = input.uint32() else fail
+        name: Uint32 = input.uint32() else fail
+        record = ProfileRecord {
+            ticks = ticks
+            kind = what % 256
+            depth = (what / 256).to_int_wrapping()
+            name = name
+        }
+    }
+
+    /// Whether `ticks` is a moment by the recorder's clock.
+    has_time: function (self: readonly ProfileRecord) Bool =>
+        self.kind >= 1 and self.kind <= 4 or self.kind == 10 or self.kind == 12 or self.kind == 15
+}
+
 private {
     LONGEST: Int => 1125899906842624
 
     /// The length of a part whose end isn't known.
     NO_END: Int => -1
-
-    ProfileRecord: structure {
-        ticks: Uint64
-        kind: Uint32
-        depth: Int
-        name: Uint32
-
-        read: function (input: ref ByteReader) record: ProfileRecord else error: ByteError {
-            ticks: Uint64 = input.uint64() else fail
-            what: Uint32 = input.uint32() else fail
-            name: Uint32 = input.uint32() else fail
-            record = ProfileRecord {
-                ticks = ticks
-                kind = what % 256
-                depth = (what / 256).to_int_wrapping()
-                name = name
-            }
-        }
-
-        /// Whether `ticks` is a moment by the recorder's clock.
-        has_time: function (self: readonly ProfileRecord) Bool =>
-            match self.kind {
-            1 => true
-            2 => true
-            3 => true
-            4 => true
-            10 => true
-            12 => true
-            15 => true
-        } else false
-    }
 
     wait_kind: function (number: Int) kind: Profiling.WaitKind else nothing {
         match number {

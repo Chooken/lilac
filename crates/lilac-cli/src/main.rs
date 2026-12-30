@@ -62,7 +62,7 @@ const COMMANDS: [&str; 15] = [
 ];
 
 /// Every flag any command takes (without its `=value`), for did-you-mean.
-const FLAGS: [&str; 37] = [
+const FLAGS: [&str; 38] = [
     "--error-format",
     "--verify-ir",
     "--color",
@@ -94,6 +94,7 @@ const FLAGS: [&str; 37] = [
     "--inputs",
     "--device",
     "--compare",
+    "--live",
     "--runs",
     "--seconds",
     "--after",
@@ -131,7 +132,7 @@ fn usage() -> &'static str {
   lilac build [<file-or-dir>] [--watch[=until-input-ends]] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--nan-checks=on|off] [--frame-pointers=on|off] [--debug-info=on|off] [--check-unused=on|off] [--notes=<file>]... [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... [--all] [--seed=<n>] [--inputs=<n>] and `lilac build`'s options
-  lilac profile [<file-or-dir>] [--compare[=<program>]] [--runs=<n>] [--seconds=<n>] [--after=<n>] and `lilac build`'s options [-- <arguments>...]
+  lilac profile [<file-or-dir>] [--live[=<program>]] [--compare[=<program>]] [--runs=<n>] [--seconds=<n>] [--after=<n>] and `lilac build`'s options [-- <arguments>...]
   lilac fix [<file-or-dir>] [--check] and `lilac check`'s options
   lilac fmt [<file-or-dir>] [--check] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never]
   lilac init [<dir>] [-q|--quiet]
@@ -157,6 +158,8 @@ For tests with made-up inputs, `--seed` tries others, and `--inputs` so many.
 After a change `--compare` runs the version before and the new one in turn
 (`--runs` times each) and says whether it helped. A program without an end is
 ended after `--seconds`, or by Ctrl+C. `--after` skips the first seconds.
+`--live` shows meanwhile what it does. With the number or the name of a program
+that runs already and lets others watch it, it shows that one.
 `lilac fix` makes every fix the compiler is sure of in the project's own files
 (a missing `ref` or `using`, an old keyword), and lists the errors left.
 `--check` shows what it would do, writes nothing, and fails if there is anything.

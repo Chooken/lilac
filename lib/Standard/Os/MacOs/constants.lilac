@@ -18,6 +18,8 @@ O_EXCL: @bit32 => 0x800
 O_DIRECTORY: @bit32 => 0x100000
 
 // `fstatat` flags.
+/// Where a path that is not whole begins: in the current folder.
+AT_FDCWD: @bit32 => 0xFFFFFFFE
 AT_SYMLINK_NOFOLLOW: @bit32 => 0x20
 O_CLOEXEC: @bit32 => 0x1000000
 
@@ -180,6 +182,7 @@ EADDRINUSE: @bit32 => 0x30
 ECONNRESET: @bit32 => 0x36
 ETIMEDOUT: @bit32 => 0x3C
 ECONNREFUSED: @bit32 => 0x3D
+ECONNABORTED: @bit32 => 0x35
 ELOOP: @bit32 => 0x3E
 ENAMETOOLONG: @bit32 => 0x3F
 ENOTEMPTY: @bit32 => 0x42

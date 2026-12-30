@@ -17,6 +17,8 @@ GENERIC_READ: @bit32 => 0x80000000
 GENERIC_WRITE: @bit32 => 0x40000000
 GENERIC_EXECUTE: @bit32 => 0x20000000
 GENERIC_ALL: @bit32 => 0x10000000
+/// To see what program a process runs, and when it ended.
+PROCESS_QUERY_LIMITED_INFORMATION: @bit32 => 0x1000
 
 // `CreateFileW` sharing, dispositions, attributes and flags.
 FILE_SHARE_READ: @bit32 => 0x1
@@ -60,6 +62,9 @@ PIPE_ACCESS_OUTBOUND: @bit32 => 0x2
 PIPE_TYPE_BYTE: @bit32 => 0x0
 PIPE_WAIT: @bit32 => 0x0
 PIPE_REJECT_REMOTE_CLIENTS: @bit32 => 0x8
+/// `CreateFileW`: the other end learns who opened it, and can do nothing in that one's name.
+SECURITY_SQOS_PRESENT: @bit32 => 0x100000
+SECURITY_IDENTIFICATION: @bit32 => 0x10000
 
 // `MoveFileExW` flags.
 MOVEFILE_REPLACE_EXISTING: @bit32 => 0x1
@@ -152,8 +157,12 @@ ERROR_FILENAME_EXCED_RANGE: @bit32 => 0xCE
 ERROR_ALREADY_EXISTS: @bit32 => 0xB7
 ERROR_ENVVAR_NOT_FOUND: @bit32 => 0xCB
 ERROR_EXE_MACHINE_TYPE_MISMATCH: @bit32 => 0xD8
+/// Every instance of a pipe has somebody at its other end.
+ERROR_PIPE_BUSY: @bit32 => 0xE7
 ERROR_NO_DATA: @bit32 => 0xE8
 ERROR_DIRECTORY: @bit32 => 0x10B
+/// The other program was there before `ConnectNamedPipe`.
+ERROR_PIPE_CONNECTED: @bit32 => 0x217
 ERROR_OPERATION_ABORTED: @bit32 => 0x3E3
 ERROR_IO_INCOMPLETE: @bit32 => 0x3E4
 ERROR_IO_PENDING: @bit32 => 0x3E5

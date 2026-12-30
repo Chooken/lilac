@@ -1,0 +1,78 @@
+// A part of a timeline, by time.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+
+/// Leaves out of `timeline` what was over before `start`, and cuts off the parts that began before it. How deep they
+/// are and what was their own is worked out after this.
+leave_out_before: function (timeline: ref Profiling.Timeline, start: Int) nothing {
+    timeline.start = start
+
+    parts: List[Profiling.TimelinePart] = List[Profiling.TimelinePart].new()
+
+    timeline.parts.view().for_each((part) {
+        end: Int = part.began + part.length
+
+        if part.began >= start {
+            parts.add(part)
+        } else if end > start {
+            rest: Profiling.TimelinePart = part
+            rest.began = start
+            rest.length = end - start
+            rest.is_whole = false
+            parts.add(rest)
+        }
+    })
+
+    // Those that began before `start` all begin there now, in an order that `order_parts` has given them. A part
+    // still comes before those inside it.
+    timeline.parts = @move(parts)
+
+    frames: List[Profiling.TimelineFrame] = List[Profiling.TimelineFrame].new()
+
+    timeline.frames.view().for_each((frame) {
+        if frame.began >= start {
+            frames.add(frame)
+        }
+    })
+
+    timeline.frames = @move(frames)
+    numbers: List[Profiling.TimelineNumber] = List[Profiling.TimelineNumber].new()
+
+    timeline.numbers.view().for_each((number) {
+        if number.at >= start {
+            numbers.add(number)
+        }
+    })
+
+    timeline.numbers = @move(numbers)
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+
+    timeline.samples.view().for_each((sample) {
+        if sample.at >= start {
+            samples.add(sample)
+        }
+    })
+
+    timeline.samples = @move(samples)
+    waits: List[Profiling.ThreadWait] = List[Profiling.ThreadWait].new()
+
+    // One that began before is left whole: what it was for ended in here.
+    timeline.waits.view().for_each((wait) {
+        if wait.began + wait.length >= start {
+            waits.add(wait)
+        }
+    })
+
+    timeline.waits = @move(waits)
+    wakes: List[Profiling.ThreadWake] = List[Profiling.ThreadWake].new()
+
+    timeline.wakes.view().for_each((wake) {
+        if wake.at >= start {
+            wakes.add(wake)
+        }
+    })
+
+    timeline.wakes = @move(wakes)
+}

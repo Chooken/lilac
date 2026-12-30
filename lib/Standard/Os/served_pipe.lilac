@@ -1,0 +1,1047 @@
+// A pipe that another program finds by this one's process number, and only reads. It goes one way: nothing that
+// the other one says reaches this program, but that it has gone.
+//
+// Only programs of the same user can open it. On Windows it is a named pipe with rights for whoever made it,
+// since by default everybody may read one, and from this computer alone. Linux and macOS have a
+// socket in a folder that nobody else can enter. No port is opened anywhere.
+
+using Standard.Os.Windows as Windows
+using Standard.Os.Windows.Nt as Nt
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+
+/// A pipe that waits for another program, from [serve_pipe].
+ServedPipe: structure {
+    /// The socket that others connect to. On Windows the pipe is that too.
+    listening: Handle
+    /// To whoever reads it. On Windows it is always there.
+    reader: Optional[Pipe]
+}
+
+/// Why a served pipe can't be opened.
+ServedPipeError: either {
+    /// No program with that number has one.
+    NotThere
+    /// Another program reads it already.
+    Busy
+    /// What is there belongs to another user, or to another program than the one that was asked for.
+    NotYours
+    Failed: Error
+}
+
+/// The number of this process.
+process_number: function () number: @bit32 {
+    number = 0x0
+
+    match PLATFORM {
+        .Windows => {
+            number = Windows.GetCurrentProcessId()
+        }
+        .Linux => {
+            number = @truncate(Linux.getpid())
+        }
+        .Darwin => {
+            number = MacOs.getpid()
+        }
+    }
+}
+
+/// Makes a pipe for `purpose`, a short word of letters and `-`. `.AlreadyExists` when something else has its name,
+/// and `.PermissionDenied` when another user has the folder for it.
+///
+/// End it with [stop_serving]. What a program leaves that was ended from outside, the next one that
+/// serves something takes away.
+serve_pipe: function (purpose: @byte_buffer) served: ServedPipe else why: Error {
+    name: ServedName = ServedName.of(purpose, process_number())
+
+    match PLATFORM {
+        .Windows => {
+            served = serve_windows_pipe(name) else fail
+        }
+    } else {
+        served = serve_socket(name) else fail
+    }
+}
+
+/// Waits until another program opens the pipe, however long that takes. The thread sleeps in the system.
+/// Another thread ends the waiting by opening the pipe itself.
+wait_for_reader: function (served: ref ServedPipe) nothing else why: Error {
+    match PLATFORM {
+        .Windows => {
+            wait_for_windows_reader(ref served) else fail
+        }
+    } else {
+        loop {
+            wait_to_read(served.listening, 0xFFFFFFFF)
+            served.reader = accept_reader(served.listening) else fail
+
+            if served.reader.is_some() {
+                return
+            }
+        }
+    }
+}
+
+/// Sends those away that want to read while somebody does: they find the pipe ended before anything came.
+/// It doesn't wait. Windows does that itself.
+refuse_readers: function (served: ref ServedPipe) nothing {
+    match PLATFORM {
+        .Windows => {}
+    } else {
+        loop {
+            other: Optional[Pipe] = accept_reader(served.listening) else {
+                return
+            }
+
+            pipe: Pipe = other.get() else {
+                return
+            }
+
+            close_pipe(pipe)
+        }
+    }
+}
+
+/// Whether whoever read the pipe has closed it.
+has_reader_left: function (served: readonly ServedPipe) has_left: Bool {
+    has_left = true
+
+    if served.reader.get() -> pipe: Pipe {
+        match PLATFORM {
+            .Windows => {
+                has_left = has_windows_reader_left(pipe)
+            }
+        } else {
+            has_left = has_socket_ended(pipe.handle)
+        }
+    }
+}
+
+/// Closes the pipe for whoever reads it, and another program can open it. On Windows what they haven't read is
+/// lost then: see [has_reader_left].
+end_reader: function (served: ref ServedPipe) nothing {
+    match PLATFORM {
+        .Windows => {
+            if served.reader.get() -> pipe: Pipe {
+                forget_windows_work(pipe)
+                Windows.DisconnectNamedPipe(handle_ptr(pipe.handle))
+            }
+        }
+    } else {
+        if served.reader.get() -> pipe: Pipe {
+            close_pipe(pipe)
+        }
+
+        served.reader = .None
+    }
+}
+
+/// Ends it, and takes its name away. The one who reads still gets what was written.
+stop_serving: function (served: ServedPipe, purpose: @byte_buffer) nothing {
+    if served.reader.get() -> pipe: Pipe {
+        close_pipe(pipe)
+    }
+
+    match PLATFORM {
+        .Windows => {}
+    } else {
+        name: ServedName = ServedName.of(purpose, process_number())
+        remove_socket(name)
+        close(served.listening)
+    }
+}
+
+/// Takes the name away alone, for a program that ends while a thread still waits in [wait_for_reader].
+remove_served_name: function (purpose: @byte_buffer) nothing {
+    match PLATFORM {
+        .Windows => {}
+    } else {
+        remove_socket(ServedName.of(purpose, process_number()))
+    }
+}
+
+/// Opens the pipe that process `number` serves for `purpose`, to read it with [read_pipe]. Whoever has it is
+/// asked for: it has to be that process, and of the same user.
+open_served_pipe: function (
+    purpose: @byte_buffer,
+    number: @bit32
+) pipe: Pipe else why: ServedPipeError {
+    name: ServedName = ServedName.of(purpose, number)
+
+    match PLATFORM {
+        .Windows => {
+            pipe = open_windows_reader(name, number) else fail
+        }
+    } else {
+        pipe = connect_socket(name, number) else fail
+    }
+}
+
+/// Starts to list who serves a pipe, for [next_served].
+open_served: function () folder: OpenFolder else why: Error {
+    match PLATFORM {
+        .Windows => {
+            folder = open_folder("\\\\.\\pipe\\") else fail
+        }
+    } else {
+        if not is_private_folder() {
+            why = .NotFound
+            fail
+        }
+
+        folder = open_folder(ServedName.folder().text()) else fail
+    }
+}
+
+/// The number of the next process in `folder` that serves a pipe for `purpose`, `.None` after the last. On Linux and
+/// macOS it may be one that was ended from outside. Close the folder with [close_folder].
+next_served: function (folder: ref OpenFolder, purpose: @byte_buffer) number: Optional[@bit32] {
+    number = .None
+
+    loop {
+        found: Optional[FoundEntry] = next_entry(ref folder) else {
+            return
+        }
+
+        entry: FoundEntry = found.get() else {
+            return
+        }
+
+        number = number_in_name(entry.name, purpose)
+
+        if number.is_some() {
+            return
+        }
+    }
+}
+
+private {
+    /// Longer than any name here, and with a zero after it no longer than a socket's may be.
+    LONGEST_SERVED: Int => 100
+
+    SOCKETS: @byte_buffer => "/tmp/lilac-"
+
+    /// Where a pipe is, as the system says it. Its last byte is zero.
+    ServedName: structure {
+        bytes: @array(@bit8, 104)
+        count: Int
+
+        EMPTY: ServedName => ServedName { bytes = @array(@bit8, 104) {}, count = 0 }
+
+        of: function (purpose: @byte_buffer, number: @bit32) name: ServedName {
+            match PLATFORM {
+                .Windows => {
+                    name = ServedName.EMPTY
+                    name.add("\\\\.\\pipe\\")
+                }
+            } else {
+                name = ServedName.folder()
+                name.add("/")
+            }
+
+            name.add(purpose)
+            name.add("-")
+            name.add_number(number)
+        }
+
+        /// The folder of this user's sockets.
+        folder: function () name: ServedName {
+            name = ServedName.EMPTY
+            name.add(SOCKETS)
+            name.add_number(this_user())
+        }
+
+        add: function (self, text: @byte_buffer) nothing {
+            index: Int = 0
+            loop if index < @byte_buffer_len(text) as Int and self.count < LONGEST_SERVED {
+                @array_at(ref self.bytes, self.count) =
+                    @load_u8(ref @byte_buffer_ptr(text), index as @bit_native)
+                self.count += 1
+                index += 1
+            }
+        }
+
+        add_number: function (self, number: @bit32) nothing {
+            if @i_greater_than_u_32(number, 0x9) {
+                self.add_number(@i_div_u_32(number, 0xA))
+            }
+
+            if self.count < LONGEST_SERVED {
+                digit: @bit8 = @truncate(@i_mod_u_32(number, 0xA))
+                @array_at(ref self.bytes, self.count) = @i_add_8(digit, 0x30)
+                self.count += 1
+            }
+        }
+
+        text: function (self: readonly ServedName) @byte_buffer =>
+            @byte_buffer_from(ref self.start(), self.count as @bit_native)
+
+        start: function (self: readonly ServedName) first: ref @bit8 {
+            first = ref @array_at(ref self.bytes, 0) as ref unknown as ref @bit8
+        }
+    }
+
+    /// The number behind `purpose` and a `-`, when nothing else is in the name.
+    number_in_name: function (
+        name: UnsafeSlice[Byte],
+        purpose: @byte_buffer
+    ) number: Optional[@bit32] {
+        number = .None
+        length: Int = @byte_buffer_len(purpose) as Int
+        count: Int = name.get_count()
+
+        // No number has more than ten digits.
+        if count < length + 2 or count > length + 10 or name.get(length) != 0x2D {
+            return
+        }
+
+        index: Int = 0
+        loop if index < length {
+            if name.get(index) != @load_u8(ref @byte_buffer_ptr(purpose), index as @bit_native) {
+                return
+            }
+
+            index += 1
+        }
+
+        value: @bit32 = 0x0
+        index = length + 1
+
+        loop if index < count {
+            digit: Byte = name.get(index)
+
+            if digit < 0x30 or digit > 0x39 {
+                return
+            }
+
+            value = @i_add_32(@i_mul_32(value, 0xA), @i_sub_32(@extend_zero(digit as @bit8), 0x30))
+            index += 1
+        }
+
+        number = .Some(value)
+    }
+
+    // Linux and macOS.
+
+    this_user: function () user: @bit32 {
+        user = 0x0
+
+        match PLATFORM {
+            .Linux => {
+                user = @truncate(Linux.geteuid())
+            }
+            .Darwin => {
+                user = MacOs.geteuid()
+            }
+        }
+    }
+
+    /// Whether the folder of sockets is this user's, no link, and closed to everybody else. `/tmp` is everybody's, so
+    /// another user could have made it.
+    is_private_folder: function () is_private: Bool {
+        is_private = false
+        name: ServedName = ServedName.folder()
+        user: @bit32 = 0x0
+        mode: @bit16 = 0x0
+
+        match PLATFORM {
+            .Linux => {
+                status: Linux.Statx = linux_status(
+                    Linux.AT_FDCWD,
+                    ref name.start(),
+                    Linux.AT_SYMLINK_NOFOLLOW
+                ) else {
+                    return
+                }
+
+                user = status.stx_uid
+                mode = status.stx_mode
+            }
+            .Darwin => {
+                status: MacOs.FileStatus = empty_status()
+                result: @bit32 = MacOs.fstatat(
+                    MacOs.AT_FDCWD,
+                    ref name.start(),
+                    ref status,
+                    MacOs.AT_SYMLINK_NOFOLLOW
+                )
+
+                if result != 0x0 {
+                    return
+                }
+
+                user = status.st_uid
+                mode = status.st_mode
+            }
+        }
+
+        // A folder, and `rwx` for its owner alone.
+        is_private = user == this_user() and @bit_and_16(mode, 0xF03F) == 0x4000
+    }
+
+    serve_socket: function (name: ServedName) served: ServedPipe else why: Error {
+        create_private_folder()
+
+        if not is_private_folder() {
+            why = .PermissionDenied
+            fail
+        }
+
+        remove_left_sockets()
+
+        // One of this very number is of a process that is gone: nobody else gets into the folder.
+        remove_socket(name)
+
+        listening: Handle = new_socket() else fail
+        address: SocketAddress = SocketAddress.of(name)
+        failure: Optional[Error] = .None
+
+        match PLATFORM {
+            .Linux => {
+                failure = linux_failure(Linux.bind(
+                    fd(listening),
+                    ref address as ref unknown,
+                    SOCKET_ADDRESS_BYTES
+                ))
+
+                if failure.is_none() {
+                    failure = linux_failure(Linux.listen(fd(listening), 0x4))
+                }
+            }
+            .Darwin => {
+                failure = darwin_failure(MacOs.bind(
+                    fd(listening),
+                    ref address as ref unknown,
+                    SOCKET_ADDRESS_BYTES
+                ))
+
+                if failure.is_none() {
+                    failure = darwin_failure(MacOs.listen(fd(listening), 0x4))
+                }
+            }
+        }
+
+        if failure.get() -> error: Error {
+            close(listening)
+            why = error
+            fail
+        }
+
+        never_wait(listening)
+        served = ServedPipe { listening = listening, reader = .None }
+    }
+
+    create_private_folder: function () nothing {
+        name: ServedName = ServedName.folder()
+
+        match PLATFORM {
+            .Linux => Linux.mkdirat(Linux.AT_FDCWD, ref name.start(), 0x1C0)
+            .Darwin => MacOs.mkdir(ref name.start(), 0x1C0)
+        }
+    }
+
+    remove_socket: function (name: ServedName) nothing {
+        match PLATFORM {
+            .Linux => Linux.unlinkat(Linux.AT_FDCWD, ref name.start(), 0x0)
+            .Darwin => MacOs.unlink(ref name.start())
+        }
+    }
+
+    /// Takes away what programs left that were ended from outside.
+    remove_left_sockets: function () nothing {
+        folder: OpenFolder = open_folder(ServedName.folder().text()) else {
+            return
+        }
+
+        loop {
+            found: Optional[FoundEntry] = next_entry(ref folder) else {
+                break
+            }
+
+            entry: FoundEntry = found.get() else {
+                break
+            }
+
+            if is_left_behind(entry.name) {
+                name: ServedName = ServedName.folder()
+                name.add("/")
+                name.add(@byte_buffer_from(
+                    ref entry.name.base() as ref unknown as ref @bit8,
+                    entry.name.get_count() as @bit_native
+                ))
+                remove_socket(name)
+            }
+        }
+
+        close_folder(folder)
+    }
+
+    /// Whether no process has the number at the end of `name`.
+    is_left_behind: function (name: UnsafeSlice[Byte]) is_left: Bool {
+        is_left = false
+
+        dash: Int = name.get_count() - 1
+        loop if dash > 0 and name.get(dash) != 0x2D {
+            dash -= 1
+        }
+
+        purpose: @byte_buffer = @byte_buffer_from(
+            ref name.base() as ref unknown as ref @bit8,
+            dash as @bit_native
+        )
+        number: @bit32 = number_in_name(name, purpose).get() else {
+            return
+        }
+
+        // 0 and those above are groups of processes.
+        if number == 0x0 or @i_greater_than_u_32(number, 0x7FFFFFFF) {
+            return
+        }
+
+        match PLATFORM {
+            .Linux => {
+                result: @bit_native = Linux.kill(number, 0x0)
+                is_left = Linux.is_error(result) and Linux.errno_of(result) == Linux.ESRCH
+            }
+            .Darwin => {
+                is_left = MacOs.kill(number, 0x0) != 0x0 and MacOs.errno() == MacOs.ESRCH
+            }
+        }
+    }
+
+    /// `struct sockaddr_un`: two bytes for the kind, which macOS begins with the length, then the path.
+    SocketAddress: structure {
+        head: @array(@bit8, 2)
+        path: @array(@bit8, 104)
+
+        of: function (name: ServedName) address: SocketAddress {
+            address = SocketAddress { head = @array(@bit8, 2) {}, path = name.bytes }
+
+            match PLATFORM {
+                .Darwin => {
+                    @array_at(ref address.head, 0) = @truncate(SOCKET_ADDRESS_BYTES)
+                    @array_at(ref address.head, 1) = 0x1
+                }
+            } else {
+                @array_at(ref address.head, 0) = 0x1
+            }
+        }
+    }
+
+    SOCKET_ADDRESS_BYTES: @bit32 => 0x6A
+
+    new_socket: function () socket: Handle else why: Error {
+        match PLATFORM {
+            .Linux => {
+                made: @bit_native = Linux.socket(
+                    Linux.AF_UNIX,
+                    @bit_or_32(Linux.SOCK_STREAM, Linux.SOCK_CLOEXEC),
+                    0x0
+                )
+
+                if Linux.is_error(made) {
+                    why = error_of_errno(Linux.errno_of(made))
+                    fail
+                }
+
+                socket = above_standard(@truncate(made)).get() else fail
+            }
+            .Darwin => {
+                made: @bit32 = MacOs.socket(MacOs.AF_UNIX, MacOs.SOCK_STREAM, 0x0)
+
+                if made == 0xFFFFFFFF {
+                    why = error_of_errno(MacOs.errno())
+                    fail
+                }
+
+                socket = above_standard(made).get() else fail
+            }
+        } else {
+            why = .Unsupported
+            fail
+        }
+    }
+
+    /// Has reads and writes say `.WouldBlock`, and a write that nobody reads give an error alone.
+    never_wait: function (socket: Handle) nothing {
+        match PLATFORM {
+            .Linux => {
+                Linux.fcntl(fd(socket), Linux.F_SETFL, @extend_zero(Linux.O_NONBLOCK))
+            }
+            .Darwin => {
+                MacOs.fcntl(fd(socket), MacOs.F_SETFL, MacOs.O_NONBLOCK)
+                MacOs.fcntl(fd(socket), MacOs.F_SETNOSIGPIPE, 0x1 as @bit32)
+            }
+        }
+    }
+
+    /// One that has connected, `.None` when nobody has or it left again.
+    accept_reader: function (listening: Handle) reader: Optional[Pipe] else why: Error {
+        reader = .None
+        raw: @bit32 = 0x0
+        errno: @bit32 = 0x0
+
+        match PLATFORM {
+            .Linux => {
+                accepted: @bit_native = Linux.accept4(
+                    fd(listening),
+                    null(),
+                    null(),
+                    Linux.SOCK_CLOEXEC
+                )
+
+                if Linux.is_error(accepted) {
+                    errno = Linux.errno_of(accepted)
+                }
+
+                raw = @truncate(accepted)
+            }
+            .Darwin => {
+                raw = MacOs.accept(fd(listening), null(), null())
+
+                if raw == 0xFFFFFFFF {
+                    errno = MacOs.errno()
+                }
+            }
+        }
+
+        if errno != 0x0 {
+            // No room for another file: looking again at once would only keep a processor busy.
+            if is_lasting(errno) {
+                why = error_of_errno(errno)
+                fail
+            }
+
+            return
+        }
+
+        socket: Handle = above_standard(raw).get() else fail
+        never_wait(socket)
+        reader = .Some(Pipe { handle = socket, work = 0x0 })
+    }
+
+    /// Whether `accept` would say the same again.
+    is_lasting: function (errno: @bit32) is_lasting: Bool {
+        error: Error = error_of_errno(errno)
+        is_lasting = not (error == .WouldBlock or error == .Interrupted)
+
+        match PLATFORM {
+            .Linux => {
+                is_lasting = is_lasting and errno != Linux.ECONNABORTED
+            }
+            .Darwin => {
+                is_lasting = is_lasting and errno != MacOs.ECONNABORTED
+            }
+        }
+    }
+
+    /// Waits until something can be read, for at most `millis` milliseconds, all ones for ever. It may return
+    /// early.
+    wait_to_read: function (handle: Handle, millis: @bit32) nothing {
+        entry: PolledPipe = PolledPipe.of(
+            .Some(Pipe { handle = handle, work = 0x0 }),
+            Linux.POLLIN
+        )
+
+        match PLATFORM {
+            .Linux => {
+                if millis == 0xFFFFFFFF {
+                    Linux.ppoll(ref entry as ref unknown, 0x1, null(), null(), 0x8)
+                } else {
+                    timeout: Linux.Timespec {
+                        tv_sec = @extend_zero(@i_div_u_32(millis, 0x3E8))
+                        tv_nsec = @i_mul_64(@extend_zero(@i_mod_u_32(millis, 0x3E8)), 0xF4240)
+                    }
+
+                    Linux.ppoll(
+                        ref entry as ref unknown,
+                        0x1,
+                        ref timeout as ref unknown,
+                        null(),
+                        0x8
+                    )
+                }
+            }
+            .Darwin => {
+                MacOs.poll(ref entry as ref unknown as ref MacOs.pollfd, 0x1, millis)
+            }
+        }
+    }
+
+    has_socket_ended: function (socket: Handle) has_ended: Bool {
+        // The other end sends nothing, so all that can be read is its end.
+        byte: @bit8 = 0x0
+        count: @bit_native = read(socket, ref byte as ref unknown, 0x1).get() else -> error: Error {
+            has_ended = not (error == .WouldBlock or error == .Interrupted)
+            return
+        }
+
+        has_ended = count == 0x0
+    }
+
+    connect_socket: function (
+        name: ServedName,
+        number: @bit32
+    ) pipe: Pipe else why: ServedPipeError {
+        if not is_private_folder() {
+            why = .NotThere
+            fail
+        }
+
+        socket: Handle = new_socket() else -> error: Error {
+            why = .Failed(error)
+            fail
+        }
+
+        address: SocketAddress = SocketAddress.of(name)
+        failure: Optional[Error] = .None
+        is_gone: Bool = false
+
+        match PLATFORM {
+            .Linux => {
+                result: @bit_native = Linux.connect(
+                    fd(socket),
+                    ref address as ref unknown,
+                    SOCKET_ADDRESS_BYTES
+                )
+                failure = linux_failure(result)
+                is_gone = Linux.errno_of(result) == Linux.ECONNREFUSED
+            }
+            .Darwin => {
+                result: @bit32 = MacOs.connect(
+                    fd(socket),
+                    ref address as ref unknown,
+                    SOCKET_ADDRESS_BYTES
+                )
+                is_gone = result != 0x0 and MacOs.errno() == MacOs.ECONNREFUSED
+                failure = darwin_failure(result)
+            }
+        }
+
+        if failure.get() -> error: Error {
+            close(socket)
+            why = if is_gone or error == .NotFound then .NotThere else .Failed(error)
+            fail
+        }
+
+        if not is_from(socket, number) {
+            close(socket)
+            why = .NotYours
+            fail
+        }
+
+        never_wait(socket)
+        pipe = Pipe { handle = socket, work = 0x0 }
+    }
+
+    /// Whether process `number` of this user is at the other end.
+    is_from: function (socket: Handle, number: @bit32) is_from: Bool {
+        is_from = false
+
+        match PLATFORM {
+            .Linux => {
+                other: Linux.ucred = Linux.ucred { pid = 0x0, uid = 0xFFFFFFFF, gid = 0x0 }
+                size: @bit32 = 0xC
+                result: @bit_native = Linux.getsockopt(
+                    fd(socket),
+                    Linux.SOL_SOCKET,
+                    Linux.SO_PEERCRED,
+                    ref other as ref unknown,
+                    ref size
+                )
+
+                is_from = not Linux.is_error(result) and other.uid == this_user()
+                    and other.pid == number
+            }
+            .Darwin => {
+                user: @bit32 = 0xFFFFFFFF
+                group: @bit32 = 0x0
+                process: @bit32 = 0x0
+                size: @bit32 = 0x4
+                has_user: Bool = MacOs.getpeereid(fd(socket), ref user, ref group) == 0x0
+
+                has_process: Bool = MacOs.getsockopt(
+                    fd(socket),
+                    MacOs.SOL_LOCAL,
+                    MacOs.LOCAL_PEERPID,
+                    ref process as ref unknown,
+                    ref size
+                ) == 0x0
+
+                is_from = has_user and has_process and user == this_user() and process == number
+            }
+        }
+    }
+
+    // Windows.
+
+    // A security descriptor with nothing but this: whoever owns the pipe may do everything, and nobody else
+    // anything. The owner is the user, or for a program that runs as administrator the administrators.
+    // `OWNER RIGHTS` (S-1-3-4) stands for that, so no user has to be looked up.
+    //
+    // Its parts count from its beginning: the head with the place of the list, the list, its only entry.
+    owner_only: function () words: @array(@bit32, 12) {
+        words = @array(@bit32, 12) {}
+        // Self-relative, and with a list that nothing is inherited into.
+        @array_at(ref words, 0) = 0x90040001
+        @array_at(ref words, 4) = 0x14
+        @array_at(ref words, 5) = 0x1C0002
+        @array_at(ref words, 6) = 0x1
+        @array_at(ref words, 7) = 0x140000
+
+        // `FILE_ALL_ACCESS`
+        @array_at(ref words, 8) = 0x1F01FF
+        @array_at(ref words, 9) = 0x101
+        @array_at(ref words, 10) = 0x3000000
+        @array_at(ref words, 11) = 0x4
+    }
+
+    WideName: structure {
+        units: @array(@bit16, 104)
+
+        of: function (name: ServedName) wide: WideName {
+            wide = WideName { units = @array(@bit16, 104) {} }
+            to_utf16(name.text(), ref wide.units as ref unknown)
+        }
+
+        text: function (self) ref @bit16 => ref @array_at(ref self.units, 0)
+    }
+
+    // There is one instance, and it stays: so nobody else can take the name between two readers.
+    serve_windows_pipe: function (name: ServedName) served: ServedPipe else why: Error {
+        wide: WideName = WideName.of(name)
+        rights: @array(@bit32, 12) = owner_only()
+
+        security: Windows.SECURITY_ATTRIBUTES = Windows.SECURITY_ATTRIBUTES {
+            nLength = @truncate(@size_of(Windows.SECURITY_ATTRIBUTES))
+            lpSecurityDescriptor = ref rights as ref unknown
+            bInheritHandle = Windows.FALSE
+        }
+
+        made: ref unknown = Windows.CreateNamedPipeW(
+            ref wide.text(),
+            @bit_or_32(
+                Windows.PIPE_ACCESS_OUTBOUND,
+                @bit_or_32(Windows.FILE_FLAG_OVERLAPPED, Windows.FILE_FLAG_FIRST_PIPE_INSTANCE)
+            ),
+            Windows.PIPE_REJECT_REMOTE_CLIENTS,
+            0x1,
+            @truncate(PIPE_BYTES),
+            @truncate(PIPE_BYTES),
+            0x0,
+            ref security as ref unknown
+        )
+
+        if @ptr_to_address(made) == Windows.INVALID_HANDLE_VALUE {
+            code: @bit32 = Windows.GetLastError()
+            // That is how the first instance finds another one.
+            why =
+                if code == Windows.ERROR_ACCESS_DENIED or code == Windows.ERROR_PIPE_BUSY
+                    then .AlreadyExists
+                else error_of_windows(code)
+            fail
+        }
+
+        work: @bit_native = new_work() else -> problem: Error {
+            why = problem
+            Windows.CloseHandle(made)
+            fail
+        }
+
+        handle: Handle = Handle { value = @ptr_to_address(made) }
+        served = ServedPipe {
+            listening = handle
+            reader = .Some(Pipe { handle = handle, work = work })
+        }
+    }
+
+    wait_for_windows_reader: function (served: ref ServedPipe) nothing else why: Error {
+        pipe: Pipe = served.reader.get() else {
+            why = .BadHandle
+            fail
+        }
+
+        work: ref PipeWork = ref work_of(pipe)
+
+        loop {
+            ok: @bit32 = Windows.ConnectNamedPipe(
+                handle_ptr(pipe.handle),
+                ref work.overlapped as ref unknown
+            )
+            code: @bit32 = if ok != Windows.FALSE then 0x0 else Windows.GetLastError()
+
+            if code == 0x0 or code == Windows.ERROR_PIPE_CONNECTED {
+                return
+            }
+
+            if code == Windows.ERROR_NO_DATA {
+                // It came, and left before anybody looked.
+                Windows.DisconnectNamedPipe(handle_ptr(pipe.handle))
+                continue
+            }
+
+            if code != Windows.ERROR_IO_PENDING {
+                why = error_of_windows(code)
+                fail
+            }
+
+            moved: @bit32 = 0x0
+
+            // It waits for the event.
+            if Windows.GetOverlappedResult(
+                handle_ptr(pipe.handle),
+                ref work.overlapped,
+                ref moved,
+                Windows.TRUE
+            ) != Windows.FALSE {
+                return
+            }
+
+            code = Windows.GetLastError()
+
+            if code != Windows.ERROR_NO_DATA and code != Windows.ERROR_BROKEN_PIPE {
+                why = error_of_windows(code)
+                fail
+            }
+        }
+    }
+
+    // A write of nothing fails once nobody can read it.
+    has_windows_reader_left: function (pipe: readonly Pipe) has_left: Bool {
+        has_left = false
+
+        flush_pipe(pipe) else -> error: Error {
+            has_left = error != .WouldBlock
+            return
+        }
+
+        write_windows_pipe(pipe, null(), 0x0) else -> error: Error {
+            has_left = error != .WouldBlock
+            return
+        }
+
+        flush_pipe(pipe) else -> error: Error {
+            has_left = error != .WouldBlock
+            return
+        }
+    }
+
+    // Ends a write that goes on, so that the pipe's memory can be used again.
+    forget_windows_work: function (pipe: readonly Pipe) nothing {
+        work: ref PipeWork = ref work_of(pipe)
+
+        if work.is_running {
+            moved: @bit32 = 0x0
+            Windows.CancelIoEx(handle_ptr(pipe.handle), ref work.overlapped)
+
+            Windows.GetOverlappedResult(
+                handle_ptr(pipe.handle),
+                ref work.overlapped,
+                ref moved,
+                Windows.TRUE
+            )
+
+            work.is_running = false
+        }
+    }
+
+    open_windows_reader: function (
+        name: ServedName,
+        number: @bit32
+    ) pipe: Pipe else why: ServedPipeError {
+        wide: WideName = WideName.of(name)
+
+        opened: ref unknown = Windows.CreateFileW(
+            ref wide.text(),
+            Windows.GENERIC_READ,
+            0x0,
+            null(),
+            Windows.OPEN_EXISTING,
+            @bit_or_32(
+                Windows.FILE_FLAG_OVERLAPPED,
+                @bit_or_32(Windows.SECURITY_SQOS_PRESENT, Windows.SECURITY_IDENTIFICATION)
+            ),
+            null()
+        )
+
+        if @ptr_to_address(opened) == Windows.INVALID_HANDLE_VALUE {
+            code: @bit32 = Windows.GetLastError()
+            why =
+                if code == Windows.ERROR_FILE_NOT_FOUND then .NotThere
+                else if code == Windows.ERROR_PIPE_BUSY then .Busy
+                else if code == Windows.ERROR_ACCESS_DENIED then .NotYours
+                else .Failed(error_of_windows(code))
+            fail
+        }
+
+        server: @bit32 = 0x0
+        has_server: Bool =
+            Windows.GetNamedPipeServerProcessId(opened, ref server) != Windows.FALSE
+
+        if not has_server or server != number or not is_owned_by_us(opened) {
+            Windows.CloseHandle(opened)
+            why = .NotYours
+            fail
+        }
+
+        work: @bit_native = new_work() else -> error: Error {
+            Windows.CloseHandle(opened)
+            why = .Failed(error)
+            fail
+        }
+
+        pipe = Pipe { handle = Handle { value = @ptr_to_address(opened) }, work = work }
+    }
+
+    // Whether the owner of what `handle` is open for is who would own what this process makes.
+    is_owned_by_us: function (handle: ref unknown) is_ours: Bool {
+        is_ours = false
+        // A security descriptor with only an owner, and a `TOKEN_OWNER`: a SID has at most 68 bytes.
+        theirs: @array(@bit32, 32) = @array(@bit32, 32) {}
+        ours: @array(@bit_native, 16) = @array(@bit_native, 16) {}
+        length: @bit32 = 0x0
+
+        status: @bit32 = Nt.NtQuerySecurityObject(
+            handle,
+            Nt.OWNER_SECURITY_INFORMATION,
+            ref theirs as ref unknown,
+            0x80,
+            ref length
+        )
+
+        our_status: @bit32 = Nt.NtQueryInformationToken(
+            @address_to_ptr(Nt.CURRENT_PROCESS_TOKEN),
+            Nt.TokenOwner,
+            ref ours as ref unknown,
+            0x40,
+            ref length
+        )
+
+        place: @bit32 = @array_at(ref theirs, 1)
+        // Anywhere else it would reach past the end.
+        has_place: Bool = place != 0x0 and @i_less_than_u_32(place, 0x3C)
+
+        if status != 0x0 or our_status != 0x0 or not has_place {
+            return
+        }
+
+        their_owner: ref unknown = @ptr_add(ref theirs as ref unknown, @extend_zero(place))
+        our_owner: ref unknown = @address_to_ptr(@array_at(ref ours, 0))
+        // The second byte says how many numbers there are after the first eight.
+        numbers: @bit_native = @extend_zero(@load_u8(our_owner as ref @bit8, 0x1))
+        size: @bit_native = @i_add_native(0x8, @i_mul_native(numbers, 0x4))
+
+        index: @bit_native = 0x0
+        loop if index != size {
+            mine: @bit8 = @load_u8(our_owner as ref @bit8, index)
+
+            if @load_u8(their_owner as ref @bit8, index) != mine {
+                return
+            }
+
+            index = @i_add_native(index, 0x1)
+        }
+
+        is_ours = true
+    }
+}

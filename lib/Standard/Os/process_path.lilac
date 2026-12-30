@@ -1,0 +1,72 @@
+// Which program a process runs.
+
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// Writes the path of the program that the process `number` runs to `into`, at most `room` bytes: how many it has. 0
+/// when there is no such process, when this one may not ask, and for a longer path.
+process_path: function (number: @bit32, into: ref unknown, room: Int) length: Int {
+    length = 0
+
+    match PLATFORM {
+        .Windows => {
+            process: ref unknown =
+                Windows.OpenProcess(Windows.PROCESS_QUERY_LIMITED_INFORMATION, 0x0, number)
+
+            if @ptr_to_address(process) == 0x0 {
+                return
+            }
+
+            units: @array(@bit16, 1024) = @array(@bit16, 1024) {}
+            text: ref @bit16 = ref units as ref unknown as ref @bit16
+            count: @bit32 = 0x400
+
+            if Windows.QueryFullProcessImageNameW(process, 0x0, ref text, ref count) != 0x0 {
+                wide: @bit_native = @extend_zero(count)
+
+                if (wide as Int) * 3 <= room {
+                    length = to_utf8(ref text, wide as Int, into as ref @bit8, room)
+                }
+            }
+
+            Windows.CloseHandle(process)
+        }
+        .Linux => {
+            path: NumberedPath = NumberedPath.new()
+            path.add_text("/proc/")
+            path.add_number(number_as_int(number))
+            path.add_text("/exe")
+            path.add(0)
+
+            count: @bit_native = Linux.readlinkat(
+                Linux.AT_FDCWD,
+                ref path.text().base() as ref unknown as ref @bit8,
+                into,
+                room as @bit_native
+            )
+
+            if not Linux.is_error(count) {
+                length = count as Int
+            }
+        }
+        .Darwin => {
+            // It wants room for the longest path there can be (`PROC_PIDPATHINFO_MAXSIZE`).
+            path: @array(@bit8, 4096) = @array(@bit8, 4096) {}
+            count: Int =
+                number_as_int(MacOs.proc_pidpath(number, ref path as ref unknown, 0x1000))
+
+            if count > 0 and count <= room.min(4096) {
+                @memcpy(into, ref path as ref unknown, count as @bit_native)
+                length = count
+            }
+        }
+    } else {}
+}
+
+private {
+    number_as_int: function (number: @bit32) value: Int {
+        wide: @bit_native = @extend_zero(number)
+        value = wide as Int
+    }
+}

@@ -1,0 +1,26 @@
+// Sockets of the kind that has a path (`unix(4)`), and who is at the other end.
+
+socket: extern function (domain: @bit32, type: @bit32, protocol: @bit32) descriptor: @bit32
+bind: extern function (socket: @bit32, address: ref unknown, address_len: @bit32) result: @bit32
+listen: extern function (socket: @bit32, backlog: @bit32) result: @bit32
+accept: extern function (
+    socket: @bit32,
+    address: ref unknown,
+    address_len: ref unknown
+) descriptor: @bit32
+connect: extern function (socket: @bit32, address: ref unknown, address_len: @bit32) result: @bit32
+getsockopt: extern function (
+    socket: @bit32,
+    level: @bit32,
+    option_name: @bit32,
+    option_value: ref unknown,
+    option_len: ref @bit32
+) result: @bit32
+getpeereid: extern function (s: @bit32, euid: ref @bit32, egid: ref @bit32) result: @bit32
+geteuid: extern function () uid: @bit32
+
+AF_UNIX: @bit32 => 0x1
+SOCK_STREAM: @bit32 => 0x1
+/// The level of `getsockopt` for these sockets, and what says which process is at the other end.
+SOL_LOCAL: @bit32 => 0x0
+LOCAL_PEERPID: @bit32 => 0x2

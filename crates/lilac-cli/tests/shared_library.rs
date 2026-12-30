@@ -47,6 +47,15 @@ Helper: structure {
 work: export function () nothing {
     Profiling.begin_frame()
     Thread[Helper].start(Helper {}).join()
+    // The program decides who may watch.
+    if Profiling.allow_live().is_on() {
+        @panic("a library lets others watch")
+    }
+
+    if Profiling.OwnView.open() {
+        @panic("a library has a view of its own")
+    }
+
     _part: Profiling.Part = Profiling.measure("the NAME one")
     Profiling.count("NAME", 7)
     end: Int = Profiling.now() + 100000000

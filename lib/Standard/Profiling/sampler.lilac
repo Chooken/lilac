@@ -493,7 +493,7 @@ private {
         }
 
         Os.each_thread((thread) is_kept: Bool {
-            is_kept = thread.id != me and is_new(thread)
+            is_kept = thread.id != me and not is_live_thread(thread.id) and is_new(thread)
         })
 
         forget_ended()

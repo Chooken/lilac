@@ -6,6 +6,8 @@ exit: extern function (status: @bit32) never
 _exit: extern function (status: @bit32) never
 abort: extern function () never
 getpid: extern function () pid: @bit32
+/// Zero when it fails, else how long the path is.
+proc_pidpath: extern function (pid: @bit32, buffer: ref unknown, buffersize: @bit32) length: @bit32
 kill: extern function (pid: @bit32, sig: @bit32) result: @bit32
 
 /// Sets of signals are a `@bit32`: signal `n` is bit `n - 1`. 0, or an error's number.

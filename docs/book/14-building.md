@@ -379,9 +379,14 @@ thread sleeps, or waits for something to do, is as it should be, so it isn't tol
 - Arguments for the program come after `--`: `lilac profile -- input.txt`.
 - For a game, or a server that never ends: `--seconds=10` ends it after ten seconds, and `--after=5` begins to look after the first five. Ctrl+C
   ends it too, and you still see what there was.
+- To see it while the program runs: `lilac profile --live`. A table in the terminal says twice a second what the program does just now, and since it began. What the program prints is shown when it has ended.
 - The profile stays in `build/profile`.
 - All of this makes most programs less than a hundredth slower. One that does nothing but allocate can take some 3% longer, and two threads that only pass small things back and forth through a channel 20%. Look at how the
   parts compare then, not at how long it all took.
+
+A program that reads keys or draws in the terminal needs that for itself. Start what `lilac profile` built in one terminal, `build/release/game-profile`, and write `lilac profile --live=game` in another.
+The same goes for a program that has run for hours, if it lets others watch it: one that `lilac profile` built always does, and any other that keeps `_live: Profiling.LiveAccess = Profiling.allow_live()` in `main`. Only
+programs of your own user can watch, on this computer, and nothing is recorded while nobody does.
 
 You can name parts of your own, too, and `lilac profile` shows them. A part begins where you write it and ends with its block. Without
 `lilac profile` a program can record itself:

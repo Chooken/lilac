@@ -11,6 +11,8 @@ using Standard.Io as Io
 using Standard.Os as Os
 
 private {
+    /// `LILACPRF`
+    PROFILE_MARK: Uint64 => 0x46525043414C494C
     PROFILE_VERSION: Uint32 => 1
 
     SECTION_PROGRAM: Byte => 1
@@ -39,16 +41,15 @@ private {
         work: WorkReport = WorkReport.take()
         snapshot: Snapshot = Snapshot.take()
         file: ProfileWriter = ProfileWriter { out = out, body = Bytes.ByteWriter.new() }
-        out.write_bytes("LILACPRF") else fail
         head: Bytes.ByteWriter = Bytes.ByteWriter.new()
-
+        head.uint64(PROFILE_MARK)
         head.uint32(PROFILE_VERSION)
         head.pass_on(out) else fail
 
         write_program(ref file.body)
         file.end_section(SECTION_PROGRAM) else fail
 
-        write_clock(ref file.body, snapshot)
+        write_clock(ref file.body, snapshot.scale, snapshot.now, snapshot.worked)
         file.end_section(SECTION_CLOCK) else fail
 
         write_names(ref file.body)
@@ -128,20 +129,30 @@ private {
         out.int(Os.available_parallelism())
     }
 
-    write_clock: function (out: ref Bytes.ByteWriter, snapshot: readonly Snapshot) nothing {
-        out.uint64(snapshot.scale.began.ticks as Uint64)
-        out.uint64(snapshot.scale.began.nanos)
-        out.float64(snapshot.scale.nanos_per_tick)
-        out.uint64(snapshot.now.ticks as Uint64)
+    write_clock: function (
+        out: ref Bytes.ByteWriter,
+        scale: TickScale,
+        now: Moment,
+        worked: Optional[Int]
+    ) nothing {
+        out.uint64(scale.began.ticks as Uint64)
+        out.uint64(scale.began.nanos)
+        out.float64(scale.nanos_per_tick)
+        out.uint64(now.ticks as Uint64)
         out.uint64(Os.wall_clock_nanos() as Uint64)
-        out.int(snapshot.worked.get_or(-1))
+        out.int(worked.get_or(-1))
     }
 
     /// Every name there is, in the order of their numbers: the first has the number 1.
     write_names: function (out: ref Bytes.ByteWriter) nothing {
-        count: @bit32 = @atomic_load_acquire_32(ref name_count)
-        number: @bit32 = 0x1
-        out.count(number_as_int(count))
+        write_names_after(ref out, 0x0)
+    }
+
+    /// Those with a number above `last`: the last one there is.
+    write_names_after: function (out: ref Bytes.ByteWriter, last: @bit32) count: @bit32 {
+        count = @atomic_load_acquire_32(ref name_count)
+        number: @bit32 = @i_add_32(last, 0x1)
+        out.count(number_as_int(count) - number_as_int(last))
 
         loop if not @i_greater_than_u_32(number, count) {
             out.text(name_text(number))
@@ -176,10 +187,15 @@ private {
     }
 
     write_calls: function (out: ref Bytes.ByteWriter) nothing {
-        count: Int = known_calls()
-        out.count(count)
+        write_calls_after(ref out, 0)
+    }
 
-        number: Int = 1
+    /// Those with a number above `last`: the last one there is.
+    write_calls_after: function (out: ref Bytes.ByteWriter, last: Int) count: Int {
+        count = known_calls().max(last)
+        out.count(count - last)
+
+        number: Int = last + 1
         loop if number <= count {
             call: KnownCall = call_at(@truncate(number as @bit_native))
             out.uint32(call.caller as Uint32)

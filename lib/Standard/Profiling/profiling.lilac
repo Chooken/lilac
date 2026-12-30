@@ -20,39 +20,24 @@ start: function () Recording => start_with(RecordingOptions.DEFAULT)
 
 /// [start], with a say in how much is kept.
 start_with: function (options: RecordingOptions) recording: Recording {
-    blocks: Int = options.most_memory / BLOCK_SIZE
-    choose_clock()
-    begin_only(blocks)
-    cost: Float = measure_cost()
-
-    // Again, without what that left.
-    end_recording()
-    begin_only(blocks)
-
-    if options.watches_memory {
-        begin_watch(true)
+    if has_host() {
+        @panic("a library is part of its program's recording: start it in the program")
     }
 
-    notes_blocks: Bool = options.bytes_per_allocation_sample > 0
+    live_lock.lock_briefly()
+    // Who watches sees this one from now on.
+    end_live_recording()
+    has_begun: Bool = begin_with(options)
+    cost: Float = recording_cost
+    live_lock.unlock()
 
-    if notes_blocks and not options.watches_memory {
-        begin_watch(true)
+    if not has_begun {
+        @panic("somebody records already: only one `Recording` can go on at a time")
     }
-
-    if (options.samples_per_second > 0 or notes_blocks or options.watches_waits)
-            and begin_code() {
-        begin_notes(options)
-
-        if options.samples_per_second > 0 {
-            begin_samples(options.samples_per_second)
-        }
-    }
-
-    begin_work()
 
     recording = Recording {
         cost = cost
-        watches_memory = options.watches_memory or notes_blocks
+        watches_memory = watches_memory_for(options)
     }
 }
 
@@ -301,16 +286,9 @@ Recording: structure {
 
     /// It ends once.
     @on_drop: function (self) nothing {
-        end_work()
-        end_notes()
-
-        if self.watches_memory {
-            end_watch()
-        }
-
-        end_samples()
-        end_code()
-        end_recording()
+        live_lock.lock_briefly()
+        end_all(self.watches_memory)
+        live_lock.unlock()
     }
 }
 
@@ -325,14 +303,65 @@ private {
     /// Less than one for each thread at work is of no use.
     FEWEST_BLOCKS: Int => 4
 
-    begin_only: function (blocks: Int) nothing {
-        if has_host() {
-            @panic("a library is part of its program's recording: start it in the program")
+    /// How many nanoseconds a part costs, measured when the last recording began.
+    recording_cost: Float = 0.0
+
+    /// Begins a recording, with `live_lock` held: false when one goes on.
+    begin_with: function (options: RecordingOptions) has_begun: Bool {
+        blocks: Int = (options.most_memory / BLOCK_SIZE).max(FEWEST_BLOCKS)
+        choose_clock()
+        has_begun = begin_recording(blocks)
+
+        if not has_begun {
+            return
         }
 
-        if not begin_recording(blocks.max(FEWEST_BLOCKS)) {
-            @panic("somebody records already: only one `Recording` can go on at a time")
+        cost: ref Float = ref recording_cost as ref unknown as ref Float
+        cost = measure_cost()
+
+        // Again, without what that left.
+        end_recording()
+        begin_recording(blocks)
+
+        if watches_memory_for(options) {
+            begin_watch(true)
         }
+
+        begin_looks(options)
+        begin_work()
+    }
+
+    /// Who allocates is counted from the same moment as what is allocated.
+    watches_memory_for: function (options: RecordingOptions) Bool =>
+        options.watches_memory or options.bytes_per_allocation_sample > 0
+
+    begin_looks: function (options: RecordingOptions) nothing {
+        notes_blocks: Bool = options.bytes_per_allocation_sample > 0
+        is_wanted: Bool = options.samples_per_second > 0 or notes_blocks or options.watches_waits
+
+        if not is_wanted or not begin_code() {
+            return
+        }
+
+        begin_notes(options)
+
+        if options.samples_per_second > 0 {
+            begin_samples(options.samples_per_second)
+        }
+    }
+
+    /// Ends what [begin_with] began, with `live_lock` held.
+    end_all: function (watches_memory: Bool) nothing {
+        end_work()
+        end_notes()
+
+        if watches_memory {
+            end_watch()
+        }
+
+        end_samples()
+        end_code()
+        end_recording()
     }
 
     /// How many nanoseconds a part takes from its beginning to its end, the quickest of a few

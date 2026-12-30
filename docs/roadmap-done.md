@@ -3741,6 +3741,19 @@ and a recording keeps 16. A `--link-arg` can ask for another kind. A program for
 searches a text 2.7 times slower (0.53 s instead of 0.20 s) and its code twice as large. Now only a build without optimizations does that. In Release a debugger shows
 the variables that the optimizer left.
 
+### 33.7 Live
+
+A program's profile while it runs, for another program or for a panel of its own. `lilac profile --live` draws a table twice a second: what the program does just now and since it began, on how many cores, and with how much
+memory. `--live=game` watches one that runs already. For viewers `Profile` has `LiveConnection` and `LiveProfile`, which answers for the whole recording or any stretch of it, again and again.
+
+- **Who may look:** only programs of the same user on the same computer, and only at a program that lets them (`Profiling.allow_live()`), as each does that `lilac profile` built. They can't tell it anything.
+- **How late it is:** a tenth of a second at most, when both have a core.
+- **What it costs:** nothing is recorded while nobody watches. Then a part costs 28 to 43 ns, as in any recording.
+- **A viewer that is slow or dies** keeps nobody waiting. It is told how many records it missed.
+- **Quick with a long recording:** with 2,160,000 parts, less than 0.1 ms for functions and parts, and 1.4 ms for a stretch with a thousand of them.
+
+**What isn't there:** a program of another user, or on another computer. On Linux and macOS it compiles, and nobody has run it there yet.
+
 ### 33.8 What a window asks of a profile
 
 The library's part of Waffle's step. For any stretch of time and any threads: how long the threads worked in each function, a function's slowest lines, who called it and

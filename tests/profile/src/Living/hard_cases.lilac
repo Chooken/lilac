@@ -1,0 +1,472 @@
+// Viewers that are slow or go away, and bytes that can't be.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads as Threads
+using Profile
+
+/// Waits until `is_so`, for at most a minute.
+wait_until: function (is_so: function () Bool) nothing {
+    began: Int = Profiling.now()
+
+    loop if not is_so() {
+        expect(Profiling.now() - began < 60000000000)
+        Threads.sleep(5)
+    }
+}
+
+/// Measures `count` parts that do nothing.
+measure_many: function (count: Int) nothing {
+    index: Int = 0
+    loop if index < count {
+        _part: Profiling.Part = Profiling.measure("small")
+        index += 1
+    }
+}
+
+test "a viewer that doesn't read costs no memory, and learns what it missed" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+
+    // Sixteen blocks.
+    options.most_memory = 0x100000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+
+    // Twelve times what is kept, and nobody reads.
+    measure_many(400000)
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.missed > 0)
+    last: Profiling.Part = Profiling.measure("last")
+    last.end()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "last") == 1)
+
+    // Each part has two records, and at each end of a gap one of them may be without the other.
+    counted: Int = count_of(profile, "small")
+    expect(counted > 10000 and counted < 400000)
+    expect((counted * 2 + profile.missed - 800000).abs() < 200)
+    // What is kept, what is read of it, and the megabyte that is on its way.
+    expect(profile.recorder().memory < 0x400000)
+    expect(recording.report().parts.get_count() > 0)
+}
+
+test "when a viewer goes, the recording that it began ends, and another one can come" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+
+    rounds: Int = 0
+    loop if rounds < 3 {
+        connection: LiveConnection = connect_again()
+        profile: LiveProfile = LiveProfile.new()
+        all: List[Byte] = List[Byte].new()
+
+        // One goes without reading anything, another one in the middle.
+        if rounds == 0 {
+            wait_until(() Bool => Profiling.is_recording())
+        } else {
+            read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+            measure_many(1000)
+
+            read_until(
+                ref connection,
+                ref profile,
+                ref all,
+                (seen) Bool => count_of(seen, "small") >= 1000
+            )
+
+            expect_equal(count_of(profile, "small"), 1000)
+        }
+
+        connection.end()
+        wait_until(() Bool => not Profiling.is_recording())
+        rounds += 1
+    }
+}
+
+test "a second viewer is told that somebody watches" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    first: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref first, ref profile, ref all, (seen) Bool => seen.length() > 0)
+
+    number: Int = own_number()
+    is_there: Bool = false
+
+    LiveConnection.processes().for_each((process) {
+        is_there = is_there or process.number == number and process.name() == "profile-test"
+    })
+
+    expect(is_there)
+    problem: Optional[LiveError] = .None
+
+    if LiveConnection.open(number) -> second: LiveConnection {
+        loop if problem.is_none() {
+            _bytes: List[Byte] = second.read(1000) else -> error: LiveError {
+                problem = .Some(error)
+                break
+            }
+        }
+    } else -> error: LiveError {
+        problem = .Some(error)
+    }
+
+    expect_text($"{problem.get_or_panic()}", "somebody else watches it already")
+    before: Int = profile.length()
+    read_until(ref first, ref profile, ref all, (seen) Bool => seen.length() > before)
+}
+
+test "a panel of the program's own sees the same as another program, at the same time" {
+    live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    outside: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref outside, ref all, (seen) Bool => seen.length() > 0)
+
+    view: Profiling.OwnView = Profiling.OwnView.open() else {
+        @panic("no view")
+    }
+
+    if Profiling.OwnView.open() {
+        @panic("there is one already")
+    }
+
+    inside: LiveProfile = LiveProfile.new()
+
+    rounds: Int = 0
+    loop if rounds < 20 {
+        measure_many(5000)
+        take_own(ref view, ref inside)
+        rounds += 1
+    }
+
+    // More than one read may be left.
+    take_own(ref view, ref inside)
+    take_own(ref view, ref inside)
+
+    read_until(
+        ref connection,
+        ref outside,
+        ref all,
+        (seen) Bool => count_of(seen, "small") == 100000
+    )
+
+    expect_equal(count_of(inside, "small"), 100000)
+    expect(inside.memory().is_some() and inside.missed == 0 and outside.missed == 0)
+
+    // It goes on for the one that is left, and ends with that.
+    connection.end()
+    live.end()
+    expect(Profiling.is_recording())
+    measure_many(10)
+    take_own(ref view, ref inside)
+    expect_equal(count_of(inside, "small"), 100010)
+
+    // A recording of the program's own takes its place.
+    recording: Profiling.Recording = Profiling.start()
+    take_own(ref view, ref inside)
+    expect(inside.is_over)
+
+    if view.read() {
+        @panic("it is over")
+    }
+
+    view.end()
+    expect_equal(recording.report().parts.get_count(), 0)
+    expect(Profiling.is_recording())
+}
+
+test "one thread that notes much more than can be sent doesn't keep the samples back" {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+
+    // It has a log of its own meanwhile, and the samples are in another one.
+    outer: Profiling.Part = Profiling.measure("outer")
+    work_for(100)
+    measure_many(200000)
+
+    view: Profiling.OwnView = Profiling.OwnView.open() else {
+        @panic("no view")
+    }
+
+    // The first mebibyte of six.
+    profile: LiveProfile = LiveProfile.new()
+    take_own(ref view, ref profile)
+    expect(count_of(profile, "small") > 0 and count_of(profile, "small") < 100000)
+    expect(profile.functions("").worked > 0)
+
+    rounds: Int = 0
+    loop if rounds < 20 {
+        take_own(ref view, ref profile)
+        rounds += 1
+    }
+
+    expect_equal(count_of(profile, "small"), 200000)
+    outer.end()
+    expect_equal(recording.report().recorder.lost, 0)
+}
+
+take_own: function (view: ref Profiling.OwnView, profile: ref LiveProfile) nothing {
+    bytes: List[Byte] = view.read() else {
+        @panic("it is over already")
+    }
+
+    profile.add(bytes.view()) else -> error: ProfileError {
+        @panic($"{error}")
+    }
+}
+
+test "a recording of the program's own takes the place of the viewer's" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+
+    recording: Profiling.Recording = Profiling.start()
+    measure_many(10)
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.is_over)
+    expect_equal(count_of(profile, "small"), 0)
+    connection.end()
+
+    // Who comes again sees that one, from its beginning.
+    connection = connect_again()
+    profile = LiveProfile.new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "small") == 10)
+    connection.end()
+
+    // It is the program's, so it goes on.
+    Threads.sleep(50)
+    expect(Profiling.is_recording())
+    expect_equal(recording.report().parts.get(0).times.count, 10)
+}
+
+/// Another connection right after one that has ended: the program may need a moment for that.
+connect_again: function () connection: LiveConnection {
+    loop {
+        connection = LiveConnection.open(own_number()) else {
+            Threads.sleep(5)
+            continue
+        }
+
+        return
+    }
+}
+
+test "what is about the whole recording stays right when old records go" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    // About three blocks.
+    small: LiveProfile = LiveProfile.keeping(0x30000)
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref small, ref all, (seen) Bool => seen.length() > 0)
+    outer: Profiling.Part = Profiling.measure("outer")
+
+    rounds: Int = 1
+    loop if rounds <= 20 {
+        measure_many(5000)
+
+        read_until(
+            ref connection,
+            ref small,
+            ref all,
+            (seen) Bool => count_of(seen, "small") == rounds * 5000
+        )
+
+        rounds += 1
+    }
+
+    large: LiveProfile = LiveProfile.new()
+    large.add(all.view()) else {
+        @panic("damaged")
+    }
+
+    expect_equal(count_of(small, "small"), 100000)
+    expect_equal(small.parts().nodes.get(0).total, large.parts().nodes.get(0).total)
+
+    // The part around them goes on, and its beginning is in no record that is left.
+    kept: Profiling.Timeline = small.timeline(0, Int.MAX)
+    expect(kept.parts.get_count() < 30000)
+    expect_equal(kept.names.get(kept.parts.get(0).name).name, "outer")
+    expect_equal(large.timeline(0, Int.MAX).parts.get_count(), 100001)
+
+    // A stretch of it has what lies in there alone.
+    end: Int = large.length()
+    last: Profiling.Timeline = large.timeline(end - 1000000, end)
+    expect_equal(last.start, end - 1000000)
+    expect(last.parts.get_count() >= 1 and last.parts.get_count() < 100001)
+    expect_equal(last.parts.get(0).began, last.start)
+
+    // One in the middle too, though all of it came at once.
+    middle: Profiling.Timeline = large.timeline(end / 2, end / 2 + 1000000)
+    expect_equal(middle.end, end / 2 + 1000000)
+    expect(middle.parts.get_count() >= 1 and middle.parts.get_count() < 50000)
+    whole: Profiling.TimelinePart = middle.parts.get(0)
+    expect_equal(middle.names.get(whole.name).name, "outer")
+    expect(whole.began == middle.start and whole.length == 1000000)
+    outer.end()
+}
+
+test "a part that goes on is in each stretch, though nothing else was noted for long" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+
+    outer: Profiling.Part = Profiling.measure("outer")
+    before: Int = profile.length()
+    Threads.sleep(300)
+
+    // It fills more blocks after that, so the one from before has an end.
+    measure_many(20000)
+    outer.end()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "outer") == 1)
+    start: Int = before + 150000000
+    quiet: Profiling.Timeline = profile.timeline(start, start + 1000000)
+    expect_equal(quiet.names.get(quiet.parts.get(0).name).name, "outer")
+    expect_equal(quiet.parts.get(0).length, 1000000)
+}
+
+test "who waits, who allocates and how much each thread worked come too" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+
+    kept: List[List[Byte]] = List[List[Byte]].new()
+    loop if kept.get_count() < 200 {
+        bytes: List[Byte] = List[Byte].new()
+        bytes.reserve(100000)
+        kept.add(bytes)
+    }
+
+    Threads.sleep(30)
+    work_for(30)
+
+    // The next memory look is a second away at most.
+    read_until(
+        ref connection,
+        ref profile,
+        ref all,
+        (seen) Bool => seen.allocations().noted > 10
+    )
+
+    work: Profiling.WorkReport = profile.work().get_or_panic()
+    expect(work.program.worked.get_or(1) > 0)
+    waits: List[Profiling.ThreadWait] = profile.timeline(0, Int.MAX).waits
+    slept: Bool = false
+
+    waits.view().for_each((wait) {
+        slept = slept or wait.kind == .Sleep and wait.length >= 30000000
+    })
+
+    expect(slept)
+    expect_equal(kept.get_count(), 200)
+}
+
+test "bytes that end anywhere, come in pieces or are damaged do no harm" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+    outer: Profiling.Part = Profiling.measure("outer")
+
+    measure_many(200)
+    work_for(30)
+    outer.end()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "outer") == 1)
+    connection.end()
+
+    // The program ended in the middle of whatever it wrote.
+    end: Int = all.get_count()
+    loop if end > 0 {
+        cut: LiveProfile = LiveProfile.new()
+        cut.add(all.view_range(Range.of(0, end))) else {
+            @panic($"cut at {end}")
+        }
+
+        look_at_all(ref cut)
+        expect(count_of(cut, "small") <= 200)
+
+        saved: SavedProfile = SavedProfile.of_bytes(all_until(all, end)) else {
+            expect(end < 12)
+            break
+        }
+
+        expect(not saved.is_whole)
+        end -= 1 + all.get_count() / 100
+    }
+
+    // One byte after the other for the first ones, then more of them.
+    pieces: LiveProfile = LiveProfile.new()
+
+    place: Int = 0
+    loop if place < all.get_count() {
+        size: Int = if place < 2000 then 1 else 777
+        next: Int = (place + size).min(all.get_count())
+        pieces.add(all.view_range(Range.of(place, next))) else {
+            @panic($"piece at {place}")
+        }
+
+        place = next
+    }
+
+    expect_equal(count_of(pieces, "small"), 200)
+    expect_same($"{pieces.parts()}", $"{profile.parts()}")
+
+    // Each time another byte is wrong. It either is found, or says something else that can be.
+    chance: Uint64 = 88172645463325252
+    tries: Int = 0
+    found: Int = 0
+
+    loop if tries < 600 {
+        chance = chance.wrapping_multiply(6364136223846793005).wrapping_add(1442695040888963407)
+        at: Int = (chance / 65536 % all.get_count().to_uint64_wrapping()).to_int_wrapping()
+        damaged: List[Byte] = all
+        damaged.get(at) = (chance / 256 % 256).to_uint8_wrapping()
+        broken: LiveProfile = LiveProfile.new()
+
+        if not takes(ref broken, damaged) {
+            found += 1
+            // It stays so.
+            expect(not takes(ref broken, all))
+        }
+
+        look_at_all(ref broken)
+        tries += 1
+    }
+
+    expect(found > 10)
+}
+
+/// Whether nothing in `bytes` was found to be wrong.
+takes: function (profile: ref LiveProfile, bytes: readonly List[Byte]) is_right: Bool {
+    is_right = false
+
+    profile.add(bytes.view()) else {
+        return
+    }
+
+    is_right = true
+}
+
+all_until: function (all: readonly List[Byte], end: Int) bytes: List[Byte] {
+    bytes = List[Byte].new()
+    bytes.add_view(all.view_range(Range.of(0, end)))
+}
+
+/// Asks for all there is, but the names, which other tests are about.
+look_at_all: function (profile: ref LiveProfile) nothing {
+    _tree: String = $"{profile.parts()}"
+    window: Profiling.Timeline = profile.timeline(0, Int.MAX)
+    _report: String = $"{window.report()}"
+    half: Profiling.Timeline = profile.timeline(profile.length() / 2, profile.length())
+    _last: String = $"{PartTree.of(half)}"
+}

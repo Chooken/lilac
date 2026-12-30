@@ -135,7 +135,7 @@ in Waffle: its cards still change code in their own way (`src/Flow/editing.lilac
 The plan is `docs/profiling-plan.md`. Waffle measures functions, memory and named parts of a frame, on Windows. That moves to `Standard`, for
 every program and system, and `lilac profile` runs a program and says where its time went. Waffle keeps what is about games, and ships its
 window as a viewer for any Lilac program. Named parts, how much memory there is, which function each thread is in, who allocates and who waits, the reader and
-`lilac profile` are [done](roadmap-done.md) (33.1 to 33.6), and so is how much each thread worked (33.9). What is left, in steps: live (M) and Waffle's side (M).
+`lilac profile` are [done](roadmap-done.md) (33.1 to 33.6), and so are looking at a program while it runs (33.7) and how much each thread worked (33.9). What is left is Waffle's side (M).
 
 The processor's own counters (instructions, cache misses, wrong guesses at branches) are off the list (2026-12-30): Windows gives them to administrators only, macOS has two of the
 four, and many Linux systems refuse them. **Instructions and cycles for `--compare` come when somebody measures on a Mac or on Linux.** What was found is in the plan.

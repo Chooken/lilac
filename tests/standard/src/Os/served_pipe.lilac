@@ -1,0 +1,186 @@
+// A pipe that another program finds by the process number.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Testing
+using Standard.Threads as Threads
+
+private {
+    PURPOSE: @byte_buffer => "lilac-test-serve"
+
+    /// Writes `text`, however long it takes.
+    write_text: function (pipe: Os.Pipe, text: readonly String) nothing {
+        bytes: UnsafeSlice[Byte] = text.bytes().unsafe_slice()
+
+        written: Int = 0
+        loop if written < bytes.get_count() {
+            rest: UnsafeSlice[Byte] = bytes.slice(Range.of(written, bytes.get_count()))
+            count: @bit_native = Os.write_pipe(
+                pipe,
+                ref rest.base() as ref unknown,
+                rest.get_count() as @bit_native
+            ) else -> why: Os.Error {
+                expect(why == .WouldBlock)
+                Os.wait_for_pipes(.Some(pipe), .None, .None, 0x64)
+                continue
+            }
+
+            written += count as Int
+        }
+    }
+
+    /// Reads `wanted` bytes, or until the end.
+    read_text: function (pipe: Os.Pipe, wanted: Int) text: String {
+        bytes: List[Byte] = List[Byte].new()
+        loop if bytes.get_count() < wanted {
+            buffer: @array(Byte, 4096) = @array(Byte, 4096) {}
+            count: @bit_native =
+                Os.read_pipe(pipe, ref buffer as ref unknown, 0x1000) else -> why: Os.Error {
+                expect(why == .WouldBlock)
+                Os.wait_for_pipes(.None, .Some(pipe), .None, 0x64)
+                continue
+            }
+
+            if count == 0x0 {
+                break
+            }
+
+            first: ref Byte = ref buffer as ref unknown as ref Byte
+            bytes.add_slice(UnsafeSlice[Byte].new(ref first, count as Int))
+        }
+
+        text = String.from_bytes_lossy(bytes.view().unsafe_slice())
+    }
+
+    can_open: function (purpose: @byte_buffer) can_open: Bool {
+        can_open = false
+
+        if Os.open_served_pipe(purpose, Os.process_number()) -> pipe: Os.Pipe {
+            Os.close_pipe(pipe)
+            can_open = true
+        }
+    }
+
+    Reading: structure {
+        wanted: Int
+        text: String
+
+        run: function (self) nothing {
+            pipe: Os.Pipe = Os.open_served_pipe(PURPOSE, Os.process_number()) else {
+                @panic("it can't be opened")
+            }
+
+            self.text = read_text(pipe, self.wanted)
+            Os.close_pipe(pipe)
+        }
+    }
+}
+
+test "one after the other reads what is written" {
+    served: Os.ServedPipe = Os.serve_pipe(PURPOSE) else {
+        @panic("it can't be served")
+    }
+
+    long: String = String.repeat("a long line ", 20000)
+
+    rounds: Int = 0
+    loop if rounds < 3 {
+        is_last: Bool = rounds == 2
+        // The last one reads until the pipe ends.
+        wanted: Int = if is_last then Int.MAX else long.bytes().get_count()
+        reader: Threads.Thread[Reading] =
+            Threads.Thread[Reading].start(Reading { wanted = wanted, text = "" })
+
+        Os.wait_for_reader(ref served) else {
+            @panic("nobody came")
+        }
+
+        write_text(served.reader.get_or_panic(), long)
+
+        if is_last {
+            pipe: Os.Pipe = served.reader.get_or_panic()
+
+            loop {
+                Os.flush_pipe(pipe) else {
+                    Threads.sleep(1)
+                    continue
+                }
+
+                break
+            }
+
+            Os.stop_serving(served, PURPOSE)
+        } else {
+            loop if not Os.has_reader_left(served) {
+                Threads.sleep(1)
+            }
+
+            Os.end_reader(ref served)
+        }
+
+        expect(reader.join().text == long)
+        rounds += 1
+    }
+}
+
+test "a second one that wants to read is sent away" {
+    served: Os.ServedPipe = Os.serve_pipe("lilac-test-busy") else {
+        @panic("it can't be served")
+    }
+
+    number: @bit32 = Os.process_number()
+    first: Os.Pipe = Os.open_served_pipe("lilac-test-busy", number) else {
+        @panic("it can't be opened")
+    }
+
+    Os.wait_for_reader(ref served) else {
+        @panic("nobody came")
+    }
+
+    // Windows says so at once. Elsewhere it finds the end before anything came.
+    if Os.open_served_pipe("lilac-test-busy", number) -> second: Os.Pipe {
+        Os.refuse_readers(ref served)
+        expect_equal(read_text(second, 1), "")
+        Os.close_pipe(second)
+    } else -> why: Os.ServedPipeError {
+        expect(why == .Busy)
+    }
+
+    expect(not Os.has_reader_left(served))
+    Os.close_pipe(first)
+    expect(Os.has_reader_left(served))
+    Os.stop_serving(served, "lilac-test-busy")
+}
+
+test "nothing takes a name twice, and who serves is listed" {
+    purpose: @byte_buffer = "lilac-test-list"
+    number: @bit32 = Os.process_number()
+    expect(not can_open(purpose))
+
+    served: Os.ServedPipe = Os.serve_pipe(purpose) else {
+        @panic("it can't be served")
+    }
+
+    folder: Os.OpenFolder = Os.open_served() else {
+        @panic("no folder")
+    }
+
+    is_there: Bool = false
+
+    loop if Os.next_served(ref folder, purpose).get() -> found: @bit32 {
+        is_there = is_there or found == number
+    }
+
+    Os.close_folder(folder)
+    expect(is_there)
+
+    if @builtin.Target.os == .Windows {
+        if Os.serve_pipe(purpose) -> _again: Os.ServedPipe {
+            @panic("it was served twice")
+        }
+    }
+
+    Os.stop_serving(served, purpose)
+    expect(not can_open(purpose))
+}

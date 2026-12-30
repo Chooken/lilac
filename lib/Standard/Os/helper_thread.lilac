@@ -1,0 +1,57 @@
+// A thread that a library has for its own work, and that the program needn't know of. It counts for nothing: a program
+// whose other threads all wait for each other is in a deadlock though this one isn't, and none of the
+// program's waits for it when it ends.
+
+/// Starts one. No panic of the program's ends it, so it has to end by itself: [join_helper].
+///
+/// It is `unsafe` because the check of globals (`E103`) isn't told of it: what it shares with other threads
+/// has to be behind a lock or atomic.
+unsafe_spawn_helper: function (entry: ref ThreadEntry) helper: HelperThread else why: Error {
+    memory: ref unknown = map_pages(@size_of(HelperStart)) else fail
+    start: ref HelperStart = memory as ref HelperStart
+    start = HelperStart { entry = entry }
+
+    thread: Thread = start_thread(
+        ref run_helper,
+        memory,
+        default_stack_size
+    ).get() else -> error: Error {
+        unmap_pages(memory, @size_of(HelperStart))
+        why = error
+        fail
+    }
+
+    helper = HelperThread { thread = thread, start = memory }
+}
+
+/// A thread from [unsafe_spawn_helper].
+HelperThread: structure {
+    private {
+        thread: Thread
+        start: ref unknown
+    }
+}
+
+/// Waits until it has ended. Call it once.
+join_helper: function (helper: HelperThread) nothing {
+    // `join` counts it out.
+    @atomic_add_native(ref unjoined_threads, 0x1)
+    _error: Optional[Error] = join(helper.thread)
+    unmap_pages(helper.start, @size_of(HelperStart))
+}
+
+private {
+    HelperStart: structure {
+        entry: ref ThreadEntry
+    }
+
+    run_helper: function (memory: ref unknown) nothing {
+        start: ref HelperStart = memory as ref HelperStart
+        start.entry(@address_to_ptr(0x0))
+
+        if CAN_CHECK {
+            // `thread_start` counts it out.
+            @atomic_add_native(ref live_threads, 0x1)
+        }
+    }
+}

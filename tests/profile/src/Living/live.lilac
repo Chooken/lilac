@@ -1,0 +1,207 @@
+// A program that is watched while it runs. Here it watches itself, through the pipe that another one would open.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads as Threads
+using Profile
+
+/// What `work_for` works on, so that it can't be left out.
+value: thread_local Float = 1.5
+
+/// Works for about so many milliseconds.
+work_for: function (milliseconds: Int) nothing {
+    began: Int = Profiling.now()
+    loop if Profiling.now() - began < milliseconds * 1000000 {
+        index: Int = 0
+        loop if index < 1000 {
+            value = value * 0.9999999 + 0.5
+            index += 1
+        }
+    }
+}
+
+/// Ends what others may see.
+Ending: structure {
+    access: Optional[Profiling.LiveAccess]
+
+    run: function (self) nothing {
+        self.access = .None
+    }
+}
+
+/// The number of this process. Other tests run beside it.
+own_number: function () Int => (Os.process_number() as Uint32).to_int_wrapping()
+
+connect: function () connection: LiveConnection {
+    connection = LiveConnection.open(own_number()) else -> error: LiveError {
+        @panic($"no connection: {error}")
+    }
+}
+
+/// Takes in what comes until `is_enough` says so, for at most a minute. All bytes are kept in `all` too.
+read_until: function (
+    connection: ref LiveConnection,
+    profile: ref LiveProfile,
+    all: ref List[Byte],
+    is_enough: scoped function (ref LiveProfile) Bool
+) nothing {
+    began: Int = Profiling.now()
+
+    loop if not is_enough(ref profile) {
+        if Profiling.now() - began > 60000000000 {
+            @panic("it never came")
+        }
+
+        bytes: List[Byte] = connection.read(20) else {
+            return
+        }
+
+        all.add_view(bytes.view())
+        profile.add(bytes.view()) else -> error: ProfileError {
+            @panic($"{error}")
+        }
+    }
+}
+
+/// How often the part called `name` ran.
+count_of: function (profile: readonly LiveProfile, name: String) count: Int {
+    count = 0
+    tree: PartTree = profile.parts()
+
+    tree.nodes.view().for_each((node) {
+        if node.name == name {
+            count += node.count
+        }
+    })
+}
+
+expect_same: function (ours: String, theirs: String) nothing {
+    expect_equal(ours, theirs)
+}
+
+test "a window can ask for a stretch of what is watched, and for one thread" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+    names: FunctionNames = FunctionNames.new(profile.program().written_at, "")
+
+    rounds: Int = 0
+    loop if rounds < 3 {
+        start: Int = profile.length()
+        part: Profiling.Part = Profiling.measure("round")
+        work_for(300)
+        part.end()
+        rounds += 1
+
+        read_until(
+            ref connection,
+            ref profile,
+            ref all,
+            (seen) Bool => count_of(seen, "round") == rounds
+        )
+
+        stretch: Profiling.Timeline = profile.timeline(start, profile.length())
+        began: Int = stretch.parts.get(0).began
+        track: Int = stretch.parts.get(0).track
+        filter: WorkFilter = WorkFilter.between(began, began + 250000000)
+        work: FunctionWork = names.work(stretch, filter.on_track(track))
+        worked: Int = work.times.worked
+        expect(worked > 0 and worked <= 250000000)
+
+        // The profile's own way to ask, for all threads.
+        times: FunctionTimes = profile.functions_between(began, began + 250000000, "")
+        expect(times.worked >= worked)
+        expect(names.work(stretch, filter.on_track(track + 100)).times.worked == 0)
+    }
+
+    whole: FunctionWork = profile.function_work("")
+    expect(whole.times.worked > 0 and whole.times.functions.get_count() > 0)
+}
+
+test "what is watched is what a file of the same bytes says" {
+    // The program doesn't wait long for a viewer that has no core just then.
+    tries: Int = 0
+    loop if tries < 20 and not watch_to_the_end() {
+        tries += 1
+    }
+
+    expect(tries < 20)
+}
+
+/// Whether the end came through.
+watch_to_the_end: function () is_over: Bool {
+    is_over = false
+    live: Profiling.LiveAccess = Profiling.allow_live()
+    expect(live.is_on())
+    expect(not Profiling.is_recording())
+
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+
+    // The recording begins because of the connection.
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+    expect(Profiling.is_recording())
+
+    rounds: Int = 0
+    loop if rounds < 5 {
+        _outer: Profiling.Part = Profiling.measure("outer")
+        inner: Profiling.Part = Profiling.measure("inner")
+        work_for(20)
+        inner.end()
+        Profiling.count("rounds", rounds)
+        rounds += 1
+    }
+
+    read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "outer") == 5)
+    expect_equal(count_of(profile, "inner"), 5)
+    expect_equal(profile.missed, 0)
+    expect(profile.memory().is_some())
+
+    // This one has to read meanwhile, or the program's side gives up.
+    ending: Threads.Thread[Ending] =
+        Threads.Thread[Ending].start(Ending { access = .Some(@move(live)) })
+    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.is_over)
+    _done: Ending = ending.join()
+    expect(not Profiling.is_recording())
+
+    if not profile.is_over {
+        return
+    }
+
+    is_over = true
+
+    saved: SavedProfile = SavedProfile.of_bytes(all) else -> error: ProfileError {
+        @panic($"{error}")
+    }
+
+    expect(saved.is_whole)
+    window: Profiling.Timeline = profile.timeline(0, Int.MAX)
+    expect_equal(window.parts.get_count(), saved.timeline.parts.get_count())
+    expect_equal(window.samples.get_count(), saved.timeline.samples.get_count())
+    expect_equal(window.numbers.get_count(), 5)
+    expect_same($"{PartTree.of(window)}", $"{PartTree.of(saved.timeline)}")
+    expect_same($"{profile.parts()}", $"{PartTree.of(saved.timeline)}")
+
+    ours: FunctionTimes = profile.functions("")
+    theirs: FunctionTimes = FunctionTimes.of(saved)
+    expect(ours.worked == theirs.worked and ours.samples == theirs.samples)
+    expect_equal(ours.functions.get_count(), theirs.functions.get_count())
+
+    ours.functions.for_each((function_time) {
+        is_same: Bool = false
+
+        theirs.functions.for_each((other) {
+            is_same = is_same
+                or other.name == function_time.name and other.own == function_time.own
+                and other.total == function_time.total
+        })
+
+        expect(is_same)
+    })
+}

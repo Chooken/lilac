@@ -69,6 +69,23 @@ test "a view sees the list's memory move as it grows" {
     expect_equal[Int](view.get_count(), 4)
 }
 
+test "adding many short views makes room seldom" {
+    list: List[Int] = List[Int].new()
+    few: List[Int] = numbers(3)
+    moves: Int = 0
+    rounds: Int = 0
+    loop if rounds < 1000 {
+        capacity: Int = list.get_capacity()
+        list.add_view(few.view())
+        if list.get_capacity() != capacity {
+            moves += 1
+        }
+        rounds += 1
+    }
+    expect_equal[Int](list.get_count(), 3000)
+    expect(moves <= 11)
+}
+
 test "a range of a view" {
     list: List[Int] = numbers(6)
     part: MemoryView[Int] = list.view_range(Range.of(1, 5))

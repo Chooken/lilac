@@ -215,7 +215,8 @@ List[T]: structure {
     add_view: function (self, view: MemoryView[T]) nothing {
 
         if self.get_capacity() - self.count < view.get_count() {
-            self.reserve(self.count + view.get_count())
+            // Twice what there was at least, as [add_slice] does: many small ones would else copy all each time.
+            self.reserve((self.count + view.get_count()).max(self.get_capacity() * 2))
         }
 
         loop if view.next() -> value: T {

@@ -28,6 +28,11 @@ GetFinalPathNameByHandleW: extern function (
 GetFileType: extern function (hFile: ref unknown) kind: @bit32
 CreatePipe: extern function (hReadPipe: ref unknown, hWritePipe: ref unknown, lpPipeAttributes: ref unknown, nSize: @bit32) ok: @bit32
 CreateNamedPipeW: extern function (lpName: ref @bit16, dwOpenMode: @bit32, dwPipeMode: @bit32, nMaxInstances: @bit32, nOutBufferSize: @bit32, nInBufferSize: @bit32, nDefaultTimeOut: @bit32, lpSecurityAttributes: ref unknown) handle: ref unknown
+/// Waits until a program opens the pipe, or with an `OVERLAPPED` begins to.
+ConnectNamedPipe: extern function (hNamedPipe: ref unknown, lpOverlapped: ref unknown) ok: @bit32
+/// Closes the other end. What it has not read is lost.
+DisconnectNamedPipe: extern function (hNamedPipe: ref unknown) ok: @bit32
+GetNamedPipeServerProcessId: extern function (Pipe: ref unknown, ServerProcessId: ref @bit32) ok: @bit32
 CreateEventW: extern function (lpEventAttributes: ref unknown, bManualReset: @bit32, bInitialState: @bit32, lpName: ref unknown) event: ref unknown
 GetOverlappedResult: extern function (hFile: ref unknown, lpOverlapped: ref OVERLAPPED, lpNumberOfBytesTransferred: ref @bit32, bWait: @bit32) ok: @bit32
 CancelIoEx: extern function (hFile: ref unknown, lpOverlapped: ref OVERLAPPED) ok: @bit32

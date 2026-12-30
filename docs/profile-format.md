@@ -1,6 +1,6 @@
 # The profile format
 
-What `Profiling.Recording.save` and `write_to` write, version 1. A reader needs nothing else: this page, and
+What `Profiling.Recording.save` and `write_to` write (version 1), and what a program tells who watches it while it runs (version 2: see *Live*). A reader needs nothing else: this page, and
 the bytes. It is made so that one can start to read before the last byte is written, and so that an old reader
 passes over what it doesn't know.
 
@@ -32,6 +32,8 @@ versions add there. A change that an old reader would misread gets a new version
 | 15 | Allocations | see below. Only when they were noted |
 | 16 | The threads' allocations | a count, then for each: the thread's number (4 bytes), and how many bytes it took, gave back, and gave back that another thread had taken |
 | 17 | The work of the threads | see below |
+| 32 | New records of a block | only in version 2: see *Live* |
+| 33 | The end of a look | only in version 2: see *Live* |
 
 ## The clock
 
@@ -142,3 +144,19 @@ such as a channel's for its lock, isn't there by itself. One that still goes on 
 **Who was to blame** for a wait for a lock: take the 15s with the same address from its beginning on, in order. Each one had the lock for the time that its 16 says, until then, and is to blame for as much of that as lies in the wait and after
 the 15 before it. **The rest is nobody's**: an unlock can be missing, and a little is left over always, the time to wake up. Don't give it to the next one: most likely that one waited itself. For a short wait that stands for a stretch, all
 of it stands for as much more. For a signal or a channel it is the last one in the wait alone. An address can be another lock's later.
+
+## Live
+
+Version 2 is what comes out of the pipe of a program that lets others watch it (`Profiling.allow_live`), and out of an `OwnView`. Kept as it comes, it is a file that every
+reader of version 2 reads. It says again and again what is new:
+
+- **Names (3), threads (4) and calls (12)** have only the new ones. Their numbers go on from those before. A thread that comes again has another name now.
+- **Code files (13)** are there when something changed, and then all of them.
+- **All others but 5** take the place of the ones before. The memory (8 to 11) and the notes (15 to 17) come about once a second.
+- **32 has the new records of one block**, in place of 5: the log (8 bytes), the block (8), the thread (4), how many records of this block came before (4), how many there are (4), and
+  the records. A block's pieces come in order, and a log's next block after all of the one before. A record and those that belong to it are always in one piece.
+- **33 ends a look**: how many records were given up before they could be sent, in all until now (8 bytes), and 1 when nothing was left to send, else 0 (1 byte). The clock (2) stands right before
+  it. What came since the 33 before belongs together, and only then: a record can name a call that the same look says.
+- **7 is the end**, when the program or its recording ended as it should.
+
+As in a file, leave out the records after the moment somebody looked, but keep them: they count once the next look is there.

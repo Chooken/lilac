@@ -103,6 +103,10 @@ ChildProcess: structure {
         bytes = self.reading_errors.take_all()
     }
 
+    /// The number of its process, as the system shows it. Once it has ended another one may have that.
+    number: function (self: readonly ChildProcess) Int =>
+        (Os.program_number(self.program) as Uint32).to_int_wrapping()
+
     /// Whether the program still runs.
     is_running: function (self) is_running: Bool {
         // It may wait for this one to take something.

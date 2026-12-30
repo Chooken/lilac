@@ -46,14 +46,7 @@ Run: structure {
         place: readonly String,
         is_quiet: Bool
     ) run: Run else problem: String {
-        folder: String = $"{options.folder}/running"
-        left: String = $"{folder}/program.profile"
-        prepare(options.folder, folder, left) else fail
-
-        command: Command = Command.new(program, options.arguments)
-        command.set_variable("LILAC_PROFILE", folder)
-        command.set_variable("LILAC_PROFILE_AFTER", $"{options.after}")
-        command.set_variable("LILAC_PROFILE_LENGTH", $"{options.length}")
+        command: Command = Run.ready(program, options) else fail
 
         if is_quiet {
             command.output = .Discard
@@ -64,11 +57,36 @@ Run: structure {
             fail
         }
 
+        run = Run.left_by(program, options, place, result.code) else fail
+    }
+
+    /// `program`, ready to run and to record itself.
+    ready: function (
+        program: readonly String,
+        options: readonly Options
+    ) command: Command else problem: String {
+        folder: String = running_folder(options)
+        prepare(options.folder, folder, left_profile(options)) else fail
+
+        command = Command.new(program, options.arguments)
+        command.set_variable("LILAC_PROFILE", folder)
+        command.set_variable("LILAC_PROFILE_AFTER", $"{options.after}")
+        command.set_variable("LILAC_PROFILE_LENGTH", $"{options.length}")
+    }
+
+    /// What `program` left when it ended with `code`.
+    left_by: function (
+        program: readonly String,
+        options: readonly Options,
+        place: readonly String,
+        code: Int32
+    ) run: Run else problem: String {
         // A program can leave the terminal as it needs it, when it is ended from outside.
         Terminal.flush()
+        left: String = left_profile(options)
 
         if not exists(left) {
-            problem = $"`{program}` ended with code {result.code} and left no profile. {why_nothing(result.code)}"
+            problem = $"`{program}` ended with code {code} and left no profile. {why_nothing(code)}"
             fail
         }
 
@@ -82,12 +100,18 @@ Run: structure {
             fail
         }
 
-        run = Run { profile = @move(profile), code = result.code }
+        run = Run { profile = @move(profile), code = code }
     }
 }
 
 private {
     is_stopped: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+    /// The folder that a program makes when it begins, and the profile that it leaves there.
+    running_folder: function (options: readonly Options) String => $"{options.folder}/running"
+
+    left_profile: function (options: readonly Options) String =>
+        $"{running_folder(options)}/program.profile"
 
     /// Makes the folder that profiles are kept in, and takes away what a run before left that didn't
     /// end well. The program makes its own.

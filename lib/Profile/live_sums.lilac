@@ -1,0 +1,277 @@
+// What is known of a whole recording without its records: how long the threads worked in each call, and how long each
+// part took. It grows with each record once, so whoever asks for it reads nothing again.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+private {
+    /// A part that hasn't ended.
+    OpenPart: structure {
+        node: Int
+        began: Int
+        /// How much of it was in parts inside it.
+        inside: Int
+    }
+
+    /// What a log says next.
+    LiveLog: structure {
+        number: Uint64
+
+        /// Its blocks from the first one on that isn't in the sums whole, and how many records of that one are.
+        /// The last one is what it fills, and always there. Records after a look wait for the next one.
+        blocks: List[Int]
+        counted: Int
+
+        open: List[OpenPart]
+
+        last_block: function (self: readonly LiveLog) Int =>
+            if self.blocks.get_count() == 0 then -1
+            else self.blocks.read(self.blocks.get_count() - 1)
+    }
+
+    /// Deeper parts aren't told apart.
+    MOST_OPEN: Int => 65536
+
+    LiveSums: structure {
+        work: WorkSums
+        parts: GrowingTree
+        /// A small number for each thread.
+        threads: Map[Uint32, Int]
+
+        new: function () LiveSums => LiveSums {
+            work = WorkSums.new()
+            parts = GrowingTree.new()
+            threads = Map[Uint32, Int].new()
+        }
+
+        /// Counts the records of `block` from `first` on that were there when somebody looked: how many are
+        /// counted now.
+        count: function (
+            self,
+            log: ref LiveLog,
+            block: ref LiveBlock,
+            first: Int,
+            sections: readonly ProfileSections
+        ) counted: Int else error: ByteError {
+            all: Int = block.get_count()
+            clock: ProfileClock = sections.clock
+            counted = first
+
+            input: ByteReader = ByteReader.of(
+                block.records.view_range(Range.of(first * RECORD_SIZE, all * RECORD_SIZE))
+            )
+
+            loop if counted < all {
+                record: ProfileRecord = ProfileRecord.read(ref input) else fail
+
+                if record.has_time() and record.ticks > clock.looked {
+                    return
+                }
+
+                counted += 1
+
+                // One that is said again began in another block.
+                if record.has_time() {
+                    block.from = block.from.min(record.ticks)
+                    block.to = block.to.max(record.ticks)
+                }
+
+                match record.kind {
+                    1 => self.open(ref log, record, sections)
+                    2 => self.close(ref log, record.depth, clock.nanos_at(record.ticks))
+                    7 => {
+                        if log.open.get_count() < record.depth {
+                            self.open(ref log, record, sections)
+                        }
+                    }
+                    10 => {
+                        call: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        counted += 1
+                        sample: Profiling.ThreadSample =
+                            self.sample_of(record, call, sections) else fail
+                        self.work.add(sample)
+                        block.sample_count += 1
+                    }
+                    8 => {
+                        // It tells its time by the system's clock, and can be long over.
+                        began: Int =
+                            record.ticks.wrapping_subtract(clock.began_nanos).to_int_wrapping()
+                        block.from = block.from.min(clock.ticks_at(began))
+                    }
+                } else {}
+            }
+        }
+
+        /// Adds to `samples` what those in `block` say about the time from `start` until `end`.
+        add_samples: function (
+            self,
+            samples: ref List[Profiling.ThreadSample],
+            block: readonly LiveBlock,
+            start: Int,
+            end: Int,
+            sections: readonly ProfileSections
+        ) nothing {
+            input: ByteReader = ByteReader.of(block.records.view())
+            loop if ProfileRecord.read(ref input) -> record: ProfileRecord {
+                if record.kind != 10 {
+                    continue
+                }
+
+                if record.ticks > sections.clock.looked {
+                    return
+                }
+
+                call: ProfileRecord = ProfileRecord.read(ref input) else {
+                    return
+                }
+
+                sample: Profiling.ThreadSample = self.sample_of(record, call, sections) else {
+                    return
+                }
+
+                // As `WorkSums.of` does it.
+                from: Int = (sample.at - sample.length).max(start)
+                until: Int = sample.at.min(end)
+
+                if from < until {
+                    sample.length = until - from
+                    samples.add(sample)
+                }
+            }
+        }
+
+        /// The tree of the parts until now, those that go on with it.
+        tree: function (
+            self: readonly LiveSums,
+            logs: readonly List[LiveLog],
+            now: Int,
+            names: readonly List[Profiling.PartName]
+        ) tree: PartTree {
+            growing: GrowingTree = self.parts
+
+            logs.view().for_each((log) {
+                index: Int = 0
+                loop if index < log.open.get_count() {
+                    part: OpenPart = log.open.read(index)
+                    length: Int = (now - part.began).max(0)
+                    inside: Int = part.inside
+                    index += 1
+
+                    if index < log.open.get_count() {
+                        inside += (now - log.open.read(index).began).max(0)
+                    }
+
+                    if index == 1 {
+                        growing.nodes.get(0).total += length
+                    }
+
+                    node: ref GrowingNode = ref growing.nodes.get(part.node)
+                    node.count += 1
+                    node.total += length
+                    node.own += (length - inside).max(0)
+                }
+            })
+
+            tree = growing.to_tree(names)
+        }
+
+        private {
+            open: function (
+                self,
+                log: ref LiveLog,
+                record: ProfileRecord,
+                sections: readonly ProfileSections
+            ) nothing {
+                // One that is as deep as others ends them: their end was given up.
+                loop if log.open.get_count() >= record.depth.max(1) {
+                    log.open.remove(log.open.get_count() - 1)
+                }
+
+                if log.open.get_count() == MOST_OPEN {
+                    return
+                }
+
+                parent: Int = 0
+
+                if log.open.last() -> outer: ref OpenPart {
+                    parent = outer.node
+                }
+
+                name: Int = record.name.to_int_wrapping() - 1
+
+                if name < 0 {
+                    name = NAMES - 1
+                }
+
+                log.open.add(OpenPart {
+                    node = self.parts.inside(parent, name)
+                    began = sections.clock.nanos_at(record.ticks)
+                    inside = 0
+                })
+            }
+
+            close: function (self, log: ref LiveLog, depth: Int, ended: Int) nothing {
+                loop if log.open.get_count() >= depth.max(1) {
+                    part: OpenPart = log.open.pop() else {
+                        return
+                    }
+
+                    length: Int = (ended - part.began).max(0)
+                    node: ref GrowingNode = ref self.parts.nodes.get(part.node)
+                    node.count += 1
+                    node.total = node.total.saturating_add(length)
+                    node.own = node.own.saturating_add((length - part.inside).max(0))
+
+                    if log.open.last() -> outer: ref OpenPart {
+                        outer.inside += length
+                    } else {
+                        all: ref GrowingNode = ref self.parts.nodes.get(0)
+                        all.total = all.total.saturating_add(length)
+                    }
+                }
+            }
+
+            sample_of: function (
+                self,
+                sample: ProfileRecord,
+                call: ProfileRecord,
+                sections: readonly ProfileSections
+            ) found: Profiling.ThreadSample else error: ByteError {
+                index: Int = call.name.to_int_wrapping() - 1
+                length: Int = call.ticks.to_int_wrapping()
+                is_right: Bool = index < sections.calls.get_count() and length >= 0
+                    and length < LONGEST_SAMPLE
+
+                if not is_right or self.work.worked > Int.MAX / 4 {
+                    error = ByteError { at = 0, problem = .BadNumber }
+                    fail
+                }
+
+                thread: Int = self.threads.get_count()
+
+                if self.threads.read(sample.name) -> known: readonly Int {
+                    thread = known
+                } else {
+                    self.threads.add(sample.name, thread)
+                }
+
+                found = Profiling.ThreadSample {
+                    at = sections.clock.nanos_at(sample.ticks)
+                    track = thread
+                    call = index
+                    length = length
+                    is_whole = sample.depth != 0
+                }
+            }
+        }
+    }
+
+    /// No sample stands for longer, in nanoseconds: 13 days.
+    LONGEST_SAMPLE: Int => 1125899906842624
+}

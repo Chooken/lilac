@@ -19,6 +19,10 @@ Options: structure {
     /// How many milliseconds of the program are wanted, 0 for all, and after how many of them.
     length: Int
     after: Int
+    /// Whether it is shown while it runs.
+    is_live: Bool
+    /// Which program that runs already is to be shown: the number of its process, or its name.
+    watched: Optional[String]
 
     /// Those of the command line. `lilac` has looked at them already.
     of_command_line: function () options: Options else problem: String {
@@ -31,6 +35,8 @@ Options: structure {
             runs = 10
             length = 0
             after = 0
+            is_live = false
+            watched = .None
         }
 
         all: List[String] = arguments()
@@ -48,7 +54,7 @@ Options: structure {
             options.take(argument) else fail
         }
 
-        if options.program.is_empty() or options.folder.is_empty() {
+        if options.program.is_empty() and options.watched.is_none() or options.folder.is_empty() {
             problem = "it is `lilac profile` that starts this program"
             fail
         }
@@ -79,6 +85,10 @@ Options: structure {
                 self.folder = value
             } else if value.remove_prefix("--source=") {
                 self.source = value
+            } else if argument == "--live" {
+                self.is_live = true
+            } else if value.remove_prefix("--live=") {
+                self.watched = .Some(value)
             } else if value.remove_prefix("--runs=") {
                 self.runs = Int.parse(value) else {
                     problem = $"`{argument}` is no number of runs"

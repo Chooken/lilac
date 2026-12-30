@@ -1,0 +1,8 @@
+using Standard
+using Standard.Profiling as Profiling
+
+play: function () nothing {}
+
+main: function () nothing {
+    // example
+}

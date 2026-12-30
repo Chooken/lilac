@@ -3,7 +3,8 @@
 //
 // It is told in the environment which folder the profile goes to (`LILAC_PROFILE`), and which part of the time is
 // wanted: how many milliseconds after its beginning (`LILAC_PROFILE_AFTER`), and how many of them
-// (`LILAC_PROFILE_LENGTH`). When these are over the program ends, and when somebody presses Ctrl+C too.
+// (`LILAC_PROFILE_LENGTH`). With `LILAC_PROFILE_LIVE` others may watch it meanwhile, and without `LILAC_PROFILE`, when
+// somebody starts it by hand, they always may. When these are over the program ends, and when somebody presses Ctrl+C too.
 //
 // The profile is saved however the program ends, in a panic too. That thread may hold a lock then
 // that the saving needs, so another thread saves, and nobody waits for it forever.
@@ -47,12 +48,16 @@ if @builtin.Build.is_profiled != 0x0 {
         profile_recording: Sync.Mutex[Optional[Profiling.Recording]] =
             Sync.Mutex[Optional[Profiling.Recording]].new(.None)
 
+        profile_access: Sync.Mutex[Optional[Profiling.LiveAccess]] =
+            Sync.Mutex[Optional[Profiling.LiveAccess]].new(.None)
+
         /// 0 until somebody saves the profile, 1 while, and 2 after that.
         save_state: @bit32 = 0x0
 
         /// Called at the program's beginning.
         begin_profile: function () nothing {
             path: String = Process.environment_variable("LILAC_PROFILE") else {
+                let_watch()
                 return
             }
 
@@ -69,6 +74,10 @@ if @builtin.Build.is_profiled != 0x0 {
                 start_profile()
             }
 
+            if Process.environment_variable("LILAC_PROFILE_LIVE") {
+                let_watch()
+            }
+
             // It runs the exit hooks when it ends the program, beside whatever the others do then, as
             // the system does when it ends one. The check of globals would hold that against a program
             // that is right without it, so it isn't told of this thread.
@@ -77,6 +86,11 @@ if @builtin.Build.is_profiled != 0x0 {
                 @address_to_ptr(0x0),
                 Os.default_stack_size
             )
+        }
+
+        /// For as long as the program runs.
+        let_watch: function () nothing {
+            profile_access.lock().value() = .Some(Profiling.allow_live())
         }
 
         asked_time: function (name: String) milliseconds: Int {

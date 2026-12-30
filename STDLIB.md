@@ -211,6 +211,8 @@ Where a program's time goes, by names that you give.
 - **`bytes_per_allocation_sample`** has it note who allocates: one allocation in about so many bytes, or each one for 1. **`recording.allocations()`** is an
   `AllocationReport`: an `AllocationSite` for each place and type, with how much was taken, what is still there, how long it lived and how much of it was
   never written, a `ThreadAllocations` for each thread, and a `LifeGroup` for each length of life. `since` says what changed.
+- **`allow_live()`** lets other programs of the same user watch this one while its `LiveAccess` lives, such as `lilac profile --live=<name>`. **`OwnView.open()`** is the same for a panel of the program's own. `Profile`'s `LiveProfile` reads what
+  both give. Nothing is recorded while nobody looks.
 - **`recording.work()`** says how long each thread had a core, the page faults, and how often a thread lost its core, as the system counts it: a `WorkReport` of `ThreadWork`s, each with a `WorkDone`.
   The threads that ended are in it. What the system doesn't say is `.None`.
 - **`watches_waits`** has it note who waits for a lock, a channel, a signal, a thread, a file or by its own wish (`WaitKind`). **`recording.waits()`** is a `WaitReport`:
@@ -365,7 +367,9 @@ how much memory the process has (`ProcessMemory`) and where (`MemoryRegion`, `Re
 `ThreadEntry`), how much a thread or the program worked (`WorkCounts`), looking at other threads (`OtherThread`, `ThreadActivity`, `StoppedThread`, `ProcessorLoad`), the file that code is from (`LoadedCode`),
 waiting for a millisecond (`PaceTimer`), waiting on an address, the terminal (`TerminalSize`,
 `TerminalMode`), shared libraries (`LibraryHandle`), other programs (`ProgramStart`, `Program`,
-`StartError`) and pipes to them (`Pipe`, `PipeEnds`). `Error` names what went
+`StartError`) and pipes to them (`Pipe`, `PipeEnds`), a pipe that
+another program finds by this one's number (`ServedPipe`, `ServedPipeError`), a
+thread that counts for nothing else (`HelperThread`). `Error` names what went
 wrong. Prefer the namespaces above, which are built on it.
 
 Below it each system's own interface is spelled as its documentation spells it,

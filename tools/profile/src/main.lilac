@@ -18,8 +18,16 @@ main: function () nothing {
         return
     }
 
+    if options.watched.get() -> wanted: String {
+        watch(options, wanted) else -> problem: String {
+            stop_with(problem)
+        }
+
+        return
+    }
+
     place: String = $"{options.folder}/{options.name()}.profile"
-    run: Run = Run.of(options.program, options, place, false) else -> problem: String {
+    run: Run = run_once(options, place) else -> problem: String {
         stop_with(problem)
     }
 
@@ -30,6 +38,17 @@ main: function () nothing {
 }
 
 private {
+    run_once: function (
+        options: readonly Options,
+        place: readonly String
+    ) run: Run else problem: String {
+        if options.is_live {
+            run = run_live(options, place) else fail
+        } else {
+            run = Run.of(options.program, options, place, false) else fail
+        }
+    }
+
     stop_with: function (problem: String) never {
         print_error_line($"error: {problem}")
         Process.exit(1)

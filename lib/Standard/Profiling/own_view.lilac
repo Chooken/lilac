@@ -1,0 +1,79 @@
+// `OwnView`: a program's own look at its recording while it goes on, for a panel in it.
+
+using Standard
+using Standard.Collections
+
+/// What another program would see that watches this one ([allow_live]), for a window or panel of this program: give the
+/// bytes to a `Profile.LiveProfile`.
+///
+///     view: Profiling.OwnView = Profiling.OwnView.open() else { ... }
+///
+///     loop if view.read() -> bytes: List[Byte] {
+///         profile.add(bytes.view()) else -> error: ProfileError { ... }
+///         draw(ref profile)
+///     }
+///
+/// It shows the [Recording] that goes on, from the oldest record that is left. When there is none one
+/// begins, and ends when this drops. Others can watch at the same time. There is one such view at a time.
+OwnView: structure {
+    private {
+        recording: @bit32
+        records: LiveRecords
+        writer: LiveWriter
+        has_ended: Bool
+    }
+
+    /// Fails when there is such a view already, in a library that a program loaded, and with no memory left.
+    open: function () view: OwnView else nothing {
+        if has_host() {
+            fail
+        }
+
+        records: LiveRecords = LiveRecords.make(INSIDE) else fail
+        number: @bit32 = begin_watching(INSIDE) else fail
+        view = OwnView {
+            recording = number
+            records = @move(records)
+            writer = LiveWriter.new(INSIDE, number)
+            has_ended = false
+        }
+    }
+
+    /// What is new since the last time. Fails once the recording is over and the profile was told: then a new view
+    /// shows the next one.
+    ///
+    /// At most 1 MiB comes at once, about 30,000 parts, and the rest the next time. Call it several times a second:
+    /// what isn't read in time the recording gives up at last, and `LiveProfile.missed` says how much.
+    read: function (self) bytes: List[Byte] else nothing {
+        if self.has_ended {
+            fail
+        }
+
+        _quiet: Quiet = Quiet.begin()
+        state: CopyState = self.writer.look(ref self.records)
+
+        if state == .HasEnded {
+            self.has_ended = true
+            self.writer.end_section(SECTION_END)
+        }
+
+        bytes = List[Byte].new()
+        bytes.reserve(self.writer.sections.bytes.get_count() + self.records.used + 0x1000)
+        bytes.add_view(self.writer.sections.bytes.view())
+        self.writer.sections.bytes.clear()
+
+        if state != .HasEnded {
+            bytes.add_slice(self.records.bytes())
+            self.writer.close_look(state)
+            bytes.add_view(self.writer.sections.bytes.view())
+            self.writer.sections.bytes.clear()
+        }
+    }
+
+    /// Ends it now, before it drops.
+    end: function (self: OwnView) nothing {}
+
+    @on_drop: function (self) nothing {
+        end_watching(INSIDE, self.recording)
+    }
+}

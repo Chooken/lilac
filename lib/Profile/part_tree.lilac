@@ -133,25 +133,102 @@ private {
         children: List[Int]
     }
 
-    /// `track` is the one it is about, or -1 for all.
-    tree_of: function (timeline: readonly Profiling.Timeline, track: Int) tree: PartTree {
-        growing: List[GrowingNode] = List[GrowingNode] {
-            GrowingNode {
-                name = -1
-                depth = 0
-                count = 1
+    /// The tree while parts are added to it.
+    GrowingTree: structure {
+        /// The first stands for the program.
+        nodes: List[GrowingNode]
+        /// For a node and a name inside it, that node.
+        places: Map[Int, Int]
+
+        /// What comes after so many places is put with the part around it. A program that measures in a recursion could
+        /// make any number.
+        MOST: Int => 100000
+
+        new: function () GrowingTree => GrowingTree {
+            nodes = List[GrowingNode] {
+                GrowingNode {
+                    name = -1
+                    depth = 0
+                    count = 1
+                    total = 0
+                    own = 0
+                    children = List[Int].new()
+                }
+            }
+            places = Map[Int, Int].new()
+        }
+
+        /// The place of the parts called `name` inside those at `parent`.
+        inside: function (self, parent: Int, name: Int) node: Int {
+            key: Int = parent * NAMES + name
+
+            if self.places.read(key) -> known: readonly Int {
+                node = known
+                return
+            }
+
+            node = self.nodes.get_count()
+
+            if node == MOST {
+                node = parent
+                return
+            }
+
+            self.places.add(key, node)
+            self.nodes.get(parent).children.add(node)
+
+            self.nodes.add(GrowingNode {
+                name = name
+                depth = self.nodes.get(parent).depth + 1
+                count = 0
                 total = 0
                 own = 0
                 children = List[Int].new()
-            }
+            })
         }
 
-        // For a node and a name inside it, that node.
-        places: Map[Int, Int] = Map[Int, Int].new()
+        /// What it has so far. The names are those of the profile.
+        to_tree: function (
+            self,
+            names: readonly List[Profiling.PartName]
+        ) tree: PartTree {
+            tree = PartTree { nodes = List[PartNode].new() }
+
+            waiting: List[Int] = List[Int] { 0 }
+            // The deepest places wait last, so each node is followed by those inside it.
+            loop if waiting.pop() -> index: Int {
+                node: ref GrowingNode = ref self.nodes.get(index)
+                name: Profiling.PartName =
+                    if node.name < 0 then Profiling.PartName { name = "the program", kind = "" }
+                else if node.name >= names.get_count()
+                        then Profiling.PartName { name = "?", kind = "" }
+                else names.read(node.name)
+
+                tree.nodes.add(PartNode {
+                    name = name.name
+                    kind = name.kind
+                    depth = node.depth
+                    count = node.count
+                    total = node.total
+                    own = node.own
+                })
+
+                children: List[Int] = node.children
+                children.sort_by((a, b) => self.nodes.get(a).total < self.nodes.get(b).total)
+                waiting.add_view(children.view())
+            }
+        }
+    }
+
+    /// More than there are names in any profile.
+    NAMES: Int => 4294967296
+
+    /// `track` is the one it is about, or -1 for all.
+    tree_of: function (timeline: readonly Profiling.Timeline, track: Int) tree: PartTree {
+        growing: GrowingTree = GrowingTree.new()
         // The parts around the next one, which can be without the ones around them: their ends may
         // have been given up.
         around: List[OpenNode] = List[OpenNode].new()
-        name_count: Int = timeline.names.get_count()
 
         timeline.parts.view().for_each((part) {
             if track >= 0 and part.track != track {
@@ -171,57 +248,17 @@ private {
             if around.last() -> outer: ref OpenNode {
                 parent = outer.node
             } else {
-                growing.get(0).total += part.length
+                growing.nodes.get(0).total += part.length
             }
 
-            key: Int = parent * name_count + part.name
-            node: Int = growing.get_count()
-
-            if places.read(key) -> known: readonly Int {
-                node = known
-            } else {
-                places.add(key, node)
-                growing.get(parent).children.add(node)
-
-                growing.add(GrowingNode {
-                    name = part.name
-                    depth = growing.get(parent).depth + 1
-                    count = 0
-                    total = 0
-                    own = 0
-                    children = List[Int].new()
-                })
-            }
-
-            grown: ref GrowingNode = ref growing.get(node)
+            node: Int = growing.inside(parent, part.name)
+            grown: ref GrowingNode = ref growing.nodes.get(node)
             grown.count += 1
             grown.total += part.length
             grown.own += part.own
             around.add(OpenNode { node = node, track = part.track, depth = part.depth })
         })
 
-        tree = PartTree { nodes = List[PartNode].new() }
-
-        waiting: List[Int] = List[Int] { 0 }
-        // The deepest places wait last, so each node is followed by those inside it.
-        loop if waiting.pop() -> index: Int {
-            node: ref GrowingNode = ref growing.get(index)
-            name: Profiling.PartName =
-                if node.name < 0 then Profiling.PartName { name = "the program", kind = "" }
-            else timeline.names.read(node.name)
-
-            tree.nodes.add(PartNode {
-                name = name.name
-                kind = name.kind
-                depth = node.depth
-                count = node.count
-                total = node.total
-                own = node.own
-            })
-
-            children: List[Int] = node.children
-            children.sort_by((a, b) => growing.get(a).total < growing.get(b).total)
-            waiting.add_view(children.view())
-        }
+        tree = growing.to_tree(timeline.names)
     }
 }

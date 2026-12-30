@@ -79,3 +79,26 @@ UNICODE_STRING: structure {
     MaximumLength: @bit16
     Buffer: ref unknown
 }
+
+/// Who has a pipe: a security descriptor whose places count from its beginning, for `OWNER_SECURITY_INFORMATION`.
+NtQuerySecurityObject: extern function (
+    Handle: ref unknown,
+    SecurityInformation: @bit32,
+    SecurityDescriptor: ref unknown,
+    Length: @bit32,
+    LengthNeeded: ref @bit32
+) status: @bit32
+
+/// Takes `CURRENT_PROCESS_TOKEN` for this process.
+NtQueryInformationToken: extern function (
+    TokenHandle: ref unknown,
+    TokenInformationClass: @bit32,
+    TokenInformation: ref unknown,
+    TokenInformationLength: @bit32,
+    ReturnLength: ref @bit32
+) status: @bit32
+
+OWNER_SECURITY_INFORMATION: @bit32 => 0x1
+/// The one who has what this process makes: a `TOKEN_OWNER`, the address of a SID.
+TokenOwner: @bit32 => 0x4
+CURRENT_PROCESS_TOKEN: @bit_native => @i_negate_native(0x4)

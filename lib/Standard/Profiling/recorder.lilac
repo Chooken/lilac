@@ -50,6 +50,9 @@ private {
         blocks_given_up: Int
         lost_records: Int
 
+        /// Those who watch live: `OUTSIDE` this program, and `INSIDE` it.
+        streams: @array(LiveStream, 2)
+
         began: Moment
 
         /// `Os.process_work` at that moment.
@@ -85,6 +88,7 @@ private {
         }
 
         shared().newest = address
+        add_unsent(address)
     }
 
     /// A block nobody uses, a new one while there may be more, or the oldest one; 0 for none.
@@ -146,6 +150,8 @@ private {
             return
         }
 
+        give_up_unsent(address)
+
         if before_it == 0x0 {
             shared().oldest = block_at(address).next
         } else {
@@ -200,6 +206,7 @@ private {
                 return
             }
 
+            give_up_unsent(address)
             shared().oldest = block_at(address).next
 
             if shared().oldest == 0x0 {
@@ -352,6 +359,7 @@ private {
                 last_read = 0x0
                 blocks_given_up = 0
                 lost_records = 0
+                streams = @array(LiveStream, 2) {}
                 began = moment
                 work_before = work
                 frame = 0
@@ -386,6 +394,7 @@ private {
         shared().newest = 0x0
         shared().free = 0x0
         shared().kept = 0x0
+        shared().streams = @array(LiveStream, 2) {}
 
         address: @bit_native = shared().logs
         loop if address != 0x0 {

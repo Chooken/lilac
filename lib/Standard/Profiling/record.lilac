@@ -44,6 +44,15 @@ private {
         /// It had the lock for `ticks` ticks then.
         Held = 16
 
+        /// How many of the records after it belong to it.
+        extra: function (self: RecordKind) Int => match self {
+            .Number => 1
+            .Track => 1
+            .Sample => 1
+            .WaitEnds => 2
+            .Wakes => 2
+        } else 0
+
         /// Whether `ticks` is when it was.
         has_time: function (self: RecordKind) Bool => match self {
             .NumberValue => false
@@ -104,6 +113,10 @@ private {
 
         /// The last look that read it: `Recorder.look`.
         look: @bit32
+
+        /// How many of its records each of those who watch live has (`live_records.lilac`), or were given up for
+        /// them.
+        sent: @array(@bit32, 2)
     }
 
     block_at: function (address: @bit_native) block: ref Block {

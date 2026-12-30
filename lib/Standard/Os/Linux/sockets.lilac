@@ -1,0 +1,88 @@
+// Sockets of the kind that has a path (`unix(7)`), and who is at the other end.
+
+socket: function (domain: @bit32, type: @bit32, protocol: @bit32) @bit_native => system_call(
+    call_number(41, 198),
+    @extend_zero(domain),
+    @extend_zero(type),
+    @extend_zero(protocol),
+    0x0,
+    0x0,
+    0x0
+)
+
+bind: function (sockfd: @bit32, addr: ref unknown, addrlen: @bit32) @bit_native => system_call(
+    call_number(49, 200),
+    @extend_sign(sockfd),
+    @ptr_to_address(addr),
+    @extend_zero(addrlen),
+    0x0,
+    0x0,
+    0x0
+)
+
+listen: function (sockfd: @bit32, backlog: @bit32) @bit_native => system_call(
+    call_number(50, 201),
+    @extend_sign(sockfd),
+    @extend_zero(backlog),
+    0x0,
+    0x0,
+    0x0,
+    0x0
+)
+
+accept4: function (
+    sockfd: @bit32,
+    addr: ref unknown,
+    addrlen: ref unknown,
+    flags: @bit32
+) @bit_native => system_call(
+    call_number(288, 242),
+    @extend_sign(sockfd),
+    @ptr_to_address(addr),
+    @ptr_to_address(addrlen),
+    @extend_zero(flags),
+    0x0,
+    0x0
+)
+
+connect: function (sockfd: @bit32, addr: ref unknown, addrlen: @bit32) @bit_native => system_call(
+    call_number(42, 203),
+    @extend_sign(sockfd),
+    @ptr_to_address(addr),
+    @extend_zero(addrlen),
+    0x0,
+    0x0,
+    0x0
+)
+
+getsockopt: function (
+    sockfd: @bit32,
+    level: @bit32,
+    optname: @bit32,
+    optval: ref unknown,
+    optlen: ref @bit32
+) @bit_native => system_call(
+    call_number(55, 209),
+    @extend_sign(sockfd),
+    @extend_zero(level),
+    @extend_zero(optname),
+    @ptr_to_address(optval),
+    @ptr_to_address(ref optlen as ref unknown),
+    0x0
+)
+
+geteuid: function () @bit_native => system_call(call_number(107, 175), 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+
+AF_UNIX: @bit32 => 0x1
+SOCK_STREAM: @bit32 => 0x1
+SOCK_NONBLOCK: @bit32 => 0x800
+SOCK_CLOEXEC: @bit32 => 0x80000
+SOL_SOCKET: @bit32 => 0x1
+SO_PEERCRED: @bit32 => 0x11
+
+/// `struct ucred`, what `SO_PEERCRED` says.
+ucred: structure {
+    pid: @bit32
+    uid: @bit32
+    gid: @bit32
+}

@@ -1,0 +1,87 @@
+// The records of a profile that still grows, as they came: 16 bytes each, less than a third of what they take in a
+// timeline. A log's records are kept in the blocks that the program filled, since each begins with the
+// parts that were open there and can be read alone.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+private {
+    /// The records of one block that came so far.
+    LiveBlock: structure {
+        log: Uint64
+        sequence: Uint64
+        thread: Uint32
+        records: List[Byte]
+
+        /// When the first and the last thing was that they say, in ticks: of those that are in the sums. A part
+        /// that goes on after the last one is in here until the log's next block begins.
+        from: Uint64
+        to: Uint64
+
+        /// How many samples are among those.
+        sample_count: Int
+
+        /// Whether its log fills it, or not all of it is in the sums.
+        is_needed: Bool
+
+        get_count: function (self: readonly LiveBlock) Int => self.records.get_count() / RECORD_SIZE
+    }
+
+    LiveStore: structure {
+        /// In the order in which the first of each came.
+        blocks: List[LiveBlock]
+        /// How many went before those: so each has a number that stays.
+        dropped: Int
+        /// The bytes of all records, and as many as there may be. A block that was given up has none.
+        size: Int
+        most: Int
+
+        new: function (most: Int) LiveStore => LiveStore {
+            blocks = List[LiveBlock].new()
+            dropped = 0
+            size = 0
+            most = most
+        }
+
+        /// The number after the last block.
+        get_end: function (self: readonly LiveStore) Int => self.dropped + self.blocks.get_count()
+
+        block: function (self, number: Int) ref LiveBlock =>
+            ref self.blocks.get(number - self.dropped)
+
+        /// Gives up the oldest while there are more bytes than there may be, but none that is needed: those that a log
+        /// still fills, however old they are.
+        give_up: function (self) nothing {
+            index: Int = 0
+            loop if index < self.blocks.get_count() and self.size > self.most {
+                block: ref LiveBlock = ref self.blocks.get(index)
+
+                if not block.is_needed and block.records.get_count() > 0 {
+                    self.size -= block.records.get_count()
+                    block.records = List[Byte].new()
+                }
+
+                index += 1
+            }
+
+            // The empty ones before the first that is left go, once there are some: the others move down.
+            empty: Int = 0
+            loop if empty < self.blocks.get_count() {
+                block: readonly LiveBlock = ref self.blocks.read(empty)
+
+                if block.is_needed or block.records.get_count() > 0 {
+                    break
+                }
+
+                empty += 1
+            }
+
+            if empty * 4 >= self.blocks.get_count() {
+                self.blocks.remove_range(Range.of(0, empty))
+                self.dropped += empty
+            }
+        }
+    }
+}

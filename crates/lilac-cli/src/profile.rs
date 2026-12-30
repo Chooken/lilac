@@ -27,7 +27,10 @@ struct Asked {
     /// `--compare`: with the program of the last profile, or `before`.
     compare: bool,
     before: Option<String>,
-    /// `--runs=`, `--seconds=` and `--after=`, which the tool reads.
+    /// `--live=`: a program that runs already, by its process's number or name.
+    /// Nothing is built for it.
+    watched: Option<String>,
+    /// `--live`, `--runs=`, `--seconds=` and `--after=`, which the tool reads.
     for_tool: Vec<String>,
     /// The rest, for the build.
     for_build: Vec<String>,
@@ -47,6 +50,15 @@ fn parse_flags(args: &[String]) -> Result<Asked, String> {
             }
             asked.compare = true;
             asked.before = Some(program.to_owned());
+        } else if arg == "--live" {
+            asked.for_tool.push(arg.clone());
+        } else if let Some(program) = arg.strip_prefix("--live=") {
+            if program.is_empty() {
+                return Err(
+                    "--live= needs the number or the name of a program that runs".to_owned(),
+                );
+            }
+            asked.watched = Some(program.to_owned());
         } else if let Some((flag, value)) = number {
             if !is_amount(flag, value) {
                 return Err(format!("{flag} needs a number above 0"));
@@ -59,6 +71,21 @@ fn parse_flags(args: &[String]) -> Result<Asked, String> {
         } else {
             asked.for_build.push(arg.clone());
         }
+    }
+    let is_live = asked.for_tool.iter().any(|flag| flag == "--live");
+    if asked.compare && (is_live || asked.watched.is_some()) {
+        return Err("`--compare` runs programs many times, and shows none of them live".to_owned());
+    }
+    let builds = asked.for_build.iter().any(|arg| arg != "-q");
+    let runs = asked
+        .for_tool
+        .iter()
+        .any(|arg| !arg.starts_with("--seconds="));
+    if asked.watched.is_some() && (builds || runs) {
+        return Err(
+            "`--live=` watches a program that runs already, so only `--seconds=` goes with it"
+                .to_owned(),
+        );
     }
     Ok(asked)
 }
@@ -97,6 +124,9 @@ pub fn cmd_profile(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(program) = &asked.watched {
+        return watch(program, &asked.for_tool);
+    }
     let purpose = if asked.compare {
         Purpose::Compare
     } else {
@@ -149,6 +179,34 @@ pub fn cmd_profile(args: &[String]) -> ExitCode {
     // What compiling took is freed while the program runs.
     drop((built.module, built.session));
     start(&tool, &wanted, |problem| reporter.error(problem))
+}
+
+/// Shows a program that runs already. What is kept of it goes where a build
+/// would have put it, when this folder is a project.
+fn watch(program: &str, for_tool: &[String]) -> ExitCode {
+    let fail = |problem: &str| eprintln!("error: {problem}");
+    let tool = match find_tool() {
+        Ok(tool) => tool,
+        Err(problem) => {
+            fail(&problem);
+            return ExitCode::from(1);
+        }
+    };
+    let here = std::env::current_dir().unwrap_or_default();
+    let folder = if here.join("lilac.toml").is_file() {
+        here.join("build").join("profile")
+    } else {
+        here.clone()
+    };
+    if let Err(problem) = std::fs::create_dir_all(&folder) {
+        fail(&format!("cannot make {}: {problem}", folder.display()));
+        return ExitCode::from(1);
+    }
+    let mut wanted = for_tool.to_vec();
+    wanted.push(format!("--live={program}"));
+    wanted.push(format!("--folder={}", folder.display()));
+    wanted.push(format!("--source={}", here.display()));
+    start(&tool, &wanted, fail)
 }
 
 /// The folder of the program's own code, as debug information has it.
@@ -245,6 +303,7 @@ mod tests {
         let wanted = Asked {
             compare: true,
             before: None,
+            watched: None,
             for_tool: args(&["--seconds=2.5", "--runs=5"]),
             for_build: args(&["game"]),
         };
@@ -258,8 +317,23 @@ mod tests {
         ] {
             assert!(parse_flags(&args(&[wrong])).is_err(), "{wrong}");
         }
-        for wrong in ["-o", "--emit=library", "--compare="] {
+        for wrong in ["-o", "--emit=library", "--compare=", "--live="] {
             assert!(parse_flags(&args(&[wrong])).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_runs_already_needs_no_build() {
+        let asked = parse_flags(&args(&["--live=2000", "--seconds=3"])).expect("is right");
+        assert_eq!(asked.watched.as_deref(), Some("2000"));
+        assert!(asked.for_build.is_empty());
+        for wrong in [
+            &["--live=game", "game"][..],
+            &["--live=game", "--runs=5"],
+            &["--live=game", "--compare"],
+            &["--live", "--compare"],
+        ] {
+            assert!(parse_flags(&args(wrong)).is_err(), "{wrong:?}");
         }
     }
 

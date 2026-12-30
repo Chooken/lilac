@@ -445,6 +445,10 @@
   held there while the system is asked.
 - A loaded library records with its program (`Profiling/host.lilac`): the program sets each library's own `recording` and
   `host_functions` (`tell_libraries`), and whatever writes a record there asks `host_functions` first.
+- Live (33.7; `Profiling/{live,live_writer,live_records,own_view}.lilac`, `Os/{served_pipe,helper_thread}.lilac`): two may watch, `OUTSIDE` and `INSIDE`, and each has its own `sent` in every `Block`, so whatever takes a full block out of the
+  list calls `give_up_unsent` before. `live_lock` is held by whoever begins or ends a recording and while one is looked at, and comes before `recorder_lock`; nobody holds either while something is written. What a log still fills goes before the full blocks of others (`copy_ahead`), or one busy thread would keep the samples back. **The program reads nothing from the pipe.** A
+  record that others belong to says how many (`RecordKind.extra`), or a piece ends between them. What the sender's thread does isn't noted (`Quiet`) or sampled (`is_live_thread`). In `lib/Profile`, `LiveProfile` counts each record once, when the
+  look that it came in is over (`live_sums.lilac`), and a block keeps the times of what it says (`LiveBlock.from`, `to`), or a stretch would cost what all of it costs: a new record with a time of its own goes in there.
 - Memory in `Standard.Profiling` (33.2; `allocator_list.lilac` and `count_sheet.lilac` in
   `lib/Standard`, `Heap/*_counts.lilac`): **ask `watching` or `listing` where the `if` stands, with the atomic
   load written out, not through a function**: `settle_unwritten_globals` (below) then takes it out of a

@@ -1,0 +1,520 @@
+// `lilac profile --live`: what a program does while it runs. Either this one started it, or it lets itself be
+// watched (`Profiling.allow_live`).
+
+using Standard.Process
+using Standard.Profiling as Profiling
+using Standard.Terminal as Terminal
+using Standard.Threads as Threads
+using Profile
+using Profile.Formats
+
+/// Runs the program and shows what it does meanwhile. What it prints goes to a file, since both can't have the terminal,
+/// and is shown when it has ended.
+run_live: function (
+    options: readonly Options,
+    place: readonly String
+) run: Run else problem: String {
+    command: Command = Run.ready(options.program, options) else fail
+    command.set_variable("LILAC_PROFILE_LIVE", "1")
+    command.input = .Empty
+    command.output = .Pipe
+    command.errors = .WithOutput
+
+    child: ChildProcess = command.start() else -> error: CommandError {
+        problem = $"{error}"
+        fail
+    }
+
+    printed: String = $"{options.folder}/{options.name()}.txt"
+    kept: KeptFile = KeptFile.create(printed) else fail
+    table: LiveTable = LiveTable.new(options)
+    table.note = $"Ctrl+C ends it. What it prints is in {shown_path(printed)}, and here once it has ended. One that reads keys or draws in the terminal needs one of its own: start {shown_path(options.program)} there, and here `lilac profile --live={options.name()}`."
+    connection: Optional[LiveConnection] = .None
+    code: Int32 = 0
+
+    loop {
+        kept.add_view(child.take_output().view())
+
+        if child.exit_code() -> ended: Int32 {
+            code = ended
+            break
+        }
+
+        if connection.is_none() {
+            if LiveConnection.open(child.number()) -> opened: LiveConnection {
+                connection = .Some(@move(opened))
+            } else {
+                // It has only begun, or ends.
+                Threads.sleep(10)
+            }
+
+            continue
+        }
+
+        if connection.get_ref() -> open: ref LiveConnection {
+            bytes: List[Byte] = open.read(READING) else {
+                // The program ends, or began another recording.
+                connection = .None
+                Threads.sleep(10)
+                continue
+            }
+
+            table.take(bytes) else fail
+        }
+    }
+
+    kept.add_view(child.take_output().view())
+    table.clear()
+    show_end_of(printed, kept.size)
+    run = Run.left_by(options.program, options, place, code) else fail
+}
+
+/// Shows what a program does that runs already, until it ends or somebody presses Ctrl+C.
+watch: function (options: readonly Options, wanted: readonly String) nothing else problem: String {
+    process: LiveProcess = find_process(wanted) else fail
+    connection: LiveConnection = LiveConnection.open(process.number) else -> error: LiveError {
+        problem = $"{process.name()} ({process.number}) can't be watched: {error}"
+        fail
+    }
+
+    ours: Options = options
+    ours.program = process.path
+    place: String = $"{options.folder}/{ours.name()}.profile"
+    kept: KeptFile = KeptFile.create(place) else fail
+    table: LiveTable = LiveTable.new(ours)
+    table.note = "Ctrl+C stops watching. The program goes on."
+
+    rest: List[Byte] = List[Byte].new()
+    has_ended: Bool = false
+    began: Int = Profiling.now()
+
+    loop if not was_stopped() {
+        bytes: List[Byte] = connection.read(READING) else -> error: LiveError {
+            if error != .HasEnded {
+                problem = $"{process.name()} ({process.number}) can't be watched: {error}"
+                fail
+            }
+
+            has_ended = true
+            break
+        }
+
+        table.take(bytes) else fail
+
+        // Only whole sections are kept.
+        rest.add_view(bytes.view())
+
+        if kept.size < MOST_KEPT {
+            count: Int = table.profile.whole_bytes() - kept.size
+            kept.add_view(rest.view_range(Range.of(0, count)))
+            rest.remove_range(Range.of(0, count))
+        }
+
+        if options.length > 0 and Profiling.now() - began > options.length * 1000000 {
+            break
+        }
+    }
+
+    connection.end()
+    table.clear()
+
+    if kept.size == 0 {
+        problem = $"{process.name()} ended before it said anything"
+        fail
+    }
+
+    is_cut: Bool = kept.size >= MOST_KEPT
+
+    // A program that goes on wrote no end. One that was ended from outside gets none here: that is told.
+    if not has_ended or is_cut {
+        end: List[Byte] = List[Byte] { 7, 0, 0, 0, 0 }
+        kept.add_view(end.view())
+    }
+
+    kept.end()
+    profile: SavedProfile = SavedProfile.load(place) else -> error: ProfileError {
+        problem = $"what {process.name()} said can't be read: {error}"
+        fail
+    }
+
+    tell(ours, Run { profile = @move(profile), code = 0 })
+
+    if is_cut {
+        print_line("\nThis is about the beginning alone: after 512 MiB no more was kept.")
+    }
+
+    print_line($"\nKept in {shown_path(place)}.")
+}
+
+private {
+    /// How long one read waits, in milliseconds.
+    READING: Int => 50
+
+    /// How many bytes of a program that is watched are kept.
+    MOST_KEPT: Int => 0x20000000
+
+    /// How often the table is drawn, in nanoseconds, and how often it is printed where nothing can be drawn over.
+    DRAWING: Int => 500000000
+    PRINTING: Int => 5000000000
+
+    /// What "just now" means: the last two seconds.
+    JUST_NOW: Int => 2000000000
+
+    MOST_ROWS: Int => 15
+
+    /// The last lines of what a program printed, and no more than so many.
+    MOST_LINES: Int => 40
+
+    /// By the number of its process, or by its name when only one has that.
+    find_process: function (
+        wanted: readonly String
+    ) process: LiveProcess else problem: String {
+        all: List[LiveProcess] = LiveConnection.processes()
+        found: List[LiveProcess] = List[LiveProcess].new()
+
+        all.for_each((one) {
+            number: String = $"{one.number}"
+            built: String = $"{wanted}-profile"
+
+            if number == wanted or one.name() == wanted or one.name() == built {
+                found.add(one)
+            }
+        })
+
+        if found.get_count() == 1 {
+            process = found.get(0)
+            return
+        }
+
+        problem =
+            if found.get_count() == 0 then $"no program called `{wanted}` lets others watch it"
+            else $"there are {found.get_count()} programs called `{wanted}`: say the number of one"
+        listed: List[LiveProcess] = if found.get_count() == 0 then all else found
+
+        listed.for_each((one) {
+            problem.add($"\n  {one.number}  {one.name()}  {one.path}")
+        })
+
+        if listed.get_count() == 0 {
+            problem.add(
+                ". One that `lilac profile` built does when you start it yourself, and any other that keeps what `Profiling.allow_live()` gives"
+            )
+        }
+
+        fail
+    }
+
+    /// A file that grows.
+    KeptFile: structure {
+        file: File
+        size: Int
+
+        create: function (path: readonly String) kept: KeptFile else problem: String {
+            file: File = File.create(path) else -> error: Error {
+                problem = $"`{path}` can't be written: {error}"
+                fail
+            }
+
+            kept = KeptFile { file = @move(file), size = 0 }
+        }
+
+        /// What doesn't fit on the disk is left out.
+        add_view: function (self, bytes: MemoryView[Byte]) nothing {
+            if bytes.get_count() == 0 {
+                return
+            }
+
+            self.file.writer().write_bytes(bytes.unsafe_slice()) else {
+                return
+            }
+
+            self.size += bytes.get_count()
+        }
+
+        /// Closes it.
+        end: function (self: KeptFile) nothing {}
+    }
+
+    show_end_of: function (path: readonly String, size: Int) nothing {
+        if size == 0 {
+            return
+        }
+
+        bytes: List[Byte] = List[Byte].new()
+        file: File = File.open(path) else {
+            return
+        }
+
+        file.reader().read_all(ref bytes) else {
+            return
+        }
+
+        lines: List[String] = String.from_bytes_lossy(bytes.get_unsafe_slice()).split("\n")
+        first: Int = (lines.get_count() - MOST_LINES).max(0)
+
+        if first > 0 {
+            print_line($"... {first} lines before these are in {shown_path(path)}")
+        }
+
+        index: Int = first
+        loop if index < lines.get_count() {
+            if index + 1 < lines.get_count() or not lines.get(index).is_empty() {
+                print_line($"{lines.get(index)}")
+            }
+
+            index += 1
+        }
+    }
+
+    /// One function in the table.
+    LiveRow: structure {
+        name: String
+        /// Its part of the work in the last seconds, and since the recording began.
+        now: Float
+        whole: Float
+    }
+
+    /// Lines that are written over others. A `String` of them would have no control codes: what is in one can go
+    /// anywhere.
+    DrawnLines: structure {
+        lines: List[String]
+
+        @format: function (self: readonly DrawnLines, out: ref Formatter) nothing {
+            self.lines.view().for_each((line) {
+                out.write($"{line}{Terminal.Line.CLEAR_RIGHT}\n")
+            })
+        }
+    }
+
+    /// What is shown of a program that runs, again and again at the same place.
+    LiveTable: structure {
+        profile: LiveProfile
+        name: String
+        folder: String
+        /// The last line.
+        note: String
+        drawn_at: Int
+        /// How many lines of the terminal it has now.
+        height: Int
+
+        new: function (options: readonly Options) LiveTable => LiveTable {
+            profile = LiveProfile.new()
+            name = options.name()
+            folder = options.source
+            note = ""
+            drawn_at = 0
+            height = 0
+        }
+
+        /// Takes in what the program said, and shows it when it is time for that.
+        take: function (self, bytes: readonly List[Byte]) nothing else problem: String {
+            // Another recording began, which says everything anew.
+            if self.profile.is_over and bytes.get_count() > 0 {
+                self.profile = LiveProfile.new()
+            }
+
+            self.profile.add(bytes.view()) else -> error: ProfileError {
+                problem = $"what the program says can't be read: {error}"
+                fail
+            }
+
+            passed: Int = Profiling.now() - self.drawn_at
+
+            if self.profile.length() == 0 or passed < DRAWING {
+                return
+            }
+
+            if Terminal.size() -> size: Terminal.TerminalSize {
+                self.draw(size)
+            } else if self.drawn_at == 0
+                    and self.profile.length() > DRAWING
+                    or self.drawn_at > 0
+                    and passed >= PRINTING {
+                self.drawn_at = Profiling.now()
+                print_line($"{join(self.lines(MOST_ROWS, 100))}")
+            }
+        }
+
+        /// Takes it away.
+        clear: function (self) nothing {
+            if self.height > 0 {
+                print(
+                    $"\r{Terminal.Cursor.up(self.height)}{Terminal.Screen.CLEAR_BELOW}"
+                )
+                self.height = 0
+            }
+        }
+
+        private {
+            draw: function (self, size: Terminal.TerminalSize) nothing {
+                lines: List[String] =
+                    self.lines(MOST_ROWS.min(size.rows - 8).max(1), size.columns - 1)
+                // It takes no more than the terminal has, or it would push itself out of it.
+                loop if lines.get_count() > (size.rows - 1).max(1) {
+                    lines.remove(lines.get_count() - 1)
+                }
+
+                // All in one, so that it doesn't flicker.
+                drawn: DrawnLines = DrawnLines { lines = lines }
+                print(
+                    $"\r{Terminal.Cursor.up(self.height)}{drawn}{Terminal.Screen.CLEAR_BELOW}"
+                )
+                self.height = lines.get_count()
+                self.drawn_at = Profiling.now()
+            }
+
+            lines: function (self, most_rows: Int, width: Int) lines: List[String] {
+                length: Int = self.profile.length()
+                begin: Int = (length - JUST_NOW).max(0)
+                just_now: FunctionTimes =
+                    self.profile.functions_between(begin, length, self.folder)
+                times: FunctionTimes = self.profile.functions(self.folder)
+                lines = List[String] { self.title(just_now, length - begin), "" }
+                yours: List[LiveRow] = rows_of(just_now, times, true)
+                all: List[LiveRow] = rows_of(just_now, times, false)
+
+                if all.get_count() == 0 {
+                    lines.add("It has done nothing yet that takes time.")
+                    lines.add("")
+                }
+
+                // What a library did for one of yours counts for it: there you can change something.
+                shown: Int = add_rows(
+                    ref lines,
+                    yours,
+                    "your functions, with the library functions they call",
+                    most_rows / 2,
+                    width
+                )
+
+                add_rows(ref lines, all, "all functions, by themselves", most_rows - shown, width)
+
+                if self.profile.missed > 0 {
+                    lines.add(
+                        $"{count_text(self.profile.missed)} records are missing: the program made more than could be read."
+                    )
+                }
+
+                lines.add_view(wrapped(self.note, width).view())
+            }
+
+            title: function (
+                self: readonly LiveTable,
+                just_now: readonly FunctionTimes,
+                stretch: Int
+            ) title: String {
+                cores: Float = just_now.worked as Float / stretch.max(1) as Float
+                title = $"{self.name} has run for {time_text(self.profile.length())}, now on {cores.fixed(1)} cores"
+
+                if self.profile.memory().get() -> memory: Profiling.MemoryReport {
+                    title.add($", with {bytes_text(memory.used.now)} in use")
+
+                    if memory.owned.get() -> owned: Profiling.MemoryAmount {
+                        title.add($" of {bytes_text(owned.now)}")
+                    }
+                }
+
+                title.add(".")
+            }
+        }
+    }
+
+    /// Adds a table of the first `most` rows: how many it has.
+    add_rows: function (
+        lines: ref List[String],
+        rows: readonly List[LiveRow],
+        title: String,
+        most: Int,
+        width: Int
+    ) shown: Int {
+        shown = rows.get_count().min(most)
+
+        if shown == 0 {
+            return
+        }
+
+        lines.add($"  just now   since it began   {title}")
+
+        index: Int = 0
+        loop if index < shown {
+            row: readonly LiveRow = ref rows.read(index)
+            numbers: String = $"{right(percent(row.now), 10)}   {right(percent(row.whole), 14)}"
+            lines.add($"{numbers}   {Terminal.truncate(row.name, (width - 30).max(8))}")
+            index += 1
+        }
+
+        lines.add("")
+    }
+
+    /// The functions that worked most just now come first, and then those that did before. Of `yours` with what
+    /// libraries did for them, else of all by themselves.
+    rows_of: function (
+        just_now: readonly FunctionTimes,
+        times: readonly FunctionTimes,
+        yours: Bool
+    ) rows: List[LiveRow] {
+        recent: Map[Int, Int] = Map[Int, Int].new()
+
+        just_now.functions.view().for_each((time) {
+            recent.add(time.number, if yours then time.with_others else time.own)
+        })
+
+        rows = List[LiveRow].new()
+
+        times.functions.view().for_each((time) {
+            now: Int = 0
+
+            if recent.read(time.number) -> found: readonly Int {
+                now = found
+            }
+
+            whole: Int = if yours then time.with_others else time.own
+
+            if now * 200 >= just_now.worked and now > 0
+                    or whole * 100 >= times.worked and whole > 0 {
+                rows.add(LiveRow {
+                    name = shown_name(time.name)
+                    now = part_of(now, just_now.worked)
+                    whole = part_of(whole, times.worked)
+                })
+            }
+        })
+
+        rows.sort_by((a, b) => if a.now != b.now then a.now > b.now else a.whole > b.whole)
+    }
+
+    part_of: function (part: Int, all: Int) Float =>
+        if all == 0 then 0.0 else part as Float / all as Float
+
+    percent: function (part: Float) String =>
+        if part <= 0.0 then "" else $"{(part * 100.0).fixed(1)}%"
+
+    join: function (lines: readonly List[String]) text: String {
+        text = ""
+
+        lines.view().for_each((line) {
+            text.add($"{line}\n")
+        })
+    }
+
+    /// `text` in lines of `width` columns at most, broken at spaces.
+    wrapped: function (text: readonly String, width: Int) lines: List[String] {
+        lines = List[String].new()
+        line: String = ""
+
+        text.split(" ").for_each((word) {
+            if not line.is_empty() and width_of(line) + 1 + width_of(word) > width {
+                lines.add(line)
+                line.clear()
+            }
+
+            if not line.is_empty() {
+                line.add(" ")
+            }
+
+            line.add(word)
+        })
+
+        lines.add(line)
+    }
+}

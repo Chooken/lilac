@@ -83,7 +83,19 @@ if @builtin.Target.os == .Windows {
 
 spin: function () nothing {
     began: Int = Profiling.now()
-    loop if Profiling.now() - began < 10000000 {}
+    sum: Int = began
+    loop if Profiling.now() - began < 10000000 {
+        // Its own work, and no system's.
+        step: Int = 0
+        loop if step < 10000 {
+            sum = (sum * 31 + step) % 1000003
+            step += 1
+        }
+    }
+
+    if sum == -1 {
+        Process.exit(8)
+    }
 }
 
 main: function () nothing {
@@ -522,6 +534,105 @@ fn ctrl_c_ends_the_program_and_keeps_its_profile() {
     assert!(project.has_profile());
 }
 
+/// The program prints, and ends by itself: here is no terminal, so what is shown
+/// live comes line after line.
+#[test]
+fn it_shows_what_the_program_does_meanwhile() {
+    let code = ENDLESS.replace(
+        "    rounds: Int = 0\n",
+        "    rounds: Int = 0\n    print_line($\"it printed this\")\n",
+    );
+    let Some(project) = Project::new("live", &code) else {
+        return;
+    };
+    let out = project.profile(&["-q", "--live", "--seconds=2"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    let (live, after) = said.split_once("it printed this").expect("its output");
+    expect_all(
+        live,
+        &[
+            "sample has run for ",
+            "your functions",
+            "spin",
+            "all functions",
+            "Int.@",
+            "Ctrl+C ends it",
+        ],
+    );
+    expect_all(after, &["sample ran for ", "spin", "Kept in "]);
+    assert!(project.has_profile());
+    assert!(project.dir.join("build/profile/sample.txt").is_file());
+}
+
+/// What `lilac profile` built, started by hand, lets itself be watched. It is
+/// named by its number and by its name, watched twice, and ended from outside.
+#[test]
+fn a_program_that_runs_already_is_shown() {
+    let code = ENDLESS.replace("rounds > 6000", "rounds > 3000");
+    let Some(project) = Project::new("watched", &code) else {
+        return;
+    };
+    let manifest = std::fs::read_to_string(project.dir.join("lilac.toml")).expect("a manifest");
+    // Other tests may run a `sample`.
+    let manifest = manifest.replace("\"sample\"", "\"spinner\"");
+    std::fs::write(project.dir.join("lilac.toml"), manifest).expect("writes the manifest");
+    let out = project.profile(&["-q", "--seconds=0.2"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+
+    let program = format!(
+        "build/release/spinner-profile{}",
+        std::env::consts::EXE_SUFFIX
+    );
+    let mut program = Command::new(project.dir.join(program))
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("starts the program");
+    // It says that it can be watched right at its beginning.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+
+    for name in [program.id().to_string(), "spinner".to_owned()] {
+        let watch = format!("--live={name}");
+        let out = project
+            .command()
+            .args(["profile", &watch, "--seconds=1.5"])
+            .output()
+            .expect("runs lilac");
+        let said = text(&out);
+        assert!(out.status.success(), "{name}: {said}");
+        let (live, after) = said.split_once("spinner ran for").expect("a report");
+        expect_all(live, &["spinner has run for ", "spin", "Ctrl+C stops"]);
+        expect_all(after, &["spin", "Kept in "]);
+        assert!(program.try_wait().expect("asks for it").is_none(), "{said}");
+    }
+
+    // It is gone in the middle of whatever it says.
+    let watch = format!("--live={}", program.id());
+    let watcher = project
+        .command()
+        .args(["profile", &watch])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("runs lilac");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    program.kill().expect("ends the program");
+    program.wait().expect("waits for it");
+    let out = watcher.wait_with_output().expect("waits for lilac");
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    expect_all(&said, &["spinner ran for", "spin", "Kept in "]);
+
+    let out = project
+        .command()
+        .args(["profile", &watch])
+        .output()
+        .expect("runs lilac");
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    expect_all(&said, &["no program called", "lets others watch it"]);
+}
+
 /// What each system needs for it is only compiled in such a build. One for another
 /// machine is linked, and then refused.
 #[test]
@@ -565,6 +676,8 @@ fn what_it_cannot_take_is_said_at_once() {
     for flags in [
         &["--runs=2.5"][..],
         &["--seconds=never"],
+        &["--live="],
+        &["--live=game", "--compare"],
         &["-o", "x"],
         &["--emit=object"],
     ] {

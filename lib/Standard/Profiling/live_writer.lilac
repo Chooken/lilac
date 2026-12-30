@@ -1,0 +1,216 @@
+// A recording as whoever watches it gets it: a profile of version 2 (`docs/profile-format.md`), look after look.
+
+using Standard
+using Standard.Bytes as Bytes
+using Standard.Collections
+
+private {
+    SECTION_LIVE_RECORDS: Byte => 32
+    SECTION_LOOK: Byte => 33
+
+    /// The version of a profile that is told live: its records come in pieces, and other sections more than once.
+    LIVE_VERSION: Uint32 => 2
+
+    /// How often it says what the memory is, in nanoseconds.
+    MEMORY_INTERVAL: Int => 1000000000
+
+    /// What one watcher has so far, and what is new for them. The records are apart (`LiveRecords`): after a look
+    /// they get `sections`, then those, and `sections` again once the look is closed.
+    LiveWriter: structure {
+        watcher: Int
+        recording: @bit32
+
+        /// The section that is written, and those before it.
+        body: Bytes.ByteWriter
+        sections: Bytes.ByteWriter
+
+        /// The last ones of each that they have.
+        names: @bit32
+        calls: Int
+        thread: @bit_native
+
+        /// Of the code files: how many there were, and when they went, added up.
+        files: Int
+        files_gone: @bit64
+
+        /// When the last look was, and the last one at the memory.
+        moment: Moment
+        memory_at: Optional[Int]
+
+        new: function (watcher: Int, recording: @bit32) writer: LiveWriter {
+            writer = LiveWriter {
+                watcher = watcher
+                recording = recording
+                body = Bytes.ByteWriter.new()
+                sections = Bytes.ByteWriter.new()
+                names = 0x0
+                calls = 0
+                thread = 0x0
+                files = -1
+                files_gone = 0x0
+                moment = Moment.now()
+                memory_at = .None
+            }
+
+            writer.sections.uint64(PROFILE_MARK)
+            writer.sections.uint32(LIVE_VERSION)
+            write_program(ref writer.body)
+            writer.end_section(SECTION_PROGRAM)
+        }
+
+        /// Copies what is new. Names and calls come before the records that name them, though they are looked at
+        /// after those: they only grow.
+        look: function (self, records: ref LiveRecords) state: CopyState {
+            // Before the first look at a block, as in `Snapshot`.
+            self.moment = Moment.now()
+            live_lock.lock_briefly()
+            state = records.fill(self.recording)
+
+            if state != .HasEnded {
+                self.write_news()
+            }
+
+            live_lock.unlock()
+        }
+
+        /// What belongs to the look, after its records.
+        close_look: function (self, state: CopyState) nothing {
+            at: Int = self.moment.nanos.to_int_wrapping()
+
+            if at - self.memory_at.get_or(at - MEMORY_INTERVAL) >= MEMORY_INTERVAL {
+                self.memory_at = .Some(at)
+                live_lock.lock_briefly()
+
+                if current_recording() == self.recording {
+                    self.write_memory()
+                    self.write_notes()
+                }
+
+                live_lock.unlock()
+            }
+
+            self.write_state(state)
+        }
+
+        end_section: function (self, kind: Byte) nothing {
+            self.sections.byte(kind)
+            self.sections.uint32(self.body.bytes.get_count().to_uint32_wrapping())
+            self.sections.bytes.add_slice(self.body.bytes.get_unsafe_slice())
+            self.body.bytes.clear()
+        }
+
+        private {
+            write_news: function (self) nothing {
+                if @atomic_load_acquire_32(ref name_count) != self.names {
+                    self.names = write_names_after(ref self.body, self.names)
+                    self.end_section(SECTION_NAMES)
+                }
+
+                self.write_new_threads()
+                gone: @bit64 = 0x0
+                count: Int = known_files()
+
+                number: Int = 1
+                loop if number <= count {
+                    gone = @i_add_64(gone, @atomic_load_acquire_64(ref file_at(number).gone))
+                    number += 1
+                }
+
+                // All of them: one that is known already may have been unloaded.
+                if count != self.files or gone != self.files_gone {
+                    self.files = count
+                    self.files_gone = gone
+                    write_files(ref self.body)
+                    self.end_section(SECTION_FILES)
+                }
+
+                if known_calls() > self.calls {
+                    self.calls = write_calls_after(ref self.body, self.calls)
+                    self.end_section(SECTION_CALLS)
+                }
+            }
+
+            /// The newest comes first in the list, and one with another name later is there twice. They are sent from
+            /// the oldest on, so the last name counts.
+            write_new_threads: function (self) nothing {
+                recorder_lock.lock_briefly()
+                first: @bit_native = threads().first
+                recorder_lock.unlock()
+
+                if first == self.thread {
+                    return
+                }
+
+                found: List[@bit_native] = List[@bit_native].new()
+
+                address: @bit_native = first
+                loop if address != 0x0 and address != self.thread {
+                    found.add(address)
+                    address = thread_at(address).next
+                }
+
+                self.thread = first
+                self.body.count(found.get_count())
+
+                loop if found.pop() -> next: @bit_native {
+                    self.body.uint32(thread_at(next).number as Uint32)
+                    self.body.text($"{thread_at(next).name}")
+                }
+
+                self.end_section(SECTION_THREADS)
+            }
+
+            write_memory: function (self) nothing {
+                memory: MemoryReport = look_at_memory()
+                write_memory(ref self.body, memory)
+                self.end_section(SECTION_MEMORY)
+                write_allocators(ref self.body, memory)
+                self.end_section(SECTION_ALLOCATORS)
+                write_sizes(ref self.body, memory)
+                self.end_section(SECTION_SIZES)
+                write_types(ref self.body, memory)
+                self.end_section(SECTION_TYPES)
+            }
+
+            /// Who allocates, and how much each thread worked.
+            write_notes: function (self) nothing {
+                allocations: AllocationReport = take_allocations()
+                write_allocations(ref self.body, allocations)
+                self.end_section(SECTION_ALLOCATIONS)
+                write_thread_allocations(ref self.body, allocations)
+                self.end_section(SECTION_THREAD_ALLOCATIONS)
+                write_work(ref self.body, WorkReport.take())
+                self.end_section(SECTION_WORK)
+            }
+
+            /// What closes a look: what came since the one before belongs together.
+            write_state: function (self, state: CopyState) nothing {
+                moment: Moment = self.moment
+                recorder_lock.lock_briefly()
+                seen: Recorder = shared()
+                missed: Int = stream_of(self.watcher).missed
+                recorder_lock.unlock()
+
+                self.body.int(seen.blocks_given_up * BLOCK_SIZE)
+                self.body.int(seen.lost_records)
+                self.body.int(
+                    seen.block_count * BLOCK_SIZE + seen.log_count * @size_of(ThreadLog)
+                        + sampler_memory() + LiveRecords.ROOM
+                )
+                self.body.float64(recording_cost)
+                self.end_section(SECTION_RECORDER)
+
+                write_sampler(ref self.body, sampler().use)
+                self.end_section(SECTION_SAMPLER)
+
+                scale: TickScale = TickScale.between(seen.began, moment)
+                write_clock(ref self.body, scale, moment, work_since(seen.work_before, scale))
+                self.end_section(SECTION_CLOCK)
+
+                self.body.int(missed)
+                self.body.byte(if state == .CaughtUp then 1 else 0)
+                self.end_section(SECTION_LOOK)
+            }
+        }
+    }
+}

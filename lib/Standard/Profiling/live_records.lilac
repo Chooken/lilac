@@ -1,0 +1,330 @@
+// What was recorded since the last look, for who watches live. The recorder's own blocks are the only store: they
+// are used again when they are the oldest, whether somebody has them or not, so a slow viewer keeps
+// nobody waiting and takes no more memory. What was given up before they had it is counted
+// (`LiveStream.missed`).
+//
+// The lock is held for a few blocks at a time and never while something is written to a pipe.
+
+using Standard
+using Standard.Os as Os
+
+private {
+    /// Another program that watches, and a view in this one.
+    OUTSIDE: Int => 0
+    INSIDE: Int => 1
+
+    /// What the recorder knows of one of them, with `recorder_lock` held.
+    LiveStream: structure {
+        is_on: Bool
+
+        /// The oldest full block that they don't have all of, 0 for none, and how many records were given up
+        /// before they had them.
+        unsent: @bit_native
+        missed: Int
+    }
+
+    stream_of: function (watcher: Int) ref LiveStream =>
+        ref @array_at(ref shared().streams, watcher as @bit_native)
+
+    sent_of: function (address: @bit_native, watcher: Int) ref @bit32 =>
+        ref @array_at(ref block_at(address).sent, watcher as @bit_native)
+
+    /// Begins to note what `watcher` doesn't have yet, with all that is kept. False when there is one already, or
+    /// no recording.
+    begin_stream: function (watcher: Int) has_begun: Bool {
+        recorder_lock.lock_briefly()
+        has_begun = not stream_of(watcher).is_on and current_recording() != 0x0
+
+        if has_begun {
+            stream_of(watcher) = LiveStream { is_on = true, unsent = shared().oldest, missed = 0 }
+            forget_sent(watcher)
+        }
+
+        recorder_lock.unlock()
+    }
+
+    forget_sent: function (watcher: Int) nothing {
+        address: @bit_native = shared().oldest
+        loop if address != 0x0 {
+            sent_of(address, watcher) = 0x0
+            address = block_at(address).next
+        }
+
+        address = shared().logs
+
+        loop if address != 0x0 {
+            block: @bit_native = log_at(address).block
+
+            if block != 0x0 and log_at(address).recording == current_recording() {
+                sent_of(block, watcher) = 0x0
+            }
+
+            address = log_at(address).next
+        }
+    }
+
+    end_stream: function (watcher: Int) nothing {
+        recorder_lock.lock_briefly()
+        stream_of(watcher) = LiveStream { is_on = false, unsent = 0x0, missed = 0 }
+        recorder_lock.unlock()
+    }
+
+    /// The block at `address` is full, and the newest in the list now. With `recorder_lock` held.
+    add_unsent: function (address: @bit_native) nothing {
+        watcher: Int = 0
+        loop if watcher < 2 {
+            stream: ref LiveStream = ref stream_of(watcher)
+
+            if stream.is_on and stream.unsent == 0x0 {
+                stream.unsent = address
+            }
+
+            watcher += 1
+        }
+    }
+
+    /// Counts what is lost for those who watch, since the full block at `address` is used again. With
+    /// `recorder_lock` held, and before the block leaves the list.
+    give_up_unsent: function (address: @bit_native) nothing {
+        watcher: Int = 0
+        loop if watcher < 2 {
+            stream: ref LiveStream = ref stream_of(watcher)
+
+            if stream.is_on {
+                sent: ref @bit32 = ref sent_of(address, watcher)
+                stream.missed += used_in(address) - number_as_int(sent)
+                sent = block_at(address).used
+
+                if stream.unsent == address {
+                    stream.unsent = block_at(address).next
+                }
+            }
+
+            watcher += 1
+        }
+    }
+
+    /// How far a look came.
+    CopyState: either {
+        /// Everything is copied that there was.
+        CaughtUp
+        /// There is more than fits.
+        IsFull
+        /// The recording is over.
+        HasEnded
+    }
+
+    /// Room for what one look finds, as sections of a profile. On pages, as all of the recorder's memory.
+    LiveRecords: structure {
+        address: @bit_native
+        used: Int
+
+        /// Whom they are for.
+        watcher: Int
+
+        ROOM: Int => 0x100000
+
+        /// How much is copied while the lock is held: some 20 millionths of a second.
+        AT_ONCE: Int => 0x40000
+
+        make: function (watcher: Int) records: LiveRecords else nothing {
+            pages: ref unknown = Os.map_pages(ROOM) else {
+                fail
+            }
+
+            records = LiveRecords { address = @ptr_to_address(pages), used = 0, watcher = watcher }
+        }
+
+        bytes: function (self: readonly LiveRecords) UnsafeSlice[Byte] =>
+            bytes_of(@address_to_ptr(self.address), self.used)
+
+        /// Copies what is new in the recording `number`.
+        fill: function (self, number: @bit32) state: CopyState {
+            self.used = 0
+            is_first: Bool = true
+
+            loop {
+                recorder_lock.lock_briefly()
+
+                if current_recording() != number {
+                    recorder_lock.unlock()
+                    state = .HasEnded
+                    return
+                }
+
+                if is_first {
+                    self.copy_ahead()
+                    is_first = false
+                }
+
+                state = self.copy_some()
+                is_all: Bool = stream_of(self.watcher).unsent == 0x0 and state == .CaughtUp
+                recorder_lock.unlock()
+
+                if is_all or state == .IsFull {
+                    return
+                }
+            }
+        }
+
+        @on_drop: function (self) nothing {
+            Os.unmap_pages(@address_to_ptr(self.address), ROOM)
+        }
+
+        private {
+            /// A thread that writes more than can be sent has full blocks waiting, and would keep the others from having
+            /// their turn: the samples are among those. So what the logs without such a block have
+            /// goes first, up to half of the room.
+            copy_ahead: function (self) nothing {
+                if stream_of(self.watcher).unsent == 0x0 {
+                    return
+                }
+
+                behind: BehindLogs = BehindLogs.of(stream_of(self.watcher).unsent)
+
+                address: @bit_native = shared().logs
+                loop if address != 0x0 and self.used < ROOM / 2 {
+                    log: readonly ThreadLog = ref log_at(address)
+
+                    if log.block != 0x0 and log.recording == current_recording()
+                            and not behind.has(log.number) {
+                        self.copy_block(log.block)
+                    }
+
+                    address = log.next
+                }
+            }
+
+            /// Copies until there is nothing more, no room, or it held the lock for long enough: then
+            /// something is still unsent. The full blocks come first, since a log's own block goes on where its
+            /// last full one ended.
+            copy_some: function (self) state: CopyState {
+                state = .CaughtUp
+
+                most: Int = self.used + AT_ONCE
+                loop if stream_of(self.watcher).unsent != 0x0 and self.used < most {
+                    if not self.copy_block(stream_of(self.watcher).unsent) {
+                        state = .IsFull
+                        return
+                    }
+
+                    stream_of(self.watcher).unsent = block_at(stream_of(self.watcher).unsent).next
+                }
+
+                if stream_of(self.watcher).unsent != 0x0 {
+                    return
+                }
+
+                address: @bit_native = shared().logs
+                loop if address != 0x0 {
+                    log: readonly ThreadLog = ref log_at(address)
+
+                    if log.block != 0x0 and log.recording == current_recording()
+                            and not self.copy_block(log.block) {
+                        state = .IsFull
+                        return
+                    }
+
+                    address = log.next
+                }
+            }
+
+            /// Copies those records of a block that aren't sent yet, as a section. False when there is no room.
+            copy_block: function (self, address: @bit_native) had_room: Bool {
+                block: ref Block = ref block_at(address)
+                used: Int = whole_records(
+                    address,
+                    number_as_int(@atomic_load_acquire_32(ref block.used))
+                )
+                sent: Int = number_as_int(sent_of(address, self.watcher))
+                size: Int = (used - sent) * @size_of(Record)
+                had_room = size == 0 or self.used + SECTION_HEAD + LIVE_HEAD + size <= ROOM
+
+                if size == 0 or not had_room {
+                    return
+                }
+
+                kind: Byte = SECTION_LIVE_RECORDS
+                section_size: Int = LIVE_HEAD + size
+                count: Int = used - sent
+
+                self.put(ref kind as ref unknown, 1)
+                self.put(ref section_size as ref unknown, 4)
+                self.put(ref block.log as ref unknown, 8)
+                self.put(ref block.sequence as ref unknown, 8)
+                self.put(ref block.thread as ref unknown, 4)
+                self.put(ref sent as ref unknown, 4)
+                self.put(ref count as ref unknown, 4)
+
+                records: UnsafeSlice[Record] = records_of(address)
+                self.put(ref records.slice(Range.of(sent, used)).base() as ref unknown, size)
+                sent_of(address, self.watcher) = @truncate(used as @bit_native)
+            }
+
+            /// The first `size` bytes of a number, the lowest first as each processor has them.
+            put: function (self, from: ref unknown, size: Int) nothing {
+                to: @bit_native = @i_add_native(self.address, self.used as @bit_native)
+                @memcpy(@address_to_ptr(to), from, size as @bit_native)
+                self.used += size
+            }
+        }
+    }
+
+    /// The numbers of the logs that have full blocks in a list.
+    BehindLogs: structure {
+        bits: @array(@bit64, 64)
+
+        /// Those with blocks from `address` on. It looks at the beginning of each: a tenth of a millisecond for
+        /// a thousand of them.
+        of: function (address: @bit_native) behind: BehindLogs {
+            behind = BehindLogs { bits = @array(@bit64, 64) {} }
+
+            loop if address != 0x0 {
+                number: Int = block_at(address).log
+
+                if number < MOST_BEHIND {
+                    word: ref @bit64 =
+                        ref @array_at(ref behind.bits, (number / 64) as @bit_native)
+                    word = @bit_or_64(
+                        word,
+                        @bit_shift_left_64(0x1, (number % 64) as Int64 as @bit64)
+                    )
+                }
+
+                address = block_at(address).next
+            }
+        }
+
+        /// For one with a high number it says so without knowing: then it waits for its turn.
+        has: function (self: readonly BehindLogs, number: Int) has: Bool {
+            has = true
+
+            if number < MOST_BEHIND {
+                word: @bit64 = @array_at(ref self.bits, (number / 64) as @bit_native)
+                bit: @bit64 = @bit_shift_left_64(0x1, (number % 64) as Int64 as @bit64)
+                has = @bit_and_64(word, bit) != 0x0
+            }
+        }
+    }
+
+    MOST_BEHIND: Int => 4096
+
+    /// How many of the first `used` records of a block are whole: the last ones may still wait for those that belong
+    /// to them.
+    whole_records: function (address: @bit_native, used: Int) whole: Int {
+        whole = used
+
+        back: Int = 1
+        loop if back <= 2 and back <= used {
+            if kind_of(records_of(address).unsafe_get(used - back).what).extra() >= back {
+                whole = used - back
+            }
+
+            back += 1
+        }
+    }
+
+    /// A section's kind and size, and what comes before the records of one.
+    SECTION_HEAD: Int => 5
+    LIVE_HEAD: Int => 28
+}

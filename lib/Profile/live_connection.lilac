@@ -1,0 +1,209 @@
+// `LiveConnection`: to a program that lets others watch it (`Profiling.allow_live`).
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Profiling as Profiling
+
+/// To a program that runs now and lets others watch it, on this computer and of the same user. It gives the bytes that a
+/// [LiveProfile] reads, which are a profile of their own when they are written to a file.
+///
+///     connection: LiveConnection = LiveConnection.open(number) else -> error: LiveError { ... }
+///
+/// Nothing goes the other way: the program learns only when it closes, which it does when it drops. A recording that
+/// began because of it ends then. One viewer can watch a program at a time.
+LiveConnection: structure {
+    private {
+        pipe: Os.Pipe
+        is_open: Bool
+        has_begun: Bool
+        bytes: List[Byte]
+    }
+
+    /// To the program whose process has the number `process`, as the system shows it.
+    open: function (process: Int) connection: LiveConnection else error: LiveError {
+        number: @bit32 = 0x0
+
+        if process.to_uint32() -> right: Uint32 {
+            number = right as @bit32
+        } else {
+            error = .NotThere
+            fail
+        }
+
+        pipe: Os.Pipe = Os.open_served_pipe(
+            Profiling.LIVE_PURPOSE,
+            number
+        ) else -> why: Os.ServedPipeError {
+            error = match why {
+                .NotThere => .NotThere
+                .Busy => .Busy
+                .NotYours => .NotYours
+                .Failed -> problem: Os.Error => .Failed(problem)
+            }
+
+            fail
+        }
+
+        connection = LiveConnection {
+            pipe = pipe
+            is_open = true
+            has_begun = false
+            bytes = List[Byte].new()
+        }
+    }
+
+    /// The programs that can be watched now, in the order of their numbers.
+    processes: function () found: List[LiveProcess] {
+        found = List[LiveProcess].new()
+
+        folder: Os.OpenFolder = Os.open_served() else {
+            return
+        }
+        loop if Os.next_served(ref folder, Profiling.LIVE_PURPOSE).get() -> number: @bit32 {
+            path: String = path_of(number)
+
+            // One without is gone and has left its name behind, or can't be watched anyway.
+            if not path.is_empty() {
+                found.add(LiveProcess {
+                    number = (number as Uint32).to_int_wrapping()
+                    path = path
+                })
+            }
+        }
+
+        Os.close_folder(folder)
+        found.sort_by((a, b) => a.number < b.number)
+    }
+
+    /// Waits for `milliseconds`, or less when the program has ended, and gives what came until then: often nothing. Fails
+    /// once the program has ended and all is read. `.Busy` says that somebody else watches it.
+    ///
+    /// Call it often enough. What the program can't send it gives up at last, when its own memory for records is full.
+    read: function (self, milliseconds: Int) bytes: List[Byte] else error: LiveError {
+        began: Int = Profiling.now()
+
+        loop if self.is_open {
+            self.take_all()
+            left: Int = milliseconds - (Profiling.now() - began) / 1000000
+
+            // One that has much to say is asked again later: whoever reads has other work too.
+            if left <= 0 or not self.is_open or self.bytes.get_count() > MOST_AT_ONCE {
+                break
+            }
+
+            Os.wait_for_pipes(
+                .None,
+                .Some(self.pipe),
+                .None,
+                left.min(100).to_uint32_wrapping() as @bit32
+            )
+        }
+
+        if not self.is_open and self.bytes.get_count() == 0 {
+            error = if self.has_begun then .HasEnded else .Busy
+            fail
+        }
+
+        bytes = self.bytes
+        self.bytes.clear()
+    }
+
+    /// Closes it now, before it drops.
+    end: function (self: LiveConnection) nothing {}
+
+    @on_drop: function (self) nothing {
+        self.close()
+    }
+
+    private {
+        path_of: function (number: @bit32) path: String {
+            text: Array[Byte, 4096] = Array[Byte, 4096].filled(0)
+            length: Int = Os.process_path(number, ref text as ref unknown, 4096)
+            path = String.from_bytes_lossy(text.get_unsafe_slice().slice(Range.of(0, length)))
+        }
+
+        MOST_AT_ONCE: Int => 0x1000000
+
+        close: function (self) nothing {
+            if self.is_open {
+                self.is_open = false
+                Os.close_pipe(self.pipe)
+            }
+        }
+
+        /// Reads what is there now.
+        take_all: function (self) nothing {
+            buffer: Array[Byte, 65536] = Array[Byte, 65536].filled(0)
+
+            loop if self.bytes.get_count() <= MOST_AT_ONCE {
+                count: @bit_native = Os.read_pipe(
+                    self.pipe,
+                    ref buffer as ref unknown,
+                    0x10000
+                ) else -> why: Os.Error {
+                    if why != .WouldBlock and why != .Interrupted {
+                        self.close()
+                    }
+
+                    return
+                }
+
+                if count == 0x0 {
+                    self.close()
+                    return
+                }
+
+                self.has_begun = true
+                self.bytes.add_view(buffer.view_range(Range.of(0, count as Int)))
+            }
+        }
+    }
+}
+
+/// A program that lets others watch it.
+LiveProcess: structure {
+    /// The number of its process, for [LiveConnection.open].
+    number: Int
+    /// Its file.
+    path: String
+
+    /// What the file is called, without its folder and `.exe`.
+    name: function (self: readonly LiveProcess) name: String {
+        name = ""
+
+        pieces: StringSplitView = self.path.split_view(LiveProcess.SLASH)
+        loop if pieces.next() -> piece: StringView {
+            name = piece.to_string()
+        }
+
+        name.remove_suffix(".exe")
+    }
+
+    private {
+        SLASH: @byte_buffer => if @builtin.Target.os == .Windows then "\\" else "/"
+    }
+}
+
+/// Why a program can't be watched. Printed, it is a sentence.
+LiveError: either {
+    /// No program with that number lets others watch it.
+    NotThere
+    /// Somebody else watches it.
+    Busy
+    /// It is another user's, or runs with other rights than this program.
+    NotYours
+    /// It has ended.
+    HasEnded
+    Failed: Os.Error
+
+    @format: function (self: readonly LiveError, out: ref Formatter) nothing {
+        match self {
+            .NotThere => out.write("no program with that number lets others watch it")
+            .Busy => out.write("somebody else watches it already")
+            .NotYours => out.write("it belongs to another user, or runs with other rights")
+            .HasEnded => out.write("it has ended")
+            .Failed -> error: Os.Error => out.write($"the system refused: {error}")
+        }
+    }
+}

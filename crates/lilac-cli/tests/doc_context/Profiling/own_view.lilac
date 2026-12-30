@@ -1,0 +1,20 @@
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+
+// Stands for the library `Profile`, which these examples don't have.
+ProfileError: structure {}
+
+LiveProfile: structure {
+    add: function (self, _bytes: MemoryView[Byte]) nothing else error: ProfileError {
+        error = ProfileError {}
+        fail
+    }
+}
+
+draw: function (_profile: ref LiveProfile) nothing {}
+
+main: function () nothing {
+    profile: LiveProfile = LiveProfile {}
+    // example
+}
