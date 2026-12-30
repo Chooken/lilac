@@ -42,6 +42,12 @@ private {
     input_saved: Sync.AtomicBool = Sync.AtomicBool.new(false)
     saved_input: Os.TerminalMode
 
+    /// `saved_input`, which a thread that ends the program reads while others go on. `input_saved` keeps
+    /// them apart: it is set after the only one with `raw_on` wrote this, and who takes it away reads it.
+    /// The compiler can't see that, so it is reached through its address.
+    kept_input: function () ref Os.TerminalMode =>
+        ref saved_input as ref unknown as ref Os.TerminalMode
+
     /// Turns bracketed paste off, if it is on.
     leave_paste: function () nothing {
         if bracketed_paste.get_then_swap(false) {
@@ -52,7 +58,7 @@ private {
     /// Puts back the input mode raw mode replaced, if it did.
     restore_input: function () nothing {
         if input_saved.get_then_swap(false) {
-            Os.set_terminal_mode(Os.standard_input(), saved_input)
+            Os.set_terminal_mode(Os.standard_input(), kept_input())
         }
     }
 

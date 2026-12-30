@@ -67,6 +67,7 @@ const LENT: &[&str] = &["E101"];
 const CASES: &[Case] = &[
     // ---- setting up ---------------------------------------------------
     ("set before the first thread, then read", "score", "score = 5\nrun()\nprint_line($\"{score}\")", "", &[]),
+    ("raw keys after a thread began, though a thread can end the program", "0", "run()\nif Standard.Terminal.RawMode.enter() -> _raw: Standard.Terminal.RawMode {} else {}", "", &[]),
     ("set up by a function", "score", "prepare()\nrun()", "prepare: function () nothing { score = 5\nnames.add(1) }", &[]),
     ("set up by a call through a value", "score", "set: ref function () nothing = ref prepare\nset()\nrun()", "prepare: function () nothing { score = 5 }", &[]),
     ("changed after the start", "score", "run()\nscore = 5", "", RACE),

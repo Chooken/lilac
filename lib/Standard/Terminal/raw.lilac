@@ -50,7 +50,7 @@ RawMode: structure {
             error = why
             fail
         }
-        saved_input = saved
+        kept_input() = saved
         input_saved.set(true)
         note_change()
         if Os.set_terminal_mode(input, Os.raw_terminal_mode(saved)).get() -> why: Io.Error {
