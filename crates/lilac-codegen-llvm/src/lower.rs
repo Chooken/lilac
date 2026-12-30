@@ -217,8 +217,13 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     }
 
     /// Writes debug information for the program's functions from
-    /// `sources` (`crate::debug`).
-    pub(crate) fn with_debug(mut self, sources: &'a lilac_ir::debug::DebugSources) -> Self {
+    /// `sources` (`crate::debug`). With `keeps_variables` they all stay in
+    /// memory, where a debugger always finds them.
+    pub(crate) fn with_debug(
+        mut self,
+        sources: &'a lilac_ir::debug::DebugSources,
+        keeps_variables: bool,
+    ) -> Self {
         let first = |funcs: &mut dyn Iterator<Item = &LirFunc>| {
             let mut spans = funcs.filter_map(crate::debug::first_span);
             spans.find_map(|span| sources.locate(span))
@@ -234,6 +239,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             sources,
             self.lir,
             unit.and_then(|at| sources.file(at.file)),
+            keeps_variables,
         ));
         self
     }

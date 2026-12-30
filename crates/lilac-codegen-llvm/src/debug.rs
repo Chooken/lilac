@@ -40,6 +40,8 @@ pub(crate) struct Debug<'ctx, 'a> {
     /// The layouts being built, so one reached again through a `ref` is
     /// a forward declaration.
     building: RefCell<HashSet<String>>,
+    /// Whether variables stay in memory ([`Debug::keep_in_memory`]).
+    keeps_variables: bool,
 }
 
 /// `DW_ATE_float`.
@@ -85,6 +87,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         sources: &'a DebugSources,
         lir: &'a LirModule,
         unit_file: Option<&lilac_ir::debug::DebugFile>,
+        keeps_variables: bool,
     ) -> Self {
         let version = context.i32_type().const_int(3, false);
         module.add_basic_value_flag("Debug Info Version", FlagBehavior::Warning, version);
@@ -125,6 +128,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             target,
             types: RefCell::new(HashMap::default()),
             building: RefCell::new(HashSet::default()),
+            keeps_variables,
         }
     }
 
@@ -458,7 +462,9 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
                 .insert_declare_before_instruction(*storage, Some(info), None, at, before);
             // A parameter is the caller's already. A `=>` function's variables are
             // part of the function around it, which is the point of it.
-            let own = storage.as_instruction().filter(|_| !func.inline);
+            // An optimized program is to be quick, as it is without debug information.
+            let is_kept = self.keeps_variables && !func.inline;
+            let own = storage.as_instruction().filter(|_| is_kept);
             if let Some(next) = own.and_then(InstructionValue::get_next_instruction) {
                 self.keep_in_memory(*storage, next, at);
             }

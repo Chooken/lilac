@@ -66,6 +66,7 @@ deep: function (depth: Int, step: ref function () nothing) nothing {
     }
 
     step()
+    value += 0.25
 }
 
 /// One of the four. It is called by its address, so that it stays a function.

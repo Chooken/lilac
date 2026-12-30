@@ -233,6 +233,83 @@ fn folder_project_builds_into_its_own_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Names for a profiler cost nothing: an optimized program has the same code with debug information
+/// as without. It kept all variables in memory for debuggers once, and took three times as long.
+#[test]
+fn debug_information_leaves_optimized_code_as_it_is() {
+    let Some(sysroot) = support::sysroot() else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let prefix = std::env::var_os("LLVM_SYS_181_PREFIX").unwrap_or_default();
+    let size = Path::new(&prefix).join("bin").join(exe("llvm-size"));
+    if !size.is_file() {
+        eprintln!("skipping: no {}", size.display());
+        return;
+    }
+    let dir = scratch("debug-info-release");
+    std::fs::write(dir.join("words.lilac"), WORDS).expect("writes source");
+    let code = |flag: &str| -> u32 {
+        let program = dir.join(format!("words{flag}"));
+        let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+            .args([
+                "build",
+                "-q",
+                "--release",
+                "--target=x86_64-unknown-linux-gnu",
+            ])
+            .args([format!("--debug-info={flag}").as_str(), "-o"])
+            .arg(&program)
+            .arg(standard())
+            .arg("words.lilac")
+            .current_dir(&dir)
+            .env("LILAC_SYSROOT", &sysroot)
+            .output()
+            .expect("runs lilac");
+        assert!(out.status.success(), "{}", stderr(&out));
+        let sections = Command::new(&size)
+            .arg("--format=sysv")
+            .arg(&program)
+            .output()
+            .expect("runs llvm-size");
+        let sections = String::from_utf8_lossy(&sections.stdout).into_owned();
+        let text = sections
+            .lines()
+            .find_map(|line| line.strip_prefix(".text"))
+            .expect("a section with code");
+        let size = text.split_whitespace().next().expect("a size");
+        size.parse().expect("a number")
+    };
+    // Where two pieces of code are the same, LLVM looks at their lines too.
+    let (without, with) = (code("off"), code("on"));
+    assert!(
+        with.abs_diff(without) * 50 < without,
+        "{without} bytes of code without, {with} with"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const WORDS: &str = "using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    counts: Map[String, Int] = Map[String, Int].new()
+    text: String = \"a b a c b a\"
+    words: List[String] = text.split(\" \")
+
+    words.view().for_each((word) {
+        if counts.get(word) -> known: ref Int {
+            known += 1
+        } else {
+            counts.add(word, 1)
+        }
+    })
+
+    print_line($\"{counts.get_count()}\")
+}
+";
+
 /// A C compiler is told to ask its linker for a build id on Linux, before what
 /// the user says.
 #[test]

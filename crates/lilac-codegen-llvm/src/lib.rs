@@ -315,7 +315,7 @@ impl LlvmBackend {
             lower = lower.for_part(part);
         }
         if let Some(sources) = self.debug.as_deref() {
-            lower = lower.with_debug(sources);
+            lower = lower.with_debug(sources, self.optimize == OptLevel::O0);
         }
         if let Err(diagnostic) = lower.run(entry) {
             return Err(lilac_error::EmitterHuman::new()

@@ -3619,6 +3619,10 @@ every type said "nothing". So `Int + Int` could be shown at the line of `Int + @
 with `--libc`. It is made from what the file holds, so building the same code twice still gives the same file. `lld`'s quicker `fast` has 8 bytes,
 and a recording keeps 16. A `--link-arg` can ask for another kind. A program for a machine with no OS has none. Before, `Profile` could only go by the time when the program was written.
 
+**Debug information costs an optimized build no speed.** It kept every named variable in memory for the debugger in Release too, which made a program that
+searches a text 2.7 times slower (0.53 s instead of 0.20 s) and its code twice as large. Now only a build without optimizations does that. In Release a debugger shows
+the variables that the optimizer left.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

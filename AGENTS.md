@@ -1116,7 +1116,8 @@
 - Debug builds (`O0`) run two passes, `always-inline`, so a
   `=>` function is no call, and before and after it `sroa`, which puts temporaries in registers (a loop is
   8 times quicker for it, 29.2). Named variables stay in memory for the debugger:
-  `Debug::keep_in_memory` gives their addresses to an empty line of assembly.
+  `Debug::keep_in_memory` gives their addresses to an empty line of assembly (never in an optimized build:
+  it more than doubled the time and the code).
   They zero a place of up to 64
   bytes with stores (`Lower::zero_with_stores`): without optimizations LLVM
   calls the `memset` function for every `llvm.memset`, even of one byte. A place

@@ -458,7 +458,8 @@ fn overloads_that_are_inlined_keep_their_places() {
     let pears = APPLES
         .replace("Apples", "Pears")
         .replace("apples", "pears")
-        .replace("n * n * 9", "n * 5 + 11");
+        // LLVM moves less than a real multiplication to where its result is used, and gives it the line there.
+        .replace("n * n * 9", "(n + 11) * (n + 5)");
     let files = [
         ("main.lilac", FRUIT.to_owned()),
         ("apples.lilac", APPLES.to_owned()),
