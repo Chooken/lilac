@@ -152,6 +152,8 @@ test "older records that were given up leave the rest right" {
             most_memory = 200000
             watches_memory = false
             samples_per_second = 0
+            bytes_per_allocation_sample = 0
+            watches_waits = false
         }
     )
 

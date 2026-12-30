@@ -1,0 +1,145 @@
+// What a thread notes about itself: where it allocates, and where it waits. `notes.lilac` in
+// `Standard` has the quick part, and this file what both kinds of notes share.
+//
+// Nothing here may be asked while the recording ends and gives its pages back. So each thread that
+// comes in is counted, and the end waits until all have left. None of it may allocate or panic, and
+// its locks are taken by `lock_briefly`: a contained thread doesn't end in here.
+
+using Standard
+using Standard.Os as Os
+
+private {
+    /// 1 from when all is there for the notes until they are to stop.
+    notes_open: @bit32 = 0x0
+    threads_in_notes: @bit32 = 0x0
+
+    /// Whether this thread is in here. What it does here isn't noted: the recorder's own locks would
+    /// have no end.
+    is_in_notes: thread_local Bool = false
+
+    /// Whether what this thread allocates and waits for is the recorder's own, which nobody asked for.
+    is_quiet: thread_local Bool = false
+
+    /// While there is one, what its thread does isn't noted.
+    Quiet: structure {
+        was_quiet: Bool
+
+        begin: function () quiet: Quiet {
+            quiet = Quiet { was_quiet = is_quiet }
+            is_quiet = true
+        }
+
+        @on_drop: function (self) nothing {
+            is_quiet = self.was_quiet
+        }
+    }
+
+    /// Comes in: false when there is nothing to note any more, or this thread is in here already.
+    enter_notes: function () is_in: Bool {
+        is_in = false
+
+        if is_in_notes {
+            return
+        }
+
+        // Each side says first what it does and then looks what the other does, in one order for all
+        // threads. So it isn't possible that neither sees the other.
+        @atomic_add_32(ref threads_in_notes as ref unknown as ref @bit32, 0x1)
+
+        if @atomic_load_32(ref notes_open) == 0x0 {
+            @atomic_sub_32(ref threads_in_notes as ref unknown as ref @bit32, 0x1)
+            return
+        }
+
+        is_in_notes = true
+        is_in = true
+    }
+
+    leave_notes: function () nothing {
+        is_in_notes = false
+        @atomic_sub_32(ref threads_in_notes as ref unknown as ref @bit32, 0x1)
+    }
+
+    /// Lets threads note what `options` asks for. `begin_code` has been called.
+    begin_notes: function (options: RecordingOptions) nothing {
+        if options.bytes_per_allocation_sample <= 0 and not options.watches_waits {
+            return
+        }
+
+        address: ref @bit_native = ref noters as ref unknown as ref @bit_native
+        @atomic_store_release_native(
+            ref address,
+            @ptr_to_address(ref recording_noters as ref unknown)
+        )
+        @atomic_store_32(ref notes_open as ref unknown as ref @bit32, 0x1)
+
+        if options.bytes_per_allocation_sample > 0
+                and begin_allocations(options.bytes_per_allocation_sample) {
+            @atomic_store_release_32(ref noting as ref unknown as ref @bit32, 0x1)
+        }
+
+        if options.watches_waits {
+            forget_waiters()
+            @atomic_store_release_32(ref noting_waits as ref unknown as ref @bit32, 0x1)
+        }
+
+        tell_libraries(current_recording())
+    }
+
+    /// Ends the notes, and gives back what they needed once no thread is in here.
+    end_notes: function () nothing {
+        if @atomic_load_32(ref notes_open) == 0x0 {
+            return
+        }
+
+        @atomic_store_release_32(ref noting as ref unknown as ref @bit32, 0x0)
+        @atomic_store_release_32(ref noting_waits as ref unknown as ref @bit32, 0x0)
+        tell_libraries(current_recording())
+        @atomic_store_32(ref notes_open as ref unknown as ref @bit32, 0x0)
+
+        loop if @atomic_load_32(ref threads_in_notes) != 0x0 {
+            Os.yield_thread()
+        }
+
+        end_allocations()
+    }
+
+    recording_noters: Noters = Noters {
+        taken = ref note_block
+        given = ref note_block_gone
+        undone = ref note_block_undone
+        all_given = ref note_owner_gone
+        name_wait = ref name_next_wait
+        begin_wait = ref note_wait_begins
+        end_wait = ref note_wait_ends
+        begin_wake = ref note_wake_begins
+        woke = ref note_waker
+    }
+
+    /// The number of this thread in the recording that goes on.
+    own_number: function () number: @bit32 {
+        current: @bit32 = current_recording()
+
+        if state.recording != current {
+            @unlikely()
+            number_thread(current)
+        }
+
+        number = state.number
+    }
+
+    /// The call that this thread is in, as a sample has it: 0 where nothing says so.
+    own_call: function () call: @bit32 {
+        addresses: @array(@bit_native, 256) = @array(@bit_native, 256) {}
+        index: Int = Os.own_calls(ref addresses as ref unknown, MOST_FRAMES)
+        call = 0x0
+        check_libraries()
+
+        // From the outermost on, since each is known by its caller.
+        loop if index > 0 {
+            index -= 1
+            address: @bit_native = @array_at(ref addresses, index as @bit_native)
+            call = call_of(call, before(code_address(address)))
+        }
+    }
+}

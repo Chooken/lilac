@@ -38,6 +38,7 @@ with_samples: function (
         program = ProgramFacts.UNKNOWN
         timeline = timeline
         memory = .None
+        allocations = Profiling.AllocationReport.NONE
         is_whole = true
     }
 }

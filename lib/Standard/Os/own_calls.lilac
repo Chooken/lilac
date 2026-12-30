@@ -1,0 +1,106 @@
+// The way of calls that led to where a thread is, as it finds it for itself. `other_thread.lilac` is
+// for another thread's.
+
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+using Standard.Os.Windows.Nt as Nt
+
+/// The addresses that the calls of this thread return to, the innermost first: at most `room` of
+/// them, 8 bytes each, at `into`. How many there are. The first few are this function's own.
+///
+/// On Linux and macOS it needs a program built with `--frame-pointers=on`: there are none without.
+own_calls: function (into: ref unknown, room: Int) count: Int {
+    count = 0
+
+    match PLATFORM {
+        .Windows => {
+            // It takes no lock that a thread may hold here, and reads each function's own word on how
+            // to leave it.
+            found: @bit16 = Nt.RtlCaptureStackBackTrace(
+                0x0,
+                @truncate(room as @bit_native),
+                into,
+                null()
+            )
+
+            wide: @bit_native = @extend_zero(found)
+            count = wide as Int
+        }
+        .Linux => {
+            if HAS_FRAMES {
+                count = follow_own_frames(into, room)
+            }
+        }
+        .Darwin => {
+            if HAS_FRAMES {
+                found: @bit32 = MacOs.backtrace(into, @truncate(room as @bit_native))
+                wide: @bit_native = @extend_zero(found)
+                count = wide as Int
+            }
+        }
+    } else {}
+}
+
+private {
+    HAS_FRAMES: Bool => @builtin.Build.frame_pointers != 0x0
+
+    /// The piece of memory that this thread's stack was in when it was asked for last.
+    own_stack: thread_local OwnStack = OwnStack { start = 0x0, end = 0x0 }
+
+    OwnStack: structure {
+        start: @bit_native
+        end: @bit_native
+
+        has: function (self: readonly OwnStack, address: @bit_native) Bool =>
+            not @i_less_than_u_native(address, self.start)
+            and @i_less_than_u_native(address, self.end)
+    }
+
+    /// `[frame]` is the frame of the caller, and `[frame + 8]` is where it goes on. C code may keep
+    /// anything there, so each is looked at before it is used: it lies in this stack, further out
+    /// than the one before.
+    follow_own_frames: function (into: ref unknown, room: Int) count: Int {
+        count = 0
+        frame: @bit_native = Linux.frame_pointer()
+
+        if not own_stack.has(frame) {
+            @unlikely()
+            path: @array(@bit64, 1) = @array(@bit64, 1) {}
+            found: Mapping = find_mapping(frame, ref path as ref unknown, 0) else {
+                return
+            }
+
+            own_stack = OwnStack { start = found.start, end = found.end }
+        }
+
+        last: @bit_native = @i_sub_native(own_stack.end, 0x10)
+
+        loop if count < room {
+            is_aligned: Bool = @bit_and_native(frame, 0x7) == 0x0
+
+            if not is_aligned or not own_stack.has(frame) or @i_greater_than_u_native(frame, last) {
+                return
+            }
+
+            caller: @bit_native =
+                @address_to_ptr(@i_add_native(frame, 0x8)) as ref @bit_native
+            next: @bit_native = @address_to_ptr(frame) as ref @bit_native
+
+            if caller == 0x0 {
+                return
+            }
+
+            place: ref @bit_native =
+                @ptr_add(into, (count * @size_of(@bit_native)) as @bit_native) as ref @bit_native
+            place = caller
+            count += 1
+
+            if not @i_greater_than_u_native(next, frame) {
+                return
+            }
+
+            frame = next
+        }
+    }
+}

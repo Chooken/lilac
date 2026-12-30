@@ -1,0 +1,20 @@
+/// The frame pointer of the function that calls it, in a program that keeps those.
+frame_pointer: function () @bit_native => lilac_frame_pointer()
+
+private {
+    if @builtin.Target.os == .Linux and @builtin.Target.arch == .X86_64 {
+        lilac_frame_pointer: assembly function () frame: @bit_native {
+            "movq %rbp, %rax"
+            "retq"
+        }
+    } else if @builtin.Target.os == .Linux and @builtin.Target.arch == .Aarch64 {
+        lilac_frame_pointer: assembly function () frame: @bit_native {
+            "mov x0, x29"
+            "ret"
+        }
+    } else {
+        lilac_frame_pointer: function () frame: @bit_native {
+            frame = 0x0
+        }
+    }
+}

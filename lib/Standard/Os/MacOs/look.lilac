@@ -76,6 +76,10 @@ pthread_set_qos_class_self_np: extern function (
 /// Which library `addr` is in: 0 for none.
 dladdr: extern function (addr: ref unknown, info: ref Dl_info) found: @bit32
 
+/// The addresses that this thread's calls return to, by their frame pointers: how many of at most
+/// `size` it wrote.
+backtrace: extern function (buffer: ref unknown, size: @bit32) count: @bit32
+
 THREAD_IDENTIFIER_INFO: @bit32 => 0x4
 THREAD_EXTENDED_INFO: @bit32 => 0x5
 TH_STATE_RUNNING: @bit32 => 0x1

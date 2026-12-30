@@ -1,0 +1,575 @@
+// Who waits for what, and who kept it waiting, as a recording says it. The threads take turns by
+// themselves, so a test waits until the other one is where it should be, and never for a time that
+// has to be enough.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+record_waits: function () recording: Profiling.Recording {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.watches_waits = true
+    recording = Profiling.start_with(options)
+}
+
+/// All that is of that kind.
+of_kind: function (
+    report: readonly Profiling.WaitReport,
+    kind: Profiling.WaitKind
+) places: List[Profiling.WaitPlace] {
+    places = List[Profiling.WaitPlace].new()
+
+    report.places.view().for_each((place) {
+        if place.kind == kind {
+            places.add(place)
+        }
+    })
+}
+
+/// The one place of that kind.
+only: function (
+    report: readonly Profiling.WaitReport,
+    kind: Profiling.WaitKind
+) place: Profiling.WaitPlace {
+    places: List[Profiling.WaitPlace] = of_kind(report, kind)
+    expect_with(places.get_count() == 1, $"{places.get_count()} places for {kind}: {report}")
+    place = places.get(0)
+}
+
+name_of: function (timeline: readonly Profiling.Timeline, track: Int) name: String {
+    expect(track >= 0)
+    name = timeline.tracks.read(track).name
+}
+
+MILLISECOND: Int => 1000000
+
+guarded: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+readable: Sync.RwLock[Int] = Sync.RwLock[Int].new(0)
+has_lock: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+/// How many are about to ask for the lock.
+asking: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+wait_for: function (flag: readonly Sync.AtomicBool) nothing {
+    loop if not flag.get() {
+        sleep(1)
+    }
+}
+
+wait_for_asking: function (count: Int) nothing {
+    loop if asking.get() < count {
+        sleep(1)
+    }
+}
+
+/// Has a lock until somebody asked for it, and some time more.
+Holder: structure {
+    kind: Int
+    name: String
+
+    run: function (self) nothing {
+        set_name($"{self.name}")
+
+        if self.kind == 0 {
+            guard: Sync.MutexGuard[Int] = guarded.lock()
+            guard.value() += 1
+            self.keep()
+        } else if self.kind == 1 {
+            guard: Sync.WriteGuard[Int] = readable.write()
+            guard.value() += 1
+            self.keep()
+        } else {
+            guard: Sync.ReadGuard[Int] = readable.read()
+            expect(guard.value() >= 0)
+            self.keep()
+        }
+    }
+
+    keep: function (self) nothing {
+        has_lock.set(true)
+        wait_for_asking(1)
+        sleep(50)
+    }
+}
+
+/// Does it until it came out as it was meant. On a full computer a thread may lose its processor
+/// after it asked for a lock and before it sleeps. Whoever unlocks then doesn't see that anybody
+/// waits, so nobody is known. What has to hold at any load is expected in each try.
+until_it_came_out: function (once: scoped function () Bool) nothing {
+    tries: Int = 1
+
+    loop if not once() {
+        tries += 1
+        expect_with(tries < 50, "it never came out")
+    }
+}
+
+/// One waits for what another has: who that is comes out, by name and time.
+lock_is_blamed: function (
+    kind: Int,
+    title: @byte_buffer,
+    wait: scoped function () nothing
+) nothing {
+    until_it_came_out(() => came_out(kind, title, wait))
+}
+
+came_out: function (
+    kind: Int,
+    title: @byte_buffer,
+    wait: scoped function () nothing
+) is_known: Bool {
+    recording: Profiling.Recording = record_waits()
+    set_name("the waiting one")
+    has_lock.set(false)
+    asking.set(0)
+    holder: Thread[Holder] = Thread[Holder].start(Holder { kind = kind, name = "the holder" })
+
+    wait_for(has_lock)
+    asking.set(1)
+    wait()
+    holder.join()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    place: Profiling.WaitPlace = only(recording.waits(), .Lock)
+    expect_text(place.title(), title)
+    expect_equal(place.count, 1)
+    expect(place.total > 5 * MILLISECOND)
+    expect_equal(place.longest, place.total)
+    expect_equal(place.threads.get_count(), 1)
+    expect_text(name_of(timeline, place.threads.get(0)), "the waiting one")
+    expect_text(name_of(timeline, place.waiting.get(0).track), "the waiting one")
+    expect_equal(place.waiting.get(0).time, place.total)
+    expect_equal(place.blamed.get_count(), 1)
+    blame: Profiling.WaitBlame = place.blamed.get(0)
+    is_known = false
+
+    if blame.track >= 0 {
+        expect_text(name_of(timeline, blame.track), "the holder")
+        expect(blame.time <= place.total + 2000)
+
+        // The rest is the time to wake up.
+        is_known = blame.time * 2 > place.total
+    }
+}
+
+test "whoever has a mutex is to blame for who waits for it" {
+    lock_is_blamed(
+        0,
+        "a lock: Mutex[Int]",
+        () {
+            guard: Sync.MutexGuard[Int] = guarded.lock()
+            guard.value() += 1
+        }
+    )
+}
+
+test "a writer is to blame for a reader, and a reader for a writer" {
+    lock_is_blamed(
+        1,
+        "a lock: RwLock[Int]",
+        () {
+            guard: Sync.ReadGuard[Int] = readable.read()
+            expect(guard.value() > 0)
+        }
+    )
+
+    lock_is_blamed(
+        2,
+        "a lock: RwLock[Int]",
+        () {
+            guard: Sync.WriteGuard[Int] = readable.write()
+            guard.value() += 1
+        }
+    )
+}
+
+/// Waits its turn, then has the lock for as long as it is told.
+Turn: structure {
+    number: Int
+    millis: Int
+
+    run: function (self) nothing {
+        set_name($"turn {self.number}")
+        asking.increment()
+        guard: Sync.MutexGuard[Int] = guarded.lock()
+        guard.value() += 1
+        sleep(self.millis)
+    }
+}
+
+test "of several that had it each gets its own part" {
+    until_it_came_out(() => each_has_its_part())
+}
+
+each_has_its_part: function () has_each: Bool {
+    recording: Profiling.Recording = record_waits()
+    group: ThreadGroup[Turn] = ThreadGroup[Turn].new()
+    asking.set(0)
+
+    {
+        guard: Sync.MutexGuard[Int] = guarded.lock()
+        guard.value() += 1
+        group.start(Turn { number = 1, millis = 20 })
+        group.start(Turn { number = 2, millis = 20 })
+        group.start(Turn { number = 3, millis = 20 })
+        wait_for_asking(3)
+        sleep(50)
+    }
+
+    group.join()
+    timeline: Profiling.Timeline = recording.timeline()
+    place: Profiling.WaitPlace = only(recording.waits(), .Lock)
+    expect_equal(place.count, 3)
+    blamed: Int = 0
+    turns: Int = 0
+    is_known: Bool = true
+
+    place.blamed.view().for_each((blame) {
+        blamed += blame.time
+
+        if blame.track < 0 {
+            is_known = false
+        } else if name_of(timeline, blame.track).starts_with("turn") {
+            turns += 1
+            expect(blame.time > 10 * MILLISECOND)
+        }
+    })
+
+    expect(blamed <= place.total + 6000)
+
+    // This thread had it while all three waited, then one while two did, and one while one did.
+    has_each = is_known
+        and turns == 2
+        and place.blamed.get_count() == 3
+        and blamed * 10 > place.total * 8
+}
+
+test "a lock that is free is no wait" {
+    recording: Profiling.Recording = record_waits()
+
+    index: Int = 0
+    loop if index < 1000 {
+        guard: Sync.MutexGuard[Int] = guarded.lock()
+        guard.value() += 1
+        index += 1
+    }
+
+    expect_equal(recording.waits().places.get_count(), 0)
+    expect_equal(recording.timeline().wakes.get_count(), 0)
+}
+
+Sending: structure {
+    sender: Sync.Sender[Int]
+
+    run: function (self) nothing {
+        set_name("the sender")
+        sleep(20)
+        expect(self.sender.send(5))
+    }
+}
+
+test "a wait at a channel is one, and ends by whoever sent" {
+    until_it_came_out(() => sender_is_known())
+}
+
+sender_is_known: function () is_known: Bool {
+    recording: Profiling.Recording = record_waits()
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    sending: Thread[Sending] = Thread[Sending].start(Sending { sender = sender })
+    item: Int = receiver.receive() else {
+        @panic("nothing came")
+    }
+
+    expect_equal(item, 5)
+    sending.join()
+    timeline: Profiling.Timeline = recording.timeline()
+    report: Profiling.WaitReport = recording.waits()
+    is_known = false
+
+    if of_kind(report, .Channel).get_count() == 0 {
+        // It had been sent before this thread asked.
+        return
+    }
+
+    place: Profiling.WaitPlace = only(report, .Channel)
+    expect_text(place.title(), "a channel: Receiver[Int]")
+    expect_equal(place.count, 1)
+    expect_equal(place.blamed.get_count(), 1)
+    expect_equal(place.blamed.get(0).time, place.total)
+
+    if place.blamed.get(0).track >= 0 {
+        is_known = true
+        expect_text(name_of(timeline, place.blamed.get(0).track), "the sender")
+    }
+
+    // The signal inside it is a part of it.
+    expect_equal(of_kind(report, .Signal).get_count(), 0)
+    expect(of_kind(report, .Lock).get_count() <= 1)
+}
+
+test "sleep and the end of a thread are waits that nobody has a lock for" {
+    recording: Profiling.Recording = record_waits()
+    asking.set(1)
+    holder: Thread[Holder] = Thread[Holder].start(Holder { kind = 0, name = "slow" })
+    holder.join()
+
+    report: Profiling.WaitReport = recording.waits()
+    asleep: Profiling.WaitPlace = only(report, .Sleep)
+    expect(asleep.is_idle())
+    expect(asleep.total >= 49 * MILLISECOND)
+    expect_equal(asleep.blamed.get_count(), 0)
+    expect(only(report, .Thread).total > 0)
+
+    // What others are kept from comes first.
+    expect(report.places.get(report.places.get_count() - 1).kind == .Sleep)
+    threads: Int = 0
+
+    report.threads.view().for_each((thread) {
+        threads += 1
+        expect(thread.idle == 0 or thread.kept == 0)
+    })
+
+    expect_equal(threads, 2)
+}
+
+test "a file that is written and read is said by its path" {
+    recording: Profiling.Recording = record_waits()
+    path: String = "noted-waits.txt"
+    text: String = String.repeat("x", 1000000)
+
+    // A quick disk may need less than it takes to be noted each time.
+    index: Int = 0
+    loop if index < 30 {
+        Io.write_file(path, $"{text}") else {
+            @panic("it can't be written")
+        }
+
+        index += 1
+    }
+
+    read: String = Io.read_file(path) else {
+        @panic("it can't be read")
+    }
+
+    expect_equal(read, text)
+    is_found: Bool = false
+
+    // `lilac test` is told of the file through a pipe, which has no path.
+    of_kind(recording.waits(), .Writing).view().for_each((place) {
+        if place.name.ends_with(path) {
+            is_found = true
+            expect(place.bytes >= 1000000)
+            expect(place.bytes % 1000 == 0)
+        } else {
+            expect_text(place.name, "")
+        }
+    })
+
+    expect(is_found)
+    Io.remove_file(path) else {
+        @panic("it can't be removed")
+    }
+}
+
+is_waiting: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+/// Waits for a signal twice, said by `is_waiting` each time.
+Sleeper: structure {
+    run: function (self) nothing {
+        set_name("the sleeper")
+
+        times: Int = 0
+        loop if times < 2 {
+            guard: Sync.MutexGuard[Int] = guarded.lock()
+            before: Int = guard.value()
+            is_waiting.set(true)
+
+            loop if guard.value() == before {
+                guard = @move(guard).wait(ref changed)
+            }
+
+            times += 1
+        }
+    }
+}
+
+changed: Sync.Condvar = Sync.Condvar.NEW
+
+/// One that waits since a recording that is over.
+sleep_in_a_recording: function () sleeper: Thread[Sleeper] {
+    is_waiting.set(false)
+    first: Profiling.Recording = record_waits()
+    sleeper = Thread[Sleeper].start(Sleeper {})
+    wait_for(is_waiting)
+
+    // It has the lock until it sleeps.
+    guarded.lock().value() += 0
+    expect_equal(of_kind(first.waits(), .Signal).get_count(), 0)
+}
+
+test "a wait that lasts from one recording to the next is none of the second" {
+    sleeper: Thread[Sleeper] = sleep_in_a_recording()
+    second: Profiling.Recording = record_waits()
+    is_waiting.set(false)
+    change_it()
+    wait_for(is_waiting)
+    expect_equal(of_kind(second.waits(), .Signal).get_count(), 0)
+
+    // And from then on it is counted right again.
+    change_it()
+    sleeper.join()
+    place: Profiling.WaitPlace = only(second.waits(), .Signal)
+
+    expect_equal(place.count, 1)
+    expect_equal(place.blamed.get_count(), 1)
+
+    // Nobody waits any more, so nobody is let go on.
+    wakes: Int = second.timeline().wakes.get_count()
+    change_it()
+    changed.notify_one()
+    expect_equal(second.timeline().wakes.get_count(), wakes)
+}
+
+/// The sleeper has the lock until it sleeps.
+change_it: function () nothing {
+    guard: Sync.MutexGuard[Int] = guarded.lock()
+    guard.value() += 1
+    changed.notify_all()
+}
+
+test "threads of a pool wait for work, which costs nobody anything" {
+    recording: Profiling.Recording = record_waits()
+    total: Int = 0
+    rounds: Int = 0
+
+    // On a busy computer a worker may only begin when its first task is there already.
+    pool: ThreadPool = ThreadPool.with_count(3)
+
+    loop if total < 20 * MILLISECOND {
+        sleep(10)
+        pool.start(() {
+            sleep(1)
+        })
+
+        total = 0
+        report: Profiling.WaitReport = recording.waits()
+        of_kind(report, .Work).view().for_each((place) {
+            expect(place.is_idle())
+            total += place.total
+        })
+
+        rounds += 1
+        expect_with(rounds < 2000, $"{report}")
+    }
+}
+
+/// Takes the lock for a moment, often.
+Quick: structure {
+    run: function (self) nothing {
+        index: Int = 0
+        loop if index < 20000 {
+            guard: Sync.MutexGuard[Int] = guarded.lock()
+            guard.value() += 1
+            index += 1
+        }
+    }
+}
+
+test "short waits are noted by chance, and add up to no more than there was time for" {
+    recording: Profiling.Recording = record_waits()
+    began: Int = Profiling.now()
+    group: ThreadGroup[Quick] = ThreadGroup[Quick].new()
+
+    index: Int = 0
+    loop if index < 4 {
+        group.start(Quick {})
+        index += 1
+    }
+
+    group.join()
+    length: Int = Profiling.now() - began
+    timeline: Profiling.Timeline = recording.timeline()
+
+    timeline.waits.view().for_each((wait) {
+        expect(wait.length <= wait.stands_for)
+        expect(wait.length >= 10000 or wait.stands_for == 10000)
+        expect(wait.began >= 0 and wait.began + wait.length <= timeline.end)
+    })
+
+    of_kind(recording.waits(), .Lock).view().for_each((place) {
+        // Four at once, and what chance makes of the short ones.
+        expect_with(place.total < length * 6, $"{place.total} of {length}")
+    })
+}
+
+test "each short one that is noted stands for those that aren't" {
+    path: String = "short-waits.txt"
+
+    Io.write_file(path, "x") else {
+        @panic("it can't be written")
+    }
+
+    recording: Profiling.Recording = record_waits()
+    began: Int = Profiling.now()
+    text: List[Byte] = List[Byte].new()
+    text.add(0)
+
+    {
+        file: Io.File = Io.File.open($"{path}") else {
+            @panic("it can't be opened")
+        }
+
+        index: Int = 0
+        loop if index < 20000 {
+            _count: Int = file.read(text.get_unsafe_slice()) else {
+                @panic("it can't be read")
+            }
+
+            index += 1
+        }
+    }
+
+    length: Int = Profiling.now() - began
+    place: Profiling.WaitPlace = only(recording.waits(), .Reading)
+    expect_with(place.total <= length + length / 10, $"{place.total} of {length}")
+    expect_with(place.count > 5000 and place.count < 40000, $"{place.count} times")
+
+    Io.remove_file(path) else {
+        @panic("it can't be removed")
+    }
+}
+
+test "more places than anybody has are put together" {
+    recording: Profiling.Recording = Profiling.start()
+    timeline: Profiling.Timeline = recording.timeline()
+
+    index: Int = 0
+    loop if index < 3000 {
+        timeline.waits.add(Profiling.ThreadWait {
+            track = 0
+            began = index
+            length = 1000000
+            stands_for = 1000000
+            kind = .Lock
+            call = index
+            name = "Mutex[Int]"
+            target = 0
+            bytes = 0
+        })
+
+        index += 1
+    }
+
+    report: Profiling.WaitReport = Profiling.WaitReport.of(timeline)
+    expect_equal(report.places.get_count(), 1)
+
+    place: readonly Profiling.WaitPlace = ref report.places.read(0)
+    expect_equal(place.waiting.get_count(), 1001)
+    expect_equal(place.waiting.read(0).time, 2000000000)
+    expect_equal(place.waiting.read(0).call, -1)
+    expect_equal(place.total, 3000000000)
+}

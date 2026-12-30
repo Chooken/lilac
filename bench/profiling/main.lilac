@@ -7,7 +7,8 @@
 // Each number is nanoseconds for one part, the best of seven runs. The same work without a part is
 // taken off. For memory (33.2) it is an allocation of 64 bytes and giving it back, all of it: what
 // watching costs is the difference between the two times. For samples (33.3) it is how much longer the same work takes
-// while somebody looks a thousand times a second where the threads are.
+// while somebody looks a thousand times a second where the threads are. For who allocates and waits
+// (33.4) it is an allocation again, and a lock that is free or that others have.
 
 using Standard
 using Standard.Io
@@ -35,6 +36,8 @@ Shape: either {
     WithHole
     /// No part, but an allocation that is given back.
     Memory
+    /// No part, but a lock that all threads want.
+    Lock
 }
 
 /// What is allocated.
@@ -47,6 +50,17 @@ run_memory: function () nothing {
     loop if index < PARTS {
         item: Box[Item] = Box[Item].new(Item { numbers = Array[Int, 8].filled(index) })
         seen.set_with(item.read().numbers.read(index % 8), .Relaxed)
+        index += 1
+    }
+}
+
+wanted: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+
+run_locks: function () nothing {
+    index: Int = 0
+    loop if index < PARTS {
+        guard: Sync.MutexGuard[Int] = wanted.lock()
+        guard.value() += 1
         index += 1
     }
 }
@@ -109,6 +123,9 @@ run_shape: function (shape: Shape) nothing {
         .Memory => {
             run_memory()
         }
+        .Lock => {
+            run_locks()
+        }
     }
 }
 
@@ -163,7 +180,35 @@ print_shapes: function (threads: Int) nothing {
 
 main: function () nothing {
     print_parts()
+    print_notes()
     print_samples()
+}
+
+/// How much of its own a recording notes.
+print_notes: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.watches_memory = false
+    print_noted("nothing is noted", options)
+    options.watches_memory = true
+    print_noted("the memory is watched", options)
+    options.bytes_per_allocation_sample = 0x80000
+    print_noted("one allocation in 512 KiB is noted", options)
+    options.bytes_per_allocation_sample = 1
+    print_noted("each allocation is noted", options)
+    options.bytes_per_allocation_sample = 0
+    options.watches_memory = false
+    options.watches_waits = true
+    print_noted("waits are noted", options)
+}
+
+print_noted: function (title: Format, options: Profiling.RecordingOptions) nothing {
+    _recording: Profiling.Recording = Profiling.start_with(options)
+    memory: Float = measure_shape(.Memory, 1)
+    memories: Float = measure_shape(.Memory, 8)
+    lock: Float = measure_shape(.Lock, 1)
+    locks: Float = measure_shape(.Lock, 8)
+    print($"While {title}: an allocation {memory.fixed(1)}, with 8 threads {memories.fixed(1)}, ")
+    print_line($"a lock {lock.fixed(1)}, with 8 threads {locks.fixed(1)}")
 }
 
 /// Its recording ends with it: there is only one at a time.

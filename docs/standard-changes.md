@@ -37,6 +37,17 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   looked at it, whatever `most_memory` said: now it is twice that at most.
 - **Tests.** `tests/standard`'s `Profiling` (`samples.lilac`), `crates/lilac-cli/tests/sampling.rs` with `tests/sampling`, and `shared_library.rs`.
 
+## Who allocates and who waits: `Recording.allocations` and `Recording.waits` (33.4)
+
+- **What.** With `bytes_per_allocation_sample` in the `RecordingOptions`, `recording.allocations()` says who allocated what, what is still there, how long it lived, and how much of it was
+  never written. With `watches_waits`, `recording.waits()` says what the threads waited for and who kept them waiting. Both are in the `Timeline` or the file, and the
+  library `Profile` names the functions (`AllocationPlaces`, `WaitPlaces`).
+- **Off unless asked for.** A program that never records has nothing of it.
+- **Changed.** `RecordingOptions` has two fields more and `Timeline` two lists, for whoever writes all of them out.
+- **Below**, `Os` can say who called this function (`own_calls`) and which file a handle is (`handle_path`).
+- **Mended.** `PageAllocator`'s and `CAllocator`'s typed functions (`allocate[T]` and so on) didn't compile when a program used them.
+- **Tests.** `tests/standard`'s `Profiling.Noting`, `tests/profile` (`notes.lilac`), `crates/lilac-cli/tests/sampling.rs` with `tests/noting`.
+
 ## Named parts, frames and numbers: `Standard.Profiling` (33.1)
 
 - **What.** `Profiling.start()` records until its `Recording` drops. `Profiling.measure("a name")` measures until its block ends, on any

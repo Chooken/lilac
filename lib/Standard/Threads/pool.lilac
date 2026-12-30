@@ -203,7 +203,15 @@ private {
                     fail
                 }
 
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    begin_noted_wait(.Work, 0x0)
+                }
+
                 guard = @move(guard).wait(ref self.has_task)
+
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    end_noted_wait(0)
+                }
             }
 
             task = guard.value().take_first()

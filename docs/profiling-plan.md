@@ -348,6 +348,49 @@ turn when it goes on, as on Windows, and there is no priority to lend it that la
 - *Sampling cost 5.0 of 100* (3.9 to 6.0) with 16 busy threads beside it, and 1.3 without: some 94 µs for each stop, of which the thread stood still for less than 30. The rest is most likely the turn that it loses. Nobody says how long that takes, so where less than a tenth
   of all processors' time is left over, a stop is taken to cost four times as long as the thread stood still. That should make 2 of 100. It hasn't run on a Mac yet.
 
+## Who allocates and who waits: what others do (looked up on 2026-12-30, for step 4)
+
+**Needed:** for each allocation by whom and of what, how long it lived, and what stayed between two moments; for each wait where, for what, and who was to blame.
+A recording that doesn't ask for it pays one load more for an allocation or a lock, and a program that never records pays nothing.
+
+| | How | Cost | What it gets wrong |
+|---|---|---|---|
+| [TCMalloc](https://github.com/google/tcmalloc/blob/master/docs/sampling.md) (read) | one in 2 MiB by chance: a number drawn anew each time counts down by each size. Sampled ones lie on pages of their own, so that `free` knows them. Lifetimes too | a subtraction | a leak of few bytes is seen late |
+| [jemalloc](https://github.com/jemalloc/jemalloc/blob/dev/doc_internal/PROFILING_INTERNALS.md) (read) | the same, 512 KiB. The chance to be taken is 1 - e^(-size/rate), so each counts for one divided by that | the same | its own tool once added up first and corrected then: 64 MB where there were 8 TB |
+| [heapprofd](https://github.com/google/perfetto/blob/main/docs/design-docs/heapprofd-sampling.md) (read) | the same | the same | first took all above the rate as exact, so sizes near it were wrong |
+| [DHAT](https://valgrind.org/docs/manual/dh-manual.html) (a summary) | every allocation and every access, in a machine that is made up | some 50 times slower | nothing, but nobody runs a game in it |
+| [Go](https://github.com/golang/go/blob/master/src/runtime/mprof.go) (read) | waits: those longer than a rate all, shorter ones by chance. Locks: noted by the one that *unlocks*, so what the others lost is at the holder's place | nothing on the quick way | not which waiter lost it |
+| [Tracy](https://github.com/wolfpld/tracy/blob/master/public/client/TracyLock.hpp) (read) | a lock type of its own: wait, have and release are events | three clock reads, also when nobody waits | only locks that were changed for it |
+| [Superluminal](https://www.superluminal.eu/docs/documentation.html) (read) | the system's events of who stops and who wakes whom, with both stacks | the system's own trace, and rights for it | nothing of what a lock is called, and no allocations |
+| [wPerf](https://www.usenix.org/system/files/osdi18-zhou.pdf) (OSDI 2018, parts read) | a graph of who waits for whom: only a circle that nobody leaves is worth mending | 5% | needs the kernel. A wake that didn't help has to be known |
+| [Blocked samples](https://www.usenix.org/conference/osdi24/presentation/ahn) (OSDI 2024, parts read) | a sampler that also takes those who don't run: one record for a wait, however many looks it lasted | 1.6% | needs a change of the kernel |
+
+Nothing newer was found on either (searched for 2024 to 2026 in several words). Nobody was found who shows the room in a collection that is never used, but
+for WebKit, which wrote it into its own `Vector` ([a bug report](https://bugs.webkit.org/show_bug.cgi?id=186698), a summary), and GCC's libstdc++, which once had such a mode.
+
+**Chosen for memory: TCMalloc's way, with jemalloc's sum,** each one corrected by itself. Go's and TCMalloc's trick to know a noted allocation when it is freed
+needs pages of its own. Every allocator of Lilac may be noted here, so there is a table by address and a filter before it: one more load for what isn't in it. With a distance of 1 every
+allocation is noted, which is what finds one of 16 bytes among a million.
+
+**Chosen for waits: Go's, on both sides.** The slow way of a lock asks for the clock anyway little beside what it costs, and the quick way has nothing in it. A waiter notes how long and where. One who
+unlocks and knows that somebody waits notes where it was: that is the holder. A reader puts the two together by the lock and the time, so it also knows which waiter lost what to whom. A wait of 10 microseconds or
+more is always noted. A shorter one by chance, in proportion, and then counts for 10. So a program can't lose more than a part of what it waits.
+
+**What goes wrong,** and so has a test: a block that is freed on another thread, that moves, or whose arena goes as a whole; sizes near the distance and far above it; the sum in place of each; a recording
+that ends or begins while a thread waits; a lock that several had while one waited; a wait inside another one (a channel is a lock and a signal); the recorder's own locks, which would note themselves without end;
+a thread that ends while it notes something.
+
+**Used but empty.** Every allocator gives zeroed memory, so what is still zero at the end of a block was never written, or zeros were. That is a guess that costs nothing until somebody looks, and it
+needs no word from the collection. What it doesn't find: a list that was full once. The report says "never written" and not "unused".
+
+### What came out otherwise (step 4)
+
+- **Memory that grows in place** is as if it had always been that large. Counted as given back and taken again, a list that grows a little a million times was a million allocations.
+- **What the recorder itself allocates isn't noted,** nor what it waits for: a report would be the first line of the next one.
+- **Only a lock that has a type is noted.** Allocators and the recorder have locks too, and to note a wait for those takes memory and locks. The slow way of a lock looks whether it was told a type.
+- **"Ready, and waiting for a core" isn't here.** Windows says so for each thread, the others don't. It is what is left over in a timeline.
+- **Tasks too small to share out** are a number for each thread, how long it goes on between two waits, and no sentence yet.
+
 ## Decided
 
 1. **`lilac profile` is written in Lilac.** Waffle needs the reader in Lilac anyway. It is also the first real test of 30.2, and of a tool in
@@ -356,8 +399,8 @@ turn when it goes on, as on Windows, and there is no priority to lend it that la
    grow by a debug format.
 3. **Parts in a loaded library belong in the program's recording** (2026-12-30). The program hands its recorder over when it loads a library, as it does
    with standard output. Part of step 3.
-4. **"Used but empty" waits for step 4** (2026-12-30): an allocator doesn't know how full a list is, and step 4 knows each allocation. Until then no report
-   shows it.
+4. **"Used but empty" waits for step 4** (2026-12-30): an allocator doesn't know how full a list is, and step 4 knows each allocation. Done: what is still
+   zero at the end of a block was never written.
 5. **A recording takes no samples unless it is asked to** (2026-12-30). Looked at again once CI has run the sampler on Linux and macOS.
 6. **No normal build keeps frame pointers** (2026-12-30). `lilac profile` turns them on for the builds that it makes itself.
 7. **`lilac profile` shows two tables** (2026-12-30): your own functions, each with what libraries did for it, and all functions. All places in a file without

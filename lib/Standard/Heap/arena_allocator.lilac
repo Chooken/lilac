@@ -151,6 +151,10 @@ ArenaAllocator: structure {
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_arena_reset(ref self.state)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_all_given(@ptr_to_address(ref self.state as ref unknown))
+            }
         }
 
         self.state.blocks.reset()
@@ -164,6 +168,10 @@ ArenaAllocator: structure {
         self.state.mutex.lock_briefly()
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_arena_reset(ref self.state)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_all_given(@ptr_to_address(ref self.state as ref unknown))
+            }
         }
 
         self.state.live.set(0)
@@ -179,6 +187,10 @@ ArenaAllocator: structure {
 
         if @atomic_load_relaxed_32(ref listing) != 0x0 {
             unlist_allocator(ref arena_place(ref self.state))
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_all_given(@ptr_to_address(ref self.state as ref unknown))
+            }
         }
 
         self.state.mutex.lock_briefly()
@@ -291,6 +303,10 @@ LocalArena: structure {
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_local_taken(ref self.blocks, size)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_taken(allocation, size, local_place(ref self.blocks).listed)
+            }
         }
     }
 
@@ -317,13 +333,31 @@ LocalArena: structure {
         }
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
-            count_local_resized(ref self.blocks, @ptr_to_address(allocation) != @ptr_to_address(memory), old_size, new_size)
+            count_local_resized(
+                ref self.blocks,
+                @ptr_to_address(allocation) != @ptr_to_address(memory),
+                old_size,
+                new_size
+            )
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_arena_resized(
+                    memory,
+                    allocation,
+                    new_size,
+                    local_place(ref self.blocks).listed
+                )
+            }
         }
     }
 
     /// Frees every allocation at once. The blocks stay mapped (zeroed) for
     /// the allocations after it; each custom block is unmapped.
     reset: function (self) nothing {
+        if @atomic_load_relaxed_32(ref noting) != 0x0 {
+            note_all_given(local_place(ref self.blocks).listed)
+        }
+
         self.blocks.reset()
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
@@ -333,6 +367,10 @@ LocalArena: structure {
 
     @on_drop: function (self) nothing {
         if @atomic_load_relaxed_32(ref listing) != 0x0 {
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_all_given(local_place(ref self.blocks).listed)
+            }
+
             unlist_allocator(ref local_place(ref self.blocks))
         }
 
@@ -393,6 +431,10 @@ private {
 
             self.mutex.unlock()
             self.live.increment()
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_taken(allocation, size, @ptr_to_address(ref self as ref unknown))
+            }
         }
 
         reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
@@ -431,6 +473,15 @@ private {
             }
 
             self.mutex.unlock()
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_arena_resized(
+                    memory,
+                    allocation,
+                    new_size,
+                    @ptr_to_address(ref self as ref unknown)
+                )
+            }
         }
 
         free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
@@ -446,6 +497,10 @@ private {
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
                 count_arena_given(ref self, size)
+
+                if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                    note_given(memory)
+                }
             }
 
             self.live.decrement()
@@ -504,6 +559,10 @@ private {
 
             self.mutex.unlock()
             self.live.increment()
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_taken(allocation, size, @ptr_to_address(ref self as ref unknown))
+            }
         }
 
         /// Debug's resize: the header moves with the memory.
@@ -539,6 +598,15 @@ private {
             }
 
             self.mutex.unlock()
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_arena_resized(
+                    memory,
+                    allocation,
+                    new_size,
+                    @ptr_to_address(ref self as ref unknown)
+                )
+            }
         }
 
         /// Puts `header` first in the live list.

@@ -32,11 +32,13 @@ use_recorder: function (recorder: SharedRecorder) nothing {
     me.list = @ptr_to_address(ref list as ref unknown)
     me.recording = @ptr_to_address(ref recording as ref unknown)
     me.functions = @ptr_to_address(ref host_functions as ref unknown)
+    me.noting_waits = @ptr_to_address(ref noting_waits as ref unknown)
+    me.noters = @ptr_to_address(ref noters as ref unknown)
 
     list.lock.lock_briefly()
     me.next = list.first
     list.first = @ptr_to_address(ref me as ref unknown)
-    tell(ref me, list.recording, list.functions)
+    tell(ref me, list.facts)
     list.lock.unlock()
 }
 
@@ -65,7 +67,7 @@ stop_using_recorder: function () nothing {
         }
     }
 
-    tell(ref me, 0x0, 0x0)
+    tell(ref me, RecordingFacts.NONE)
     me.list = 0x0
     list.lock.unlock()
 }
@@ -102,13 +104,28 @@ private {
     RecorderList: structure {
         lock: Sync.RawMutex
 
-        /// The program's recording, 0 for none, and where its functions are: 0 until it has
-        /// recorded.
-        recording: @bit32
-        functions: @bit_native
+        facts: RecordingFacts
 
         /// The newest library, 0 for none.
         first: @bit_native
+    }
+
+    /// What a library has to know of its program's recording.
+    RecordingFacts: structure {
+        /// The recording, 0 for none, and whether waits are noted.
+        recording: @bit32
+        noting_waits: @bit32
+
+        /// Where the program's functions are: 0 until it has recorded.
+        functions: @bit_native
+        noters: @bit_native
+
+        NONE: RecordingFacts => RecordingFacts {
+            recording = 0x0
+            noting_waits = 0x0
+            functions = 0x0
+            noters = 0x0
+        }
     }
 
     /// A library in that list. It lies in the library.
@@ -121,6 +138,11 @@ private {
         /// Where the library's `recording` and `host_functions` are.
         recording: @bit_native
         functions: @bit_native
+
+        /// Where the library's `noting_waits` and `noters` are. What it allocates with the program's
+        /// allocators is noted by those.
+        noting_waits: @bit_native
+        noters: @bit_native
     }
 
     connected_libraries: RecorderList
@@ -143,25 +165,40 @@ private {
     /// Whether this is a library that records with its program.
     has_host: function () Bool => this_library.list != 0x0
 
-    tell: function (library: ref LibraryRecorder, number: @bit32, functions: @bit_native) nothing {
-        // The functions first: whoever sees the number uses them.
+    /// Tells a library what its program's list says now, or that it records with nobody.
+    tell: function (library: ref LibraryRecorder, told: RecordingFacts) nothing {
+        // The functions first: whoever sees the numbers uses them.
         @atomic_store_release_native(
             @address_to_ptr(library.functions) as ref @bit_native,
-            functions
+            told.functions
         )
-        @atomic_store_release_32(@address_to_ptr(library.recording) as ref @bit32, number)
+        @atomic_store_release_native(
+            @address_to_ptr(library.noters) as ref @bit_native,
+            told.noters
+        )
+        @atomic_store_release_32(@address_to_ptr(library.recording) as ref @bit32, told.recording)
+        @atomic_store_release_32(
+            @address_to_ptr(library.noting_waits) as ref @bit32,
+            told.noting_waits
+        )
     }
 
     /// Tells the libraries that the program's recording is `number`, 0 for none.
     tell_libraries: function (number: @bit32) nothing {
         list: ref RecorderList = ref connected_libraries as ref unknown as ref RecorderList
         list.lock.lock_briefly()
-        list.recording = number
-        list.functions = @ptr_to_address(ref recorder_functions as ref unknown)
+
+        list.facts = RecordingFacts {
+            recording = number
+            noting_waits =
+                if number == 0x0 then 0x0 else @atomic_load_relaxed_32(ref noting_waits)
+            functions = @ptr_to_address(ref recorder_functions as ref unknown)
+            noters = @atomic_load_relaxed_native(ref noters)
+        }
 
         library: @bit_native = list.first
         loop if library != 0x0 {
-            tell(ref library_at(library), number, list.functions)
+            tell(ref library_at(library), list.facts)
             library = library_at(library).next
         }
 

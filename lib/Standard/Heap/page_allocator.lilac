@@ -17,19 +17,19 @@ PageAllocator: structure {
             say_type(@type_name(T), @size_of(T))
         }
 
-        allocation = self.allocate_raw(@size_of(T), @align_of(T))
-        @write(allocation, value)
+        allocation = self.allocate_raw(@size_of(T), @align_of(T)) as ref T
+        @write(ref allocation, value)
     }
 
     /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
     unsafe_destroy[T]: function (self, allocation: ref T) nothing {
-        @drop(allocation)
+        @drop(ref allocation)
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             say_type(@type_name(T), @size_of(T))
         }
 
-        self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
+        self.free_raw(ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
@@ -39,7 +39,7 @@ PageAllocator: structure {
             say_type(@type_name(T), @size_of(T))
         }
 
-        self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
+        self.free_raw(ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
@@ -69,9 +69,9 @@ PageAllocator: structure {
 
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
-                memory.base() as ref unknown, 
-                array_size(@size_of(T), memory.get_count()), 
-                array_size(@size_of(T), new_count), 
+                ref memory.base() as ref unknown,
+                array_size(@size_of(T), memory.get_count()),
+                array_size(@size_of(T), new_count),
                 @align_of(T)
             ) as ref T,
             new_count
@@ -86,8 +86,8 @@ PageAllocator: structure {
         }
 
         self.free_raw(
-            memory.base() as ref unknown, 
-            array_size(@size_of(T), memory.get_count()), 
+            ref memory.base() as ref unknown,
+            array_size(@size_of(T), memory.get_count()),
             @align_of(T)
         )
     }
@@ -107,7 +107,16 @@ PageAllocator: structure {
         allocation = pages
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
-            count_plain_taken(page_place, "page allocator", size, align_up(size, @builtin.Target.page_size))
+            count_plain_taken(
+                page_place,
+                "page allocator",
+                size,
+                align_up(size, @builtin.Target.page_size)
+            )
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_taken(allocation, size, 0x0)
+            }
         }
     }
 
@@ -136,6 +145,11 @@ PageAllocator: structure {
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
                 count_plain_resized(page_place, "page allocator", old_size, new_size, 0)
+
+                if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                    note_resizes(memory)
+                    note_taken(memory, new_size, 0x0)
+                }
             }
 
             allocation = memory
@@ -165,7 +179,16 @@ PageAllocator: structure {
             return
         }
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
-            count_plain_given(page_place, "page allocator", size, align_up(size, @builtin.Target.page_size))
+            count_plain_given(
+                page_place,
+                "page allocator",
+                size,
+                align_up(size, @builtin.Target.page_size)
+            )
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_given(memory)
+            }
         }
 
         Os.unmap_pages(memory, size as @bit_native)

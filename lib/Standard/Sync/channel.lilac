@@ -75,7 +75,20 @@ Sender[T]: structure {
         guard: MutexGuard[ChannelQueue[T]] = state.queue.lock()
         loop if guard.value().receivers > 0 and guard.value().is_full() {
             guard.value().waiting_senders += 1
+
+            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                begin_channel_wait(
+                    @type_name(Sender[T]),
+                    @ptr_to_address(ref state.has_room as ref unknown)
+                )
+            }
+
             guard = @move(guard).wait(ref state.has_room)
+
+            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                end_noted_wait(0)
+            }
+
             guard.value().waiting_senders -= 1
         }
         sent = guard.value().receivers > 0
@@ -222,7 +235,19 @@ Receiver[T]: structure {
                 match deadline {
                     .None => {
                         guard.value().waiting_receivers += 1
+
+                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                            begin_channel_wait(
+                                @type_name(Receiver[T]),
+                                @ptr_to_address(ref state.has_item as ref unknown)
+                            )
+                        }
+
                         guard = @move(guard).wait(ref state.has_item)
+
+                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                            end_noted_wait(0)
+                        }
                     }
                     .Some -> until: Uint64 {
                         remaining: Uint64 = until.saturating_subtract(now())
@@ -230,9 +255,25 @@ Receiver[T]: structure {
                             fail
                         }
                         guard.value().waiting_receivers += 1
+
                         // Timed out or not, it looks once more.
-                        again: MutexGuard[ChannelQueue[T]], _timed_out: Bool = @move(guard).wait_timeout(ref state.has_item, remaining as @bit64)
+                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                            begin_channel_wait(
+                                @type_name(Receiver[T]),
+                                @ptr_to_address(ref state.has_item as ref unknown)
+                            )
+                        }
+
+                        again: MutexGuard[ChannelQueue[T]], _timed_out: Bool =
+                            @move(guard).wait_timeout(
+                                ref state.has_item,
+                                remaining as @bit64
+                            )
                         guard = again
+
+                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                            end_noted_wait(0)
+                        }
                     }
                 }
                 guard.value().waiting_receivers -= 1

@@ -38,6 +38,7 @@ F_SETFD: @bit32 => 0x2
 F_GETFL: @bit32 => 0x3
 F_SETFL: @bit32 => 0x4
 F_DUPFD_CLOEXEC: @bit32 => 0x43
+F_GETPATH: @bit32 => 0x32
 F_SETNOSIGPIPE: @bit32 => 0x49
 FD_CLOEXEC: @bit32 => 0x1
 

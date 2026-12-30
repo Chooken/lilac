@@ -1,0 +1,10 @@
+using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+
+play_level: function () nothing {}
+
+main: function () nothing {
+    recording: Profiling.Recording = Profiling.start()
+    // example
+}

@@ -1,10 +1,13 @@
 // The files that code was seen in: the program and its libraries. A call is noted as a file and a
 // place in it, so it stays right when the library is unloaded and another one lies there.
 //
-// Only the thread that samples changes any of this. Others read what has been published.
+// The threads that note where they are ask here at once with the one that samples. What is known is
+// found with no lock. Something new is added behind `code_lock`, and never changed after that but for
+// `gone`.
 
 using Standard
 using Standard.Os as Os
+using Standard.Sync as Sync
 
 private {
     MOST_FILES: Int => 512
@@ -39,94 +42,197 @@ private {
         )
     }
 
-    /// How many files there are to read, 0 when nobody samples. Those are there for good.
-    known_files: function () count: Int {
-        count = 0
+    /// The files and the calls (`call_tree.lilac`), on pages of their own. There while a recording
+    /// asks for one of them.
+    KnownCode: structure {
+        /// 0 for none.
+        memory: @bit_native
+        file_count: @bit_native
+        call_count: @bit32
+        is_tree_full: Bool
 
-        if sampler_memory() > 0 {
-            count = @atomic_load_acquire_native(
-                ref sampler().file_count as ref unknown as ref @bit_native
-            ) as Int
+        /// How many libraries had gone when somebody looked at the files last.
+        libraries_gone: @bit32
+    }
+
+    known_code: KnownCode
+    code_lock: Sync.RawMutex
+
+    code: function () ref KnownCode => ref known_code as ref unknown as ref KnownCode
+
+    FILES_AT: Int => 0
+    NEAR_FILES_AT: Int => 0x60000
+    CALLS_AT: Int => 0x70000
+    CALL_SLOTS_AT: Int => 0x470000
+    CODE_SIZE: Int => 0x670000
+
+    /// Makes room for the files and calls of a recording that begins; false when there is no memory.
+    begin_code: function () has_begun: Bool {
+        has_begun = false
+
+        pages: ref unknown = Os.map_pages(CODE_SIZE) else {
+            return
         }
+
+        code() = KnownCode {
+            memory = @ptr_to_address(pages)
+            file_count = 0x0
+            call_count = 0x0
+            is_tree_full = false
+            libraries_gone = Os.libraries_gone()
+        }
+
+        has_begun = true
     }
 
-    /// The file of the code around one address, for the next one near it. A number of 0 is code of
-    /// no file.
-    NearFile: structure {
-        /// `address` without its lowest 12 bits, plus 1. 0 for an empty place.
-        page: @bit_native
-        number: Int
+    /// Gives it all back. Nobody may ask any more.
+    end_code: function () nothing {
+        if code().memory == 0x0 {
+            return
+        }
+
+        number: Int = 1
+        loop if number <= known_files() {
+            forget_functions(ref file_at(number))
+            number += 1
+        }
+
+        memory: @bit_native = code().memory
+        code().memory = 0x0
+        code().file_count = 0x0
+        code().call_count = 0x0
+        Os.unmap_pages(@address_to_ptr(memory), CODE_SIZE)
     }
+
+    /// The bytes that it has.
+    code_memory: function () Int => if code().memory == 0x0 then 0 else CODE_SIZE
+
+    /// How many files there are to read. Those are there for good.
+    known_files: function () Int => @atomic_load_acquire_native(ref code().file_count) as Int
+
+    file_at: function (number: Int) file: ref KnownFile {
+        offset: Int = FILES_AT + (number - 1) * @size_of(KnownFile)
+        file = @address_to_ptr(at_offset(code().memory, offset)) as ref KnownFile
+    }
+
+    at_offset: function (address: @bit_native, offset: Int) @bit_native =>
+        @i_add_native(address, offset as @bit_native)
+
+    // For code near other code the file is known at once: a table by the page of the address. Each
+    // place is one word, the page and below it the file's number, so nobody reads half of one.
 
     NEAR_FILES: @bit_native => 0x400
 
-    file_at: function (number: Int) file: ref KnownFile {
-        offset: Int = (number - 1) * @size_of(KnownFile)
-        file = @address_to_ptr(
-            @i_add_native(sampler().files, offset as @bit_native)
-        ) as ref KnownFile
-    }
-
     /// The number of the file that `address` is in, 0 for none.
     file_of: function (address: @bit_native) number: Int {
-        page: @bit_native = @i_add_native(@bit_shift_right_u_native(address, 0xC), 0x1)
-        near: ref NearFile = ref near_file(page)
+        // The page's own bits are above those of a number.
+        page: @bit_native = @bit_and_native(address, @bit_not_native(0xFFF))
+        near: @bit_native = @atomic_load_acquire_native(ref near_file(page))
 
-        if near.page != page {
+        if @bit_and_native(near, @bit_not_native(0xFFF)) != page or near == 0x0 {
             @unlikely()
-            near = NearFile { page = page, number = look_up_file(address) }
+            number = look_up_file(address)
+            @atomic_store_release_native(
+                ref near_file(page),
+                @bit_or_native(page, @bit_or_native(number as @bit_native, KNOWS_FILE))
+            )
+            return
         }
 
-        number = near.number
+        number = @bit_and_native(near, @i_sub_native(KNOWS_FILE, 0x1)) as Int
+
+        // Another thread may have noted it here just when the file went.
+        if number > 0 and @atomic_load_relaxed_64(ref file_at(number).gone) != 0x0 {
+            @unlikely()
+            number = look_up_file(address)
+        }
     }
 
-    near_file: function (page: @bit_native) near: ref NearFile {
-        index: @bit_native = @bit_and_native(page, @i_sub_native(NEAR_FILES, 0x1))
-        near = @address_to_ptr(@i_add_native(
-            sampler().near_files,
-            @i_mul_native(index, @size_of(NearFile))
-        )) as ref NearFile
+    /// A place that says something, be it that there is no file. More than `MOST_FILES`.
+    KNOWS_FILE: @bit_native => 0x800
+
+    near_file: function (page: @bit_native) near: ref @bit_native {
+        index: @bit_native = @bit_and_native(
+            @bit_shift_right_u_native(page, 0xC),
+            @i_sub_native(NEAR_FILES, 0x1)
+        )
+        start: @bit_native = at_offset(code().memory, NEAR_FILES_AT)
+        near = @address_to_ptr(
+            @i_add_native(start, @i_mul_native(index, @size_of(@bit_native)))
+        ) as ref @bit_native
     }
 
     look_up_file: function (address: @bit_native) number: Int {
-        number = sampler().file_count
+        number = known_file_of(address)
+
+        if number > 0 {
+            return
+        }
+
+        // Before the lock: the system may wait for a lock of its own, whose holder may want this one.
+        file: KnownFile = KnownFile {
+            code = Os.LoadedCode {
+                address = 0x0
+                size = 0
+                identity = @array(@bit64, 2) {}
+                file_number = 0x0
+                unwind_table = 0x0
+                unwind_size = 0
+                path_length = 0
+            }
+            functions = 0x0
+            function_count = 0
+            mark = 0x0
+            first_seen = now_ticks()
+            gone = 0x0
+            path = @array(Byte, 512) {}
+        }
+
+        file.code = Os.find_code(address, ref file.path as ref unknown, LONGEST_PATH) else {
+            return
+        }
+
+        if not holds(file.code, address) {
+            return
+        }
+
+        file.mark = mark_of(file.code.address)
+        copy_functions(ref file)
+        number = add_file(ref file, address)
+    }
+
+    /// The one that is known already, 0 for none.
+    known_file_of: function (address: @bit_native) number: Int {
+        number = known_files()
 
         loop if number > 0 {
-            if file_at(number).gone == 0x0 and holds(file_at(number).code, address) {
+            is_there: Bool = @atomic_load_acquire_64(ref file_at(number).gone) == 0x0
+
+            if is_there and holds(file_at(number).code, address) {
                 return
             }
 
             number -= 1
         }
+    }
 
-        if sampler().file_count == MOST_FILES {
-            return
+    /// Another thread may have met it meanwhile.
+    add_file: function (file: ref KnownFile, address: @bit_native) number: Int {
+        code_lock.lock_briefly()
+        number = known_file_of(address)
+        is_new: Bool = number == 0 and known_files() < MOST_FILES
+
+        if is_new {
+            number = known_files() + 1
+            @write(ref file_at(number), file)
+            @atomic_store_release_native(ref code().file_count, number as @bit_native)
         }
 
-        place: ref KnownFile = ref file_at(sampler().file_count + 1)
-        code: Os.LoadedCode = Os.find_code(
-            address,
-            ref place.path as ref unknown,
-            LONGEST_PATH
-        ) else {
-            return
+        code_lock.unlock()
+
+        if not is_new {
+            forget_functions(ref file)
         }
-
-        if not holds(code, address) {
-            return
-        }
-
-        place.code = code
-        place.mark = mark_of(code.address)
-        place.first_seen = now_ticks()
-        place.gone = 0x0
-        copy_functions(ref place)
-
-        number = sampler().file_count + 1
-        @atomic_store_release_native(
-            ref sampler().file_count as ref unknown as ref @bit_native,
-            number as @bit_native
-        )
     }
 
     holds: function (code: readonly Os.LoadedCode, address: @bit_native) Bool =>
@@ -223,15 +329,22 @@ private {
         are_same = index == count
     }
 
-    /// Finds out which files have gone, and forgets which code was near.
-    check_files: function (has_gone: Bool) nothing {
+    /// Finds out which files have gone, and forgets which code was near. Their functions stay: only
+    /// who samples reads those, and forgets them.
+    ///
+    /// No lock is held while the system is asked: another thread may be loading a library, with a lock
+    /// of the system's, and want ours. So two threads can be at this at once, and find the same.
+    check_files: function () nothing {
+        gone_now: @bit32 = Os.libraries_gone()
+        has_gone: Bool = @atomic_load_acquire_32(ref code().libraries_gone) != gone_now
+
         number: Int = 1
-        loop if number <= sampler().file_count {
+        loop if number <= known_files() {
             file: ref KnownFile = ref file_at(number)
 
-            if file.gone == 0x0 and not is_still_there(file, has_gone) {
-                @atomic_store_release_64(ref file.gone, now_ticks())
-                forget_functions(ref file)
+            if @atomic_load_acquire_64(ref file.gone) == 0x0
+                    and not is_still_there(file, has_gone) {
+                @atomic_compare_swap_acq_rel_64(ref file.gone, 0x0, now_ticks())
             }
 
             number += 1
@@ -239,8 +352,31 @@ private {
 
         index: @bit_native = 0x0
         loop if index != NEAR_FILES {
-            near_file(index) = NearFile { page = 0x0, number = 0 }
+            page: @bit_native = @bit_shift_left_native(index, 0xC)
+            @atomic_store_release_native(ref near_file(page), 0x0)
             index = @i_add_native(index, 0x1)
+        }
+
+        @atomic_store_release_32(ref code().libraries_gone, gone_now)
+    }
+
+    /// `check_files`, when a library went since the last time.
+    check_libraries: function () nothing {
+        if @atomic_load_relaxed_32(ref code().libraries_gone) != Os.libraries_gone() {
+            @unlikely()
+            check_files()
+        }
+    }
+
+    /// Gives back what was copied of files that have gone. Only who samples may ask.
+    forget_gone_functions: function () nothing {
+        number: Int = 1
+        loop if number <= known_files() {
+            if @atomic_load_acquire_64(ref file_at(number).gone) != 0x0 {
+                forget_functions(ref file_at(number))
+            }
+
+            number += 1
         }
     }
 
@@ -249,14 +385,6 @@ private {
             Os.unmap_pages(@address_to_ptr(file.functions), file.code.unwind_size)
             file.functions = 0x0
             file.function_count = 0
-        }
-    }
-
-    forget_files: function () nothing {
-        number: Int = 1
-        loop if number <= sampler().file_count {
-            forget_functions(ref file_at(number))
-            number += 1
         }
     }
 }

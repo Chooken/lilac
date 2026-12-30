@@ -463,6 +463,87 @@ and why allocators hold more than is used. Your arena is in it as `level`.
 To find out what your program takes memory *for*, look while you record. `recording.memory()` also lists each type, with how much of it was
 taken since the recording began and how much came back. If a type only ever grows, something keeps it.
 
+### Who allocates, and who waits
+
+That says whose the memory is, but not which code took it. A recording can note that too, and also what your threads waited for:
+
+```lilac
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads
+
+Guest: structure {
+    name: String
+    age: Int
+}
+
+guests: Sync.Mutex[List[Guest]] = Sync.Mutex[List[Guest]].new(List[Guest].new())
+
+Door: structure {
+    number: Int
+
+    run: function (self) nothing {
+        index: Int = 0
+        loop if index < 20 {
+            list: Sync.MutexGuard[List[Guest]] = guests.lock()
+            list.value().add(Guest { name = $"guest {index}", age = 30 })
+
+            // Everybody else waits for this too.
+            sleep(1)
+            index += 1
+        }
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.bytes_per_allocation_sample = 1
+    options.watches_waits = true
+    recording: Profiling.Recording = Profiling.start_with(options)
+
+    {
+        doors: ThreadGroup[Door] = ThreadGroup[Door].new()
+        index: Int = 0
+        loop if index < 4 {
+            doors.start(Door { number = index })
+            index += 1
+        }
+
+        doors.join()
+    }
+
+    print_line($"{recording.allocations()}")
+    print_line($"{recording.waits()}")
+}
+```
+
+```text,varies
+12 allocations noted
+type                       now       more     taken  given back     lived     empty
+Memory[Guest]          5.0 KiB          1         6           5  84.22 ms   1.9 KiB
+no type said               0 B          0         4           4 398.99 ms       0 B
+Memory[@bit_native]        0 B          0         1           1 505.23 ms       0 B
+Memory[Door]               0 B          0         1           1 344.39 ms       0 B
+
+waited for                   together     times   longest  threads
+a lock: Mutex[List[Guest]]  866.59 ms         6 400.03 ms        4
+a thread's end              505.05 ms         4 263.76 ms        1
+sleep                       502.64 ms        80  17.18 ms        4
+```
+
+"More" is how many more there are now than when the recording began. A leak grows there. "Empty" is memory at the end that was never written: a list with
+much of it asked for more than it needed.
+
+The four doors waited 867 ms together for one lock, in a program that ran for half a second. Whoever adds a guest sleeps while it has the list, and all the others
+wait for that. Without the `sleep` inside, or with the lock let go before it, they wouldn't.
+
+A `bytes_per_allocation_sample` of 1 notes every allocation, which finds the smallest leak and makes a program slow. `0x80000` notes one in 512 KiB: the sums still come out about
+right, and the program hardly gets slower. Both reports are in the file that `recording.save` writes, and the library `Profile` knows the functions: `AllocationPlaces.of(profile)`
+says who took the memory, and `WaitPlaces.of(profile)` who had the lock.
+
 ### Quicker builds
 
 A debug build keeps what it made. The next one writes again only the parts of the

@@ -1,0 +1,82 @@
+// Which file a handle is, for whoever only has the handle.
+
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// Writes the path of the file that `handle` is to `into`, at most `room` bytes: how many it has. 0
+/// for a pipe, a terminal, and whatever else has no path, or one that is longer.
+handle_path: function (handle: Handle, into: ref unknown, room: Int) length: Int {
+    length = 0
+
+    match PLATFORM {
+        .Windows => {
+            // Asking a pipe for its name may wait until somebody writes to it.
+            if Windows.GetFileType(handle_ptr(handle)) != Windows.FILE_TYPE_DISK {
+                return
+            }
+
+            units: @array(@bit16, 1024) = @array(@bit16, 1024) {}
+            text: ref @bit16 = ref units as ref unknown as ref @bit16
+            found: @bit32 = Windows.GetFinalPathNameByHandleW(
+                handle_ptr(handle),
+                ref text,
+                0x400,
+                0x0
+            )
+
+            wide: @bit_native = @extend_zero(found)
+            count: Int = wide as Int
+
+            // It begins with `\\?\`.
+            if count <= 4 or count >= 1024 or (count - 4) * 3 > room {
+                return
+            }
+
+            rest: ref @bit16 = @ptr_add(ref text as ref unknown, 0x8) as ref @bit16
+            length = to_utf8(ref rest, count - 4, into as ref @bit8, room)
+        }
+        .Linux => {
+            path: NumberedPath = NumberedPath.new()
+            path.add_text("/proc/self/fd/")
+            path.add_number(handle.value as Int)
+            path.add(0)
+
+            count: @bit_native = Linux.readlinkat(
+                Linux.AT_FDCWD,
+                ref path.text().base() as ref unknown as ref @bit8,
+                into,
+                room as @bit_native
+            )
+
+            // `pipe:[1234]` and others are no paths.
+            if not Linux.is_error(count) and count != 0x0
+                    and @load_u8(into as ref @bit8, 0x0) == 0x2F {
+                length = count as Int
+            }
+        }
+        .Darwin => {
+            path: @array(@bit8, 1024) = @array(@bit8, 1024) {}
+            text: ref unknown = ref path as ref unknown
+
+            if MacOs.fcntl(@truncate(handle.value), MacOs.F_GETPATH, text) != 0x0 {
+                return
+            }
+
+            loop if length < room.min(1024)
+                    and @load_u8(text as ref @bit8, length as @bit_native) != 0x0 {
+                length += 1
+            }
+
+            @memcpy(into, text, length as @bit_native)
+        }
+    } else {}
+}
+
+private {
+    /// How many bytes were read or written.
+    count_done: function (result: Result[@bit_native, Error]) Int => match result {
+        .Ok -> count: @bit_native => count as Int
+        .Error => 0
+    }
+}

@@ -236,8 +236,16 @@ private {
     }
 
     join_thread: function (block: @bit_native) nothing {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            begin_noted_wait(.Thread, 0x0)
+        }
+
         if Os.join(header_of(block).thread).get() -> why: Os.Error {
             @panic($"cannot join a thread: {why}")
+        }
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            end_noted_wait(0)
         }
     }
 

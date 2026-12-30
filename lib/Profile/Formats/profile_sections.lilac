@@ -53,6 +53,7 @@ ProfileSections: structure {
     calls: List[Profiling.SampledCall]
     files: Optional[List[Profiling.CodeFile]]
     sampler: Profiling.SamplerUse
+    allocations: Profiling.AllocationReport
     is_whole: Bool
 
     read: function (
@@ -76,6 +77,7 @@ ProfileSections: structure {
                 lasted = 0
                 left_out = 0
             }
+            allocations = Profiling.AllocationReport.NONE
             is_whole = false
         }
 
@@ -211,6 +213,12 @@ ProfileSections: structure {
                         lasted = lasted
                         left_out = left_out
                     }
+                }
+                15 => {
+                    self.allocations = read_allocations(ref input) else fail
+                }
+                16 => {
+                    self.allocations.threads = read_thread_allocations(ref input) else fail
                 }
             } else {}
         }
@@ -365,7 +373,23 @@ ProfileSections: structure {
         check_calls: function (self) nothing else error: ByteError {
             files: readonly List[Profiling.CodeFile] = self.files.read() else {
                 self.calls = List[Profiling.SampledCall].new()
+
+                self.allocations.sites.for_each((site) {
+                    site.call = -1
+                })
+
                 return
+            }
+
+            is_known: Bool = true
+
+            self.allocations.sites.view().for_each((site) {
+                is_known = is_known and site.call < self.calls.get_count()
+            })
+
+            if not is_known {
+                error = ByteError { at = 0, problem = .BadNumber }
+                fail
             }
 
             index: Int = 0
@@ -480,6 +504,124 @@ private {
             } else .System
 
             memory.owners.add(Profiling.OwnerReport { owner = owner, bytes = bytes })
+        }
+    }
+
+    /// A number that counts something: an amount that isn't below zero.
+    read_number: function (input: ref ByteReader) number: Int else error: ByteError {
+        place: Int = input.get_place()
+        number = read_amount(ref input) else fail
+
+        if number < 0 {
+            error = ByteError { at = place, problem = .BadNumber }
+            fail
+        }
+    }
+
+    read_allocations: function (
+        input: ref ByteReader
+    ) report: Profiling.AllocationReport else error: ByteError {
+        at: Int = read_number(ref input) else fail
+        bytes_per_sample: Int = read_number(ref input) else fail
+        missed: Int = read_number(ref input) else fail
+
+        report = Profiling.AllocationReport.NONE
+        report.at = at
+        report.bytes_per_sample = bytes_per_sample
+        report.missed = missed
+
+        left: Int = input.count(16) else fail
+        loop if left > 0 {
+            left -= 1
+            below: Int = input.int() else fail
+            count: Int = read_number(ref input) else fail
+            limit: Optional[Int] = if below < 0 then .None else .Some(below)
+            report.lives.add(Profiling.LifeGroup { below = limit, count = count })
+        }
+
+        left = input.count(97) else fail
+        // Whoever adds them up may count on it that the sum is a number.
+        together: Int = 0
+
+        loop if left > 0 {
+            left -= 1
+            place: Int = input.get_place()
+            site: Profiling.AllocationSite = read_site(ref input) else fail
+            // Each of them has 48 bits at most.
+            counts: Int = site.noted + site.taken + site.given_back
+                + site.given_back_elsewhere
+                + site.in_use
+            bytes: Int = site.taken_bytes + site.given_back_bytes
+                + site.in_use_bytes
+                + site.never_written
+            together = together.saturating_add(counts + bytes)
+
+            if together > Int.MAX / 4 {
+                error = ByteError { at = place, problem = .TooLarge }
+                fail
+            }
+
+            report.noted += site.noted
+            report.sites.add(site)
+        }
+    }
+
+    read_site: function (
+        input: ref ByteReader
+    ) site: Profiling.AllocationSite else error: ByteError {
+        number: Uint32 = input.uint32() else fail
+        call: Uint32 = input.uint32() else fail
+        type: String = input.text() else fail
+        noted: Int = read_number(ref input) else fail
+        taken: Int = read_number(ref input) else fail
+        taken_bytes: Int = read_number(ref input) else fail
+        given_back: Int = read_number(ref input) else fail
+        given_back_bytes: Int = read_number(ref input) else fail
+        given_back_elsewhere: Int = read_number(ref input) else fail
+        in_use: Int = read_number(ref input) else fail
+        in_use_bytes: Int = read_number(ref input) else fail
+        never_written: Int = read_number(ref input) else fail
+        lived: Int = read_number(ref input) else fail
+        lived_longest: Int = read_number(ref input) else fail
+
+        site = Profiling.AllocationSite {
+            number = number.to_int_wrapping()
+            call = call.to_int_wrapping() - 1
+            type = type
+            noted = noted
+            taken = taken
+            taken_bytes = taken_bytes
+            given_back = given_back
+            given_back_bytes = given_back_bytes
+            given_back_elsewhere = given_back_elsewhere
+            in_use = in_use
+            in_use_bytes = in_use_bytes
+            never_written = never_written
+            lived = lived
+            lived_longest = lived_longest
+        }
+    }
+
+    /// Their tracks are the numbers of the threads until `TimelineMaker` knows them.
+    read_thread_allocations: function (
+        input: ref ByteReader
+    ) threads: List[Profiling.ThreadAllocations] else error: ByteError {
+        threads = List[Profiling.ThreadAllocations].new()
+
+        left: Int = input.count(28) else fail
+        loop if left > 0 {
+            left -= 1
+            number: Uint32 = input.uint32() else fail
+            taken_bytes: Int = read_number(ref input) else fail
+            given_back_bytes: Int = read_number(ref input) else fail
+            given_back_elsewhere: Int = read_number(ref input) else fail
+
+            threads.add(Profiling.ThreadAllocations {
+                track = number.to_int_wrapping()
+                taken_bytes = taken_bytes
+                given_back_bytes = given_back_bytes
+                given_back_elsewhere = given_back_elsewhere
+            })
         }
     }
 

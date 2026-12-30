@@ -23,6 +23,8 @@ TimelineMaker: structure {
         together: Int
         // The same for the samples.
         worked: Int
+        // And for the waits.
+        waited: Int
     }
 
     of: function (sections: readonly ProfileSections) maker: TimelineMaker {
@@ -40,6 +42,8 @@ TimelineMaker: structure {
                 frames = List[Profiling.TimelineFrame].new()
                 numbers = List[Profiling.TimelineNumber].new()
                 samples = List[Profiling.ThreadSample].new()
+                waits = List[Profiling.ThreadWait].new()
+                wakes = List[Profiling.ThreadWake].new()
                 calls = sections.calls
                 files = sections.files.get_or(List[Profiling.CodeFile].new())
                 recorder = sections.recorder
@@ -51,6 +55,7 @@ TimelineMaker: structure {
             track = 0
             together = 0
             worked = 0
+            waited = 0
         }
 
         sections.threads.view().for_each((thread) {
@@ -113,11 +118,21 @@ TimelineMaker: structure {
         timeline = @move(self.timeline)
         timeline.numbers.sort_by((a, b) => a.at < b.at)
         timeline.frames.sort_by((a, b) => a.number < b.number)
+
         // Those with the same time stay in the order that they were taken in.
         timeline.samples.sort_by((a, b) => a.at < b.at)
+        timeline.waits.sort_by((a, b) => a.began + a.length < b.began + b.length)
+        timeline.wakes.sort_by((a, b) => a.at < b.at)
         order_parts(ref timeline)
         end_frames(ref timeline)
         nest_parts(ref timeline)
+    }
+
+    /// Gives each thread of `threads` the index of its track in place of its number.
+    find_tracks: function (self, threads: ref List[Profiling.ThreadAllocations]) nothing {
+        threads.for_each((thread) {
+            thread.track = self.track_of(thread.track.to_uint32_wrapping())
+        })
     }
 
     private {
@@ -180,6 +195,24 @@ TimelineMaker: structure {
                         }
 
                         self.add_sample(record, call) else fail
+                    }
+                    12 => {
+                        lasted: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        target: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        self.add_wait(record, lasted, target) else fail
+                    }
+                    15 => {
+                        target: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        self.add_wake(record, target) else fail
                     }
                 } else {}
             }
@@ -254,7 +287,25 @@ TimelineMaker: structure {
             sample: ProfileRecord,
             call: ProfileRecord
         ) nothing else error: ByteError {
-            index: Int = call.name.to_int_wrapping() - 1
+            index: Int = self.call_index(call.name) else fail
+            length: Int = call.ticks.to_int_wrapping().clamp(0, LONGEST)
+            self.worked = self.worked.saturating_add(length)
+
+            self.timeline.samples.add(Profiling.ThreadSample {
+                at = self.clock.nanos_at(sample.ticks)
+                track = self.track_of(sample.name)
+                call = index
+                length = length
+                is_whole = sample.depth != 0
+            })
+        }
+
+        /// The index of a call, -1 for none.
+        call_index: function (
+            self: readonly TimelineMaker,
+            number: Uint32
+        ) index: Int else error: ByteError {
+            index = number.to_int_wrapping() - 1
             known: Int = self.timeline.calls.get_count()
 
             if index >= known {
@@ -266,16 +317,60 @@ TimelineMaker: structure {
 
                 index = -1
             }
+        }
 
-            length: Int = call.ticks.to_int_wrapping().clamp(0, LONGEST)
-            self.worked = self.worked.saturating_add(length)
+        add_wait: function (
+            self,
+            wait: ProfileRecord,
+            lasted: ProfileRecord,
+            target: ProfileRecord
+        ) nothing else error: ByteError {
+            call: Int = self.call_index(wait.name) else fail
 
-            self.timeline.samples.add(Profiling.ThreadSample {
-                at = self.clock.nanos_at(sample.ticks)
-                track = self.track_of(sample.name)
-                call = index
+            // One that only a newer version knows.
+            kind: Profiling.WaitKind = wait_kind(wait.depth) else {
+                return
+            }
+
+            length: Int = lasted.ticks.to_int_wrapping().clamp(0, LONGEST)
+            stands_for: Int = if lasted.depth == 0 then length else SHORT_WAIT
+            self.waited = self.waited.saturating_add(stands_for)
+
+            is_file: Bool = kind == .Reading or kind == .Writing
+            last: Int = target.ticks.to_int_wrapping()
+            bytes: Int = if is_file then last.clamp(0, LONGEST) else 0
+            self.waited = self.waited.saturating_add(bytes)
+            name: String = ""
+
+            if lasted.name != 0 {
+                name = self.timeline.names.get(self.name_index(lasted.name)).name
+            }
+
+            self.timeline.waits.add(Profiling.ThreadWait {
+                track = self.track
+                began = self.clock.nanos_at(wait.ticks) - length
                 length = length
-                is_whole = sample.depth != 0
+                stands_for = stands_for
+                kind = kind
+                call = call
+                name = name
+                target = if is_file then 0 else last
+                bytes = bytes
+            })
+        }
+
+        add_wake: function (
+            self,
+            wake: ProfileRecord,
+            target: ProfileRecord
+        ) nothing else error: ByteError {
+            call: Int = self.call_index(wake.name) else fail
+
+            self.timeline.wakes.add(Profiling.ThreadWake {
+                at = self.clock.nanos_at(wake.ticks)
+                track = self.track
+                call = call
+                target = target.ticks.to_int_wrapping()
             })
         }
 
@@ -329,7 +424,8 @@ TimelineMaker: structure {
         /// In a whole profile no part is longer than the time there was, and few are inside each
         /// other. So their sum fits in a number, which those who add them up count on.
         check_together: function (self: readonly TimelineMaker) nothing else error: ByteError {
-            if self.together > Int.MAX / 4 or self.worked > Int.MAX / 4 {
+            if self.together > Int.MAX / 4 or self.worked > Int.MAX / 4
+                    or self.waited > Int.MAX / 4 {
                 error = ByteError { at = 0, problem = .TooLarge }
                 fail
             }
@@ -363,7 +459,49 @@ private {
 
         /// Whether `ticks` is a moment by the recorder's clock.
         has_time: function (self: readonly ProfileRecord) Bool =>
-            self.kind >= 1 and self.kind <= 4 or self.kind == 10
+            match self.kind {
+            1 => true
+            2 => true
+            3 => true
+            4 => true
+            10 => true
+            12 => true
+            15 => true
+        } else false
+    }
+
+    /// How long a short wait stands for, in nanoseconds.
+    SHORT_WAIT: Int => 10000
+
+    wait_kind: function (number: Int) kind: Profiling.WaitKind else nothing {
+        match number {
+            1 => {
+                kind = .Lock
+            }
+            2 => {
+                kind = .Signal
+            }
+            3 => {
+                kind = .Channel
+            }
+            4 => {
+                kind = .Thread
+            }
+            5 => {
+                kind = .Sleep
+            }
+            6 => {
+                kind = .Reading
+            }
+            7 => {
+                kind = .Writing
+            }
+            8 => {
+                kind = .Work
+            }
+        } else {
+            fail
+        }
     }
 
     /// Leaves out the parts whose end was given up, and puts the others in order. A thread's are,

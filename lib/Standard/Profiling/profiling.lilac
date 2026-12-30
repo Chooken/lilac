@@ -33,11 +33,25 @@ start_with: function (options: RecordingOptions) recording: Recording {
         begin_watch(true)
     }
 
-    if options.samples_per_second > 0 {
-        begin_samples(options.samples_per_second)
+    notes_blocks: Bool = options.bytes_per_allocation_sample > 0
+
+    if notes_blocks and not options.watches_memory {
+        begin_watch(true)
     }
 
-    recording = Recording { cost = cost, watches_memory = options.watches_memory }
+    if (options.samples_per_second > 0 or notes_blocks or options.watches_waits)
+            and begin_code() {
+        begin_notes(options)
+
+        if options.samples_per_second > 0 {
+            begin_samples(options.samples_per_second)
+        }
+    }
+
+    recording = Recording {
+        cost = cost
+        watches_memory = options.watches_memory or notes_blocks
+    }
 }
 
 /// What [start_with] is told.
@@ -63,11 +77,28 @@ RecordingOptions: structure {
     /// Otherwise a sample has the function alone.
     samples_per_second: Int
 
-    /// 64 MiB of records, and the memory is watched. Nobody looks where the threads are.
+    /// Who allocates: one allocation in about so many bytes is noted, with where it was made, for
+    /// [Recording.allocations]. They are picked by chance, a large one more often than a small one,
+    /// so that the sums come out right. 512 KiB (`0x80000`) is a good number, and costs next to
+    /// nothing. 1 notes every one, which finds a leak of a few bytes and makes a program slow. 0 is
+    /// for none. The memory is watched then too.
+    ///
+    /// On Linux and macOS a program has to be built with `--frame-pointers=on` for the places.
+    bytes_per_allocation_sample: Int
+
+    /// Who waits: each time that a thread waits for a lock, a channel, a signal, another thread, a
+    /// file or because it sleeps, and which thread had the lock, for [Recording.waits]. A short wait
+    /// is picked by chance and stands for others.
+    watches_waits: Bool
+
+    /// 64 MiB of records, and the memory is watched. Nobody looks where the threads are, who
+    /// allocates or who waits.
     DEFAULT: RecordingOptions => RecordingOptions {
         most_memory = 0x4000000
         watches_memory = true
         samples_per_second = 0
+        bytes_per_allocation_sample = 0
+        watches_waits = false
     }
 }
 
@@ -82,6 +113,7 @@ RecordingOptions: structure {
 /// All threads that allocate wait while it looks: a moment, or some milliseconds when millions of
 /// allocations were given back.
 look_at_memory: function () report: MemoryReport {
+    _quiet: Quiet = Quiet.begin()
     look: MemoryLook = MemoryLook.take()
     report = MemoryReport.of(look)
 }
@@ -204,6 +236,23 @@ Recording: structure {
     /// part is empty.
     memory: function (self: readonly Recording) MemoryReport => look_at_memory()
 
+    /// Who allocated what since the recording began, and what is still there:
+    /// see [RecordingOptions.bytes_per_allocation_sample], without which it is empty.
+    ///
+    ///     options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    ///     options.bytes_per_allocation_sample = 0x80000
+    ///     recording: Profiling.Recording = Profiling.start_with(options)
+    ///     load_level()
+    ///     print_line($"{recording.allocations()}")
+    allocations: function (self: readonly Recording) AllocationReport => take_allocations()
+
+    /// What the threads waited for, and who kept them waiting: see [RecordingOptions.watches_waits],
+    /// without which it is empty.
+    waits: function (self: readonly Recording) report: WaitReport {
+        _quiet: Quiet = Quiet.begin()
+        report = WaitReport.of(self.timeline())
+    }
+
     /// Everything that is kept, one thing after the other: for a program that draws it.
     timeline: function (self: readonly Recording) Timeline => Timeline.of_last(Float.MAX, self.cost)
 
@@ -241,16 +290,26 @@ Recording: structure {
 
     /// It ends once.
     @on_drop: function (self) nothing {
+        end_notes()
+
         if self.watches_memory {
             end_watch()
         }
 
         end_samples()
+        end_code()
         end_recording()
     }
 }
 
 private {
+    take_allocations: function () report: AllocationReport {
+        recorder_lock.lock_briefly()
+        began: Moment = shared().began
+        recorder_lock.unlock()
+        report = AllocationReport.take(began)
+    }
+
     /// Less than one for each thread at work is of no use.
     FEWEST_BLOCKS: Int => 4
 

@@ -432,6 +432,14 @@
   it waited. On macOS a thread that waits for a processor looks like one that runs, so there it stands for what the thread worked (`StoppedThread.worked`). Its length and its time are of one moment, when the thread
   stood still. Every Windows function needs an unwind table (`say_how_to_unwind`), the backend's own too.
   After a change run `tests/sampling/never_hangs.lilac` for ten minutes in both modes (its argument is seconds), and `known_shares.lilac 60000`.
+- Who allocates and who waits (33.4; `notes.lilac` in `lib/Standard`, `Profiling/{own_notes,allocation_notes,wait_notes}.lilac`): the hooks are an `if` on `noting` or
+  `noting_waits` with the atomic load written out, as for `watching` below. **They stand after an allocator's lock is let go**: a note follows its own calls (`Os.own_calls`), which asks the
+  system. A new way to give memory back calls `note_given` before another thread can have it, one that grows in place `note_resizes`, and one that lets go of all at once `note_all_given`.
+  What the recorder allocates while it makes a report is behind a `Quiet`. A block is noted by chance (`1 - e^(-(size + 1) / distance)`) and
+  stands for one over that. Waits are noted in the slow ways alone, the outermost only, and a lock's by the name that `name_wait` gave it: a new wait
+  in `Standard` calls `begin_noted_wait` and `end_noted_wait`, and who ends one notes that (`begin_wake`, `note_woke`). `enter_notes` and `leave_notes` stand around all
+  that uses the tables, since the end of a recording waits for whoever is in there. `known_code.lilac` and `call_tree.lilac` are shared with the sampler: no lock is
+  held there while the system is asked.
 - A loaded library records with its program (`Profiling/host.lilac`): the program sets each library's own `recording` and
   `host_functions` (`tell_libraries`), and whatever writes a record there asks `host_functions` first.
 - Memory in `Standard.Profiling` (33.2; `allocator_list.lilac` and `count_sheet.lilac` in

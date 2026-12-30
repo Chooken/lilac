@@ -1,0 +1,150 @@
+// Who waits, and who has what the others wait for, by function.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+/// What the threads waited for, where they were, and who kept them waiting, for a recording that
+/// [Profiling.RecordingOptions.watches_waits] asked for. In an f-string it is for people:
+///
+///     profile: SavedProfile = SavedProfile.load("server.profile") else -> error: ProfileError { ... }
+///     print_line($"{WaitPlaces.of(profile)}")
+///
+/// It reads the names out of the program, as [FunctionTimes] does.
+WaitPlaces: structure {
+    /// The one that took the most time first. Sleep, and pools without work, come last.
+    places: List[NamedWait]
+    /// Why there are no names, a line for each file. "" when there are.
+    problems: String
+
+    /// Those of a profile.
+    of: function (profile: readonly SavedProfile) result: WaitPlaces {
+        result = WaitPlaces { places = List[NamedWait].new(), problems = "" }
+        calls: CallPlaces = CallPlaces.of(profile)
+        report: Profiling.WaitReport = Profiling.WaitReport.of(profile.timeline)
+
+        report.places.view().for_each((place) {
+            result.places.add(NamedWait {
+                what = place
+                blamed = name_all(ref calls, profile.timeline, place.blamed)
+                waiting = name_all(ref calls, profile.timeline, place.waiting)
+            })
+        })
+
+        result.problems = calls.write_problems()
+    }
+
+    @format: function (self: readonly WaitPlaces, out: ref Formatter) nothing {
+        if self.places.get_count() == 0 {
+            out.write("No thread waited.\n")
+            return
+        }
+
+        shown: Int = self.places.get_count().min(MOST_SHOWN)
+
+        self.places.view_range(Range.of(0, shown)).for_each((place) {
+            out.write($"{place}")
+        })
+
+        if shown < self.places.get_count() {
+            out.write($"and {self.places.get_count() - shown} more\n")
+        }
+
+        out.write(self.problems)
+    }
+}
+
+/// Something that threads waited for, with the functions. In an f-string it is some lines for people.
+NamedWait: structure {
+    what: Profiling.WaitPlace
+    /// Who had the lock, or ended the wait for a signal or a channel: the one that took the most time
+    /// first. Where a lock was held is where it was unlocked.
+    blamed: List[NamedBlame]
+    /// Who waited where.
+    waiting: List[NamedBlame]
+
+    @format: function (self: readonly NamedWait, out: ref Formatter) nothing {
+        what: readonly Profiling.WaitPlace = ref self.what
+        out.write($"{time_text(what.total)} for {what.title()}, {count_text(what.count)} times, ")
+        out.write($"{time_text(what.longest)} at the longest\n")
+        write_blames(ref out, if what.kind == .Lock then "held in" else "ended by", self.blamed)
+        write_blames(ref out, "waited in", self.waiting)
+    }
+}
+
+/// A place in the code, the threads that were there, and how long they made others wait, or waited
+/// themselves.
+NamedBlame: structure {
+    place: CallPlace
+    /// The names of the threads.
+    threads: List[String]
+    /// How many nanoseconds, and how many times.
+    time: Int
+    times: Int
+}
+
+private {
+    MOST_BLAMED_SHOWN: Int => 3
+
+    /// Puts together what is at one place.
+    name_all: function (
+        calls: ref CallPlaces,
+        timeline: readonly Profiling.Timeline,
+        blames: readonly List[Profiling.WaitBlame]
+    ) named: List[NamedBlame] {
+        named = List[NamedBlame].new()
+
+        blames.view().for_each((blame) {
+            place: CallPlace = calls.find(blame.call)
+            thread: String = "?"
+
+            if blame.track >= 0 {
+                thread = timeline.tracks.read(blame.track).name
+            }
+
+            index: Int = 0
+            loop if index < named.get_count() and named.read(index).place != place {
+                index += 1
+            }
+
+            if index == named.get_count() {
+                named.add(NamedBlame {
+                    place = place
+                    threads = List[String].new()
+                    time = 0
+                    times = 0
+                })
+            }
+
+            known: ref NamedBlame = ref named.get(index)
+            known.time += blame.time
+            known.times += blame.times
+
+            if not known.threads.contains(thread) {
+                known.threads.add(thread)
+            }
+        })
+
+        named.sort_by((a, b) => a.time > b.time)
+    }
+
+    write_blames: function (
+        out: ref Formatter,
+        title: Format,
+        blames: readonly List[NamedBlame]
+    ) nothing {
+        index: Int = 0
+        loop if index < blames.get_count().min(MOST_BLAMED_SHOWN) {
+            blame: readonly NamedBlame = ref blames.read(index)
+            who: String = $"{blame.threads.get_count()} threads"
+
+            if blame.threads.get_count() == 1 {
+                who = blame.threads.read(0)
+            }
+
+            out.write($"  {title} {blame.place}, by {who}: {time_text(blame.time)}\n")
+            index += 1
+        }
+    }
+}

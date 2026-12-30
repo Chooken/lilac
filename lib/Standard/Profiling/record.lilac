@@ -31,6 +31,17 @@ private {
         /// The sample stands for `ticks` nanoseconds of work, 0 for a thread that waited. It was in
         /// the call `name`.
         SampleCall = 11
+        /// A wait is over, that the thread was in the call `name` for. The depth is its
+        /// `WaitReason`. The next two records belong to it.
+        WaitEnds = 12
+        /// It took `ticks` nanoseconds, for what is called `name`. The depth is 1 for a short one that
+        /// stands for others too.
+        WaitLasted = 13
+        /// `ticks` is the address of what was waited for, or how many bytes were read or written.
+        WaitTarget = 14
+        /// The thread let another one go on, in the call `name`. The next record says who waited for
+        /// what.
+        Wakes = 15
 
         /// Whether `ticks` is when it was.
         has_time: function (self: RecordKind) Bool => match self {
@@ -38,6 +49,8 @@ private {
             .Track => false
             .TrackPart => false
             .SampleCall => false
+            .WaitLasted => false
+            .WaitTarget => false
         } else true
     }
 

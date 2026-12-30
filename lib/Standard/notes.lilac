@@ -1,0 +1,190 @@
+// What allocators and locks tell a recording that asks for it: who allocates, and who waits for what
+// (`docs/profiling-plan.md`, "Who allocates and who waits").
+//
+// All of it is private to `Standard`: `Heap`, `Sync`, `Threads` and `Os` tell, and `Profiling` says
+// where (`Noters`). As with `watching` (`allocator_list.lilac`), whoever tells asks `noting` or
+// `noting_waits` where it stands, not through a function. So a program that never records has nothing
+// of this, and one that doesn't ask for it pays one load.
+//
+// The quick part of a recording that takes one allocation in so many bytes is here: a countdown for
+// each thread, and a filter that says which addresses surely aren't noted.
+
+private {
+    /// 1 while allocations are noted. Only read behind `watching`, or once after an allocation.
+    noting: @bit32 = 0x0
+
+    /// 1 while waits are noted.
+    noting_waits: @bit32 = 0x0
+
+    /// The address of the `Noters` to tell. A library that records with its program has the
+    /// program's.
+    noters: @bit_native = 0x0
+
+    /// What `Profiling` does with what it is told.
+    Noters: structure {
+        taken: ref function (address: @bit_native, size: Int, owner: @bit_native) nothing
+        given: ref function (address: @bit_native) nothing
+        undone: ref function (address: @bit_native) nothing
+        all_given: ref function (owner: @bit_native) nothing
+
+        name_wait: ref function (name: @byte_buffer, target: @bit_native) nothing
+        begin_wait: ref function (kind: WaitReason, target: @bit_native) nothing
+        end_wait: ref function (amount: Int) nothing
+        begin_wake: ref function () nothing
+        woke: ref function (target: @bit_native) nothing
+    }
+
+    /// What a thread waits for. The numbers are in every profile (`docs/profile-format.md`).
+    WaitReason: either(@bit8) {
+        Lock = 1
+        Signal = 2
+        Channel = 3
+        Thread = 4
+        Sleep = 5
+        Reading = 6
+        Writing = 7
+        Work = 8
+    }
+
+    told: function () functions: ref Noters {
+        functions = @address_to_ptr(@atomic_load_acquire_native(ref noters)) as ref Noters
+    }
+
+    // Allocations.
+
+    /// How many bytes this thread may still take before the next one is noted, as the recording
+    /// `recording` of `countdown_round` drew it.
+    countdown: thread_local Countdown = Countdown { left = 0, round = 0x0 }
+
+    Countdown: structure {
+        left: Int
+        round: @bit32
+    }
+
+    /// Another number for each recording that notes, so that no countdown of an earlier one counts.
+    countdown_round: @bit32 = 0x0
+
+    /// How many noted allocations lie at addresses with the same few bits. 0 says that one there
+    /// isn't noted.
+    noted_filter: @array(@bit32, 0x4000) = @array(@bit32, 0x4000) {}
+
+    filter_place: function (address: @bit_native) count: ref @bit32 {
+        filter: ref @array(@bit32, 0x4000) =
+            ref noted_filter as ref unknown as ref @array(@bit32, 0x4000)
+        mixed: @bit_native =
+            @i_mul_native(@bit_shift_right_u_native(address, 0x3), 0x9E3779B1)
+        count = ref @array_at(
+            ref filter,
+            @bit_and_native(@bit_shift_right_u_native(mixed, 0xE), 0x3FFF)
+        )
+    }
+
+    /// An allocator gave out `size` bytes at `address`. `owner` is what `note_all_given` will say
+    /// when all of it goes at once. Hold none of the allocator's locks.
+    note_taken: function (address: ref unknown, size: Int, owner: @bit_native) nothing {
+        round: @bit32 = @atomic_load_relaxed_32(ref countdown_round)
+
+        if countdown.round == round {
+            // One more, so that even the smallest ones come to it.
+            countdown.left -= size + 1
+
+            if countdown.left > 0 {
+                return
+            }
+        }
+
+        @unlikely()
+        told().taken(@ptr_to_address(address), size, owner)
+    }
+
+    /// What is at `address` is about to be given back.
+    note_given: function (address: ref unknown) nothing {
+        place: @bit_native = @ptr_to_address(address)
+
+        if @atomic_load_relaxed_32(ref filter_place(place)) != 0x0 {
+            told().given(place)
+        }
+    }
+
+    /// What was at `address` gets another size, and what comes of it is noted next, by `note_taken`. So
+    /// it doesn't count as two.
+    note_resizes: function (address: ref unknown) nothing {
+        place: @bit_native = @ptr_to_address(address)
+
+        if @atomic_load_relaxed_32(ref filter_place(place)) != 0x0 {
+            told().undone(place)
+        }
+    }
+
+    /// An arena resized what was at `memory`, which is at `allocation` now, with `size` bytes.
+    note_arena_resized: function (
+        memory: ref unknown,
+        allocation: ref unknown,
+        size: Int,
+        owner: @bit_native
+    ) nothing {
+        if @ptr_to_address(memory) == @ptr_to_address(allocation) {
+            note_resizes(memory)
+        } else {
+            note_given(memory)
+        }
+
+        note_taken(allocation, size, owner)
+    }
+
+    /// Everything that `owner` gave out is about to go.
+    note_all_given: function (owner: @bit_native) nothing {
+        told().all_given(owner)
+    }
+
+    // Waits. A wait inside another one is part of that.
+
+    /// Says what the lock at `target` guards, which this thread may have to wait for. `name` is a
+    /// literal.
+    name_wait: function (name: @byte_buffer, target: @bit_native) nothing {
+        named_lock = target
+        told().name_wait(name, target)
+    }
+
+    /// The address of the lock that this thread said last what it guards.
+    named_lock: thread_local @bit_native = 0x0
+
+    /// For a `RawMutex` that isn't free. Those that nobody named are in the inside of something, such as
+    /// an allocator, or the recorder itself: they aren't noted.
+    begin_lock_wait: function (target: @bit_native) nothing {
+        if named_lock == target {
+            told().begin_wait(.Lock, target)
+        }
+    }
+
+    end_lock_wait: function (target: @bit_native) nothing {
+        if named_lock == target {
+            told().end_wait(0)
+        }
+    }
+
+    begin_noted_wait: function (kind: WaitReason, target: @bit_native) nothing {
+        told().begin_wait(kind, target)
+    }
+
+    /// For a wait at a channel's end, which is called `name`. The channel sleeps at `signal`.
+    begin_channel_wait: function (name: @byte_buffer, signal: @bit_native) nothing {
+        told().name_wait(name, signal)
+        told().begin_wait(.Channel, 0x0)
+    }
+
+    /// The wait that began last is over. `amount` is the bytes that were read or written.
+    end_noted_wait: function (amount: Int) nothing {
+        told().end_wait(amount)
+    }
+
+    /// This thread is about to let another one go on.
+    begin_wake: function () nothing {
+        told().begin_wake()
+    }
+
+    /// It has, and that one waited for `target`.
+    note_woke: function (target: @bit_native) nothing {
+        told().woke(target)
+    }
+}

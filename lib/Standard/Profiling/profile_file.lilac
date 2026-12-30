@@ -27,14 +27,19 @@ private {
     SECTION_CALLS: Byte => 12
     SECTION_FILES: Byte => 13
     SECTION_SAMPLER: Byte => 14
+    SECTION_ALLOCATIONS: Byte => 15
+    SECTION_THREAD_ALLOCATIONS: Byte => 16
 
     write_profile: function (out: Io.Writer, cost: Float) nothing else error: Io.Error {
         // First, so that what writing the rest needs isn't in it.
+        _quiet: Quiet = Quiet.begin()
         memory: MemoryReport = look_at_memory()
+        allocations: AllocationReport = take_allocations()
         snapshot: Snapshot = Snapshot.take()
         file: ProfileWriter = ProfileWriter { out = out, body = Bytes.ByteWriter.new() }
         out.write_bytes("LILACPRF") else fail
         head: Bytes.ByteWriter = Bytes.ByteWriter.new()
+
         head.uint32(PROFILE_VERSION)
         head.pass_on(out) else fail
 
@@ -72,6 +77,12 @@ private {
 
         write_sampler(ref file.body, snapshot.sampler)
         file.end_section(SECTION_SAMPLER) else fail
+
+        write_allocations(ref file.body, allocations)
+        file.end_section(SECTION_ALLOCATIONS) else fail
+
+        write_thread_allocations(ref file.body, allocations)
+        file.end_section(SECTION_THREAD_ALLOCATIONS) else fail
 
         write_memory(ref file.body, memory)
         file.end_section(SECTION_MEMORY) else fail
@@ -198,6 +209,63 @@ private {
         out.int(use.stopped)
         out.int(use.lasted)
         out.int(use.left_out)
+    }
+
+    write_allocations: function (
+        out: ref Bytes.ByteWriter,
+        report: readonly AllocationReport
+    ) nothing {
+        out.int(report.at)
+        out.int(report.bytes_per_sample)
+        out.int(report.missed)
+        out.count(report.lives.get_count())
+
+        index: Int = 0
+        loop if index < report.lives.get_count() {
+            out.int(report.lives.read(index).below.get_or(-1))
+            out.int(report.lives.read(index).count)
+            index += 1
+        }
+
+        out.count(report.sites.get_count())
+        index = 0
+
+        loop if index < report.sites.get_count() {
+            site: readonly AllocationSite = ref report.sites.read(index)
+            out.uint32(site.number.to_uint32_wrapping())
+            out.uint32((site.call + 1).to_uint32_wrapping())
+            out.text(site.type)
+            out.int(site.noted)
+            out.int(site.taken)
+            out.int(site.taken_bytes)
+            out.int(site.given_back)
+            out.int(site.given_back_bytes)
+            out.int(site.given_back_elsewhere)
+            out.int(site.in_use)
+            out.int(site.in_use_bytes)
+            out.int(site.never_written)
+            out.int(site.lived)
+            out.int(site.lived_longest)
+            index += 1
+        }
+    }
+
+    write_thread_allocations: function (
+        out: ref Bytes.ByteWriter,
+        report: readonly AllocationReport
+    ) nothing {
+        out.count(report.threads.get_count())
+
+        index: Int = 0
+        loop if index < report.threads.get_count() {
+            thread: ThreadAllocations = report.threads.read(index)
+            // The number, as section 4 has it.
+            out.uint32((thread.track + 1).to_uint32_wrapping())
+            out.int(thread.taken_bytes)
+            out.int(thread.given_back_bytes)
+            out.int(thread.given_back_elsewhere)
+            index += 1
+        }
     }
 
     write_memory: function (out: ref Bytes.ByteWriter, memory: readonly MemoryReport) nothing {

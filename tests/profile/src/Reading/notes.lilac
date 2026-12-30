@@ -1,0 +1,294 @@
+// Who allocated and who waited, read again from a file. One file here is made up, to be damaged in
+// each of its bytes.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Memory
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+using Profile
+
+/// Of a type that nothing else here has.
+Token: structure {
+    a: Int
+    b: Int
+}
+
+token_lock: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+
+/// Has the lock for some time.
+Keeper: structure {
+    run: function (self) nothing {
+        set_name("the keeper")
+        guard: Sync.MutexGuard[Int] = token_lock.lock()
+        guard.value() = 1
+        sleep(40)
+    }
+}
+
+/// Nothing goes on when it returns.
+record_notes: function () recording: Profiling.Recording {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.bytes_per_allocation_sample = 1
+    options.watches_waits = true
+    recording = Profiling.start_with(options)
+    set_name("the main one")
+    token_lock.lock().value() = 0
+    keeper: Thread[Keeper] = Thread[Keeper].start(Keeper {})
+
+    loop {
+        // It is its turn once that says so, and may still have the lock then or not.
+        if token_lock.lock().value() == 1 {
+            break
+        }
+
+        sleep(1)
+    }
+
+    keeper.join()
+}
+
+test "allocations are those of the recording" {
+    recording: Profiling.Recording = record_notes()
+    kept_tokens: List[Box[Token]] = List[Box[Token]].new()
+    kept_tokens.add(Box[Token].new(Token { a = 1, b = 2 }))
+    ours: Profiling.AllocationReport = recording.allocations()
+    profile: SavedProfile = read_back(save(recording))
+    read: readonly Profiling.AllocationReport = ref profile.allocations
+
+    expect_equal(read.bytes_per_sample, 1)
+    expect(read.sites.get_count() >= ours.sites.get_count())
+    found: Int = 0
+
+    ours.sites.view().for_each((site) {
+        read.sites.view().for_each((theirs) {
+            if theirs.number == site.number and site.type.contains("Token") {
+                found += 1
+                expect_equal(theirs.call, site.call)
+                expect_equal(theirs.type, site.type)
+                expect_equal(theirs.noted, site.noted)
+                expect_equal(theirs.taken, site.taken)
+                expect_equal(theirs.taken_bytes, site.taken_bytes)
+                expect_equal(theirs.given_back, site.given_back)
+                expect_equal(theirs.given_back_bytes, site.given_back_bytes)
+                expect_equal(theirs.given_back_elsewhere, site.given_back_elsewhere)
+                expect_equal(theirs.in_use, site.in_use)
+                expect_equal(theirs.in_use_bytes, site.in_use_bytes)
+                expect_equal(theirs.never_written, site.never_written)
+                expect_equal(theirs.lived, site.lived)
+                expect_equal(theirs.lived_longest, site.lived_longest)
+            }
+        })
+    })
+
+    // The token, the list of it and the keeper's own block.
+    expect(found >= 2)
+    expect_equal(read.lives.get_count(), ours.lives.get_count())
+    expect(read.lives.read(17).below.is_none())
+    expect_equal(read.threads.get_count(), ours.threads.get_count())
+
+    index: Int = 0
+    loop if index < ours.threads.get_count() {
+        expect_equal(read.threads.read(index).track, ours.threads.get(index).track)
+        index += 1
+    }
+
+    // From one file to the next, only what came in between.
+    more: Box[Token] = Box[Token].new(Token { a = 3, b = 4 })
+    later: SavedProfile = read_back(save(recording))
+    change: Profiling.AllocationReport = later.allocations.since(read)
+    came: Int = 0
+
+    // Reading the first file took memory as well.
+    change.sites.view().for_each((site) {
+        if site.type.contains("Token") {
+            came += site.in_use
+        }
+    })
+
+    expect_equal(came, 1)
+    expect_equal(more.read().a, 3)
+}
+
+test "waits are those of the recording" {
+    recording: Profiling.Recording = record_notes()
+    ours: Profiling.Timeline = recording.timeline()
+    profile: SavedProfile = read_back(save(recording))
+    read: readonly Profiling.Timeline = ref profile.timeline
+    expect(ours.waits.get_count() > 0)
+    expect_equal(read.waits.get_count(), ours.waits.get_count())
+    expect_equal(read.wakes.get_count(), ours.wakes.get_count())
+
+    index: Int = 0
+    loop if index < ours.waits.get_count() {
+        wait: Profiling.ThreadWait = ours.waits.get(index)
+        theirs: Profiling.ThreadWait = read.waits.read(index)
+        expect_equal(theirs.track, wait.track)
+        expect(theirs.kind == wait.kind)
+        expect_equal(theirs.length, wait.length)
+        expect_equal(theirs.stands_for, wait.stands_for)
+        expect_equal(theirs.call, wait.call)
+        expect_equal(theirs.name, wait.name)
+        expect_equal(theirs.target, wait.target)
+        expect_equal(theirs.bytes, wait.bytes)
+        expect_near(theirs.began + theirs.length, wait.began + wait.length)
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < ours.wakes.get_count() {
+        expect_equal(read.wakes.read(index).track, ours.wakes.get(index).track)
+        expect_equal(read.wakes.read(index).target, ours.wakes.get(index).target)
+        expect_equal(read.wakes.read(index).call, ours.wakes.get(index).call)
+        index += 1
+    }
+}
+
+/// A profile with a wait, a wake and an allocation, `call` is where they were.
+make_notes: function (call: Uint32, kind: Uint32) bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    out.uint64(0x46525043414C494C)
+    out.uint32(1)
+
+    clock: ByteWriter = ByteWriter.new()
+    clock.uint64(0)
+    clock.uint64(0)
+    clock.float64(1.0)
+    clock.uint64(100000)
+    clock.int64(0)
+    section(ref out, 2, @move(clock))
+
+    names: ByteWriter = ByteWriter.new()
+    names.count(1)
+    names.text("Lock[Int]")
+    names.text("")
+    section(ref out, 3, @move(names))
+
+    threads: ByteWriter = ByteWriter.new()
+    threads.count(2)
+    threads.uint32(1)
+    threads.text("main")
+    threads.uint32(2)
+    threads.text("other")
+    section(ref out, 4, @move(threads))
+
+    block: ByteWriter = ByteWriter.new()
+    block.uint64(1)
+    block.uint64(1)
+    block.uint32(1)
+    block.count(6)
+    record(ref block, 12, kind, call, 50000)
+    record(ref block, 13, 0, 1, 40000)
+    record(ref block, 14, 0, 0, 0x7000)
+    record(ref block, 6, 0, 2, 0)
+    record(ref block, 15, 0, call, 49000)
+    record(ref block, 14, 0, 0, 0x7000)
+    section(ref out, 5, @move(block))
+
+    calls: ByteWriter = ByteWriter.new()
+    calls.count(1)
+    calls.uint32(0)
+    calls.uint32(1)
+    calls.uint64(0x10)
+    section(ref out, 12, @move(calls))
+
+    files: ByteWriter = ByteWriter.new()
+    files.count(1)
+    files.text("a/program.exe")
+    files.uint64(0x140000000)
+    files.uint64(0x1000)
+    files.uint64(0xA1)
+    files.uint64(0)
+    files.uint64(10)
+    files.uint64(0)
+    section(ref out, 13, @move(files))
+
+    allocations: ByteWriter = ByteWriter.new()
+    allocations.int(100000)
+    allocations.int(1)
+    allocations.int(0)
+    allocations.count(2)
+    allocations.int(1000)
+    allocations.int(1)
+    allocations.int(-1)
+    allocations.int(0)
+    allocations.count(1)
+    allocations.uint32(0)
+    allocations.uint32(call)
+    allocations.text("Token")
+    List[Int] { 3, 3, 48, 1, 16, 1, 2, 32, 8, 500, 500 }.view().for_each((number) {
+        allocations.int(number)
+    })
+
+    section(ref out, 15, @move(allocations))
+
+    by_thread: ByteWriter = ByteWriter.new()
+    by_thread.count(1)
+    by_thread.uint32(2)
+    by_thread.int(48)
+    by_thread.int(16)
+    by_thread.int(0)
+    section(ref out, 16, @move(by_thread))
+    section(ref out, 7, ByteWriter.new())
+    bytes = out.bytes
+}
+
+test "a made up file says who waited for whom, and what was allocated" {
+    profile: SavedProfile = read_back(make_notes(1, 1))
+    places: WaitPlaces = WaitPlaces.of(profile)
+    expect_equal(places.places.get_count(), 1)
+    place: readonly NamedWait = ref places.places.read(0)
+
+    expect_text(place.what.title(), "a lock: Lock[Int]")
+    expect_equal(place.what.total, 40000)
+    expect_equal(place.blamed.read(0).threads.read(0), "other")
+    expect_equal(place.blamed.read(0).time, 39000)
+    expect_equal(place.blamed.read(0).place.name, "program.exe+0x10")
+    expect_equal(place.waiting.read(0).threads.read(0), "main")
+
+    allocations: AllocationPlaces = AllocationPlaces.of(profile)
+    expect_equal(allocations.places.get(0).amounts.in_use_bytes, 32)
+    expect_equal(allocations.places.get(0).amounts.type, "Token")
+    expect_equal(profile.allocations.threads.get(0).track, 1)
+}
+
+test "what a newer version knows is passed over, and a call that isn't there is damage" {
+    expect_equal(read_back(make_notes(1, 200)).timeline.waits.get_count(), 0)
+    expect(refuses(make_notes(2, 1)))
+    expect(refuses(make_notes(0xFFFFFFFF, 1)))
+    // 0 is for a place that nobody knows.
+    expect_equal(read_back(make_notes(0, 1)).timeline.waits.get(0).call, -1)
+}
+
+test "damaged notes give places or an error" {
+    bytes: List[Byte] = make_notes(1, 1)
+    read: Int = 0
+
+    index: Int = 0
+    loop if index < bytes.get_count() {
+        kept: Byte = bytes.get(index)
+
+        List[Byte] { 0, 1, 127, 255 }.view().for_each((byte) {
+            bytes.get(index) = byte
+
+            if SavedProfile.of_bytes(bytes) -> profile: SavedProfile {
+                text: String =
+                    $"{AllocationPlaces.of(profile)}{WaitPlaces.of(profile)}{profile.allocations}{Profiling.WaitReport.of(profile.timeline)}"
+                expect(text.contains("\n"))
+                change: Profiling.AllocationReport =
+                    profile.allocations.since(profile.allocations)
+                expect_equal(change.noted, 0)
+                read += 1
+            }
+        })
+
+        bytes.get(index) = kept
+        index += 1
+    }
+
+    expect(read > 100)
+}

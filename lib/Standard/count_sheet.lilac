@@ -30,6 +30,16 @@ private {
         said_type = TypeSaid { name = name, length = length, size = size }
     }
 
+    /// The type of the memory of `size` bytes that this thread's last call to an allocator was for: a
+    /// name of 0 for none.
+    counted_type: function (size: Int) said: TypeSaid {
+        said = said_type
+
+        if said.size != size and said.size != -1 - size {
+            said.name = 0x0
+        }
+    }
+
     /// What was said of memory that moves: its new place is taken first, and then the old one of
     /// `old_size` bytes is given back.
     moved_type: thread_local TypeSaid = TypeSaid { name = 0x0, length = 0, size = 0 }
@@ -216,12 +226,15 @@ private {
             /// The count of the type that was said for `size` bytes.
             count_for: function (self, size: Int) count: ref TypeCount {
                 said: TypeSaid = said_type
-                said_type.name = 0x0
                 count = ref self.untyped
 
                 if said.name == 0x0 or said.size != size {
+                    said_type.name = 0x0
                     return
                 }
+
+                // Used up, but `counted_type` still says it.
+                said_type.size = -1 - size
 
                 if self.count * 4 >= self.room * 3 and not self.grow() {
                     return

@@ -26,6 +26,8 @@ SavedProfile: structure {
     timeline: Profiling.Timeline
     /// Its memory. None in a file that was cut off before.
     memory: Optional[Profiling.MemoryReport]
+    /// Who allocated what. Empty unless the recording asked for it.
+    allocations: Profiling.AllocationReport
     /// Whether the file has its end.
     is_whole: Bool
 
@@ -52,10 +54,14 @@ SavedProfile: structure {
             fail
         }
 
+        allocations: Profiling.AllocationReport = sections.allocations
+        maker.find_tracks(ref allocations.threads)
+
         profile = SavedProfile {
             program = sections.program
             timeline = maker.finish()
             memory = sections.memory
+            allocations = @move(allocations)
             is_whole = sections.is_whole
         }
     }

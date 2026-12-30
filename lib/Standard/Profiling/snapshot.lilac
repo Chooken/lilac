@@ -119,7 +119,7 @@ private {
             snapshot.blocks_given_up = seen.blocks_given_up
             snapshot.lost_records = seen.lost_records
             snapshot.memory = seen.block_count * BLOCK_SIZE + seen.log_count * @size_of(ThreadLog)
-                + sampler_memory()
+                + sampler_memory() + code_memory()
             recorder_lock.unlock()
 
             snapshot.blocks.sort_by((a, b) =>

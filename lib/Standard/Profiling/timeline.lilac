@@ -33,7 +33,14 @@ Timeline: structure {
     /// [RecordingOptions.samples_per_second] asked for it.
     samples: List[ThreadSample]
 
-    /// The calls that the samples are in, each once for each way that leads to it.
+    /// When each thread waited, by when it ended: empty unless [RecordingOptions.watches_waits] asked
+    /// for it. [WaitReport] adds it up.
+    waits: List[ThreadWait]
+
+    /// Who let others go on that waited, by when it was.
+    wakes: List[ThreadWake]
+
+    /// The calls that the samples, waits and allocations are in, each once for each way that leads to it.
     calls: List[SampledCall]
 
     /// The files that those calls are in: the program, and its libraries.
@@ -50,6 +57,7 @@ Timeline: structure {
 
     private {
         of_last: function (seconds: Float, cost: Float) timeline: Timeline {
+            _quiet: Quiet = Quiet.begin()
             snapshot: Snapshot = Snapshot.take()
             reader: TimelineReader = TimelineReader.new(snapshot, cost)
 
@@ -63,6 +71,8 @@ Timeline: structure {
             timeline = @move(reader.timeline)
             timeline.add_calls(snapshot)
             timeline.samples.sort_by((a, b) => a.at < b.at)
+            timeline.waits.sort_by((a, b) => a.began + a.length < b.began + b.length)
+            timeline.wakes.sort_by((a, b) => a.at < b.at)
             timeline.sort_parts()
             timeline.end_frames()
 
@@ -168,7 +178,32 @@ Timeline: structure {
                 }
             })
 
+            waits: List[ThreadWait] = List[ThreadWait].new()
+
+            self.waits.view().for_each((wait) {
+                // One that stands for others is as short as they are.
+                if wait.began >= start {
+                    waits.add(wait)
+                } else if wait.began + wait.length > start {
+                    rest: ThreadWait = wait
+                    rest.length = wait.began + wait.length - start
+                    rest.began = start
+                    rest.stands_for = wait.stands_for.min(rest.length)
+                    waits.add(rest)
+                }
+            })
+
+            wakes: List[ThreadWake] = List[ThreadWake].new()
+
+            self.wakes.view().for_each((wake) {
+                if wake.at >= start {
+                    wakes.add(wake)
+                }
+            })
+
             self.start = start
+            self.waits = @move(waits)
+            self.wakes = @move(wakes)
             self.samples = @move(samples)
             self.parts = @move(parts)
             self.frames = @move(frames)
@@ -339,6 +374,8 @@ private {
                     frames = List[TimelineFrame].new()
                     numbers = List[TimelineNumber].new()
                     samples = List[ThreadSample].new()
+                    waits = List[ThreadWait].new()
+                    wakes = List[ThreadWake].new()
                     calls = List[SampledCall].new()
                     files = List[CodeFile].new()
                     sampler = snapshot.sampler
@@ -429,6 +466,20 @@ private {
                             self.add_sample(record, records.unsafe_get(index))
                         }
                     }
+                    .WaitEnds => {
+                        if index + 1 < records.get_count() {
+                            self.add_wait(
+                                record,
+                                records.unsafe_get(index),
+                                records.unsafe_get(index + 1)
+                            )
+                        }
+                    }
+                    .Wakes => {
+                        if index < records.get_count() {
+                            self.add_wake(record, records.unsafe_get(index))
+                        }
+                    }
                     .Track => {
                         if index < records.get_count() {
                             self.add_outside(record, records.unsafe_get(index))
@@ -507,6 +558,38 @@ private {
                     call = number_as_int(call.name) - 1
                     length = (call.ticks as Uint64).to_int_wrapping()
                     is_whole = depth_of(sample.what) != 0
+                })
+            }
+
+            add_wait: function (self, wait: Record, lasted: Record, target: Record) nothing {
+                kind: WaitKind = kind_of_number(depth_of(wait.what)) else {
+                    return
+                }
+
+                ended: Int = self.scale.nanos_at(wait.ticks)
+                length: Int = (lasted.ticks as Uint64).to_int_wrapping()
+                last: Int = (target.ticks as Uint64).to_int_wrapping()
+                is_file: Bool = kind == .Reading or kind == .Writing
+
+                self.timeline.waits.add(ThreadWait {
+                    track = self.track
+                    began = ended - length
+                    length = length
+                    stands_for = if depth_of(lasted.what) == 0 then length else LONG_WAIT
+                    kind = kind
+                    call = number_as_int(wait.name) - 1
+                    name = if lasted.name == 0x0 then "" else name_text(lasted.name)
+                    target = if is_file then 0 else last
+                    bytes = if is_file then last else 0
+                })
+            }
+
+            add_wake: function (self, wake: Record, target: Record) nothing {
+                self.timeline.wakes.add(ThreadWake {
+                    at = self.scale.nanos_at(wake.ticks)
+                    track = self.track
+                    call = number_as_int(wake.name) - 1
+                    target = (target.ticks as Uint64).to_int_wrapping()
                 })
             }
 

@@ -1,0 +1,300 @@
+// Who waits, and for what. A wait is noted when it is over, with where the thread was: its kind, how
+// long, and the address of what it waited for. Whoever lets another thread go on, by unlocking or by
+// a signal, notes where it was too, but only when somebody is known to wait for that address. A
+// reader puts the two together: `wait_report.lilac`.
+//
+// A short wait costs more to note than it lasts. So one shorter than `LONG_WAIT` is noted by chance,
+// in proportion, and then stands for that long.
+
+using Standard
+using Standard.Os as Os
+
+private {
+    /// In nanoseconds: 10 microseconds.
+    LONG_WAIT: Int => 10000
+
+    /// How many waits inside each other have an address of their own.
+    MOST_TARGETS: Int => 4
+
+    WaitState: structure {
+        /// The recording that the rest is of. A wait may last longer than one.
+        recording: @bit32
+
+        /// How many waits it is in. Only the outermost counts.
+        depth: Int
+        kind: WaitReason
+        target: @bit_native
+        began: Int
+        targets: @array(@bit_native, 4)
+
+        /// What `name_wait` said last: of what address, and a literal.
+        named: @bit_native
+        name: @bit_native
+        name_length: Int
+
+        /// The ticks when it let another thread go on last.
+        woke: @bit64
+    }
+
+    wait_state: thread_local WaitState = WaitState {
+        recording = 0x0
+        depth = 0
+        kind = .Lock
+        target = 0x0
+        began = 0
+        targets = @array(@bit_native, 4) {}
+        named = 0x0
+        name = 0x0
+        name_length = 0
+        woke = 0x0
+    }
+
+    /// How many threads wait for the addresses with the same few bits.
+    waiters: @array(@bit32, 0x400) = @array(@bit32, 0x400) {}
+
+    waiters_at: function (target: @bit_native) count: ref @bit32 {
+        all: ref @array(@bit32, 0x400) =
+            ref waiters as ref unknown as ref @array(@bit32, 0x400)
+        mixed: @bit_native = @i_mul_native(@bit_shift_right_u_native(target, 0x2), 0x9E3779B1)
+        count = ref @array_at(
+            ref all,
+            @bit_and_native(@bit_shift_right_u_native(mixed, 0x10), 0x3FF)
+        )
+    }
+
+    /// For a recording that begins: those that still wait since an earlier one don't count.
+    forget_waiters: function () nothing {
+        index: @bit_native = 0x0
+        loop if index != 0x400 {
+            all: ref @array(@bit32, 0x400) =
+                ref waiters as ref unknown as ref @array(@bit32, 0x400)
+            @atomic_store_relaxed_32(ref @array_at(ref all, index), 0x0)
+            index = @i_add_native(index, 0x1)
+        }
+    }
+
+    name_next_wait: function (name: @byte_buffer, target: @bit_native) nothing {
+        wait_state.named = target
+        wait_state.name = @ptr_to_address(ref @byte_buffer_ptr(name) as ref unknown)
+        wait_state.name_length = @byte_buffer_len(name) as Int
+    }
+
+    note_wait_begins: function (kind: WaitReason, target: @bit_native) nothing {
+        if is_in_notes or is_quiet {
+            return
+        }
+
+        current: @bit32 = current_recording()
+
+        if wait_state.recording != current {
+            wait_state.recording = current
+            wait_state.depth = 0
+        }
+
+        if wait_state.depth == 0 {
+            // Here a contained thread may still end, so there is room to note its log later.
+            prepare_to_hold()
+            wait_state.kind = kind
+            wait_state.target = target
+            wait_state.began = now()
+        } else if wait_state.target == 0x0 {
+            wait_state.target = target
+        }
+
+        if wait_state.depth < MOST_TARGETS {
+            // Only a thread can let another one go on.
+            waited_for: @bit_native = if is_shared(kind) then target else 0x0
+            @array_at(ref wait_state.targets, wait_state.depth as @bit_native) = waited_for
+
+            if waited_for != 0x0 {
+                @atomic_add_relaxed_32(ref waiters_at(waited_for), 0x1)
+            }
+        }
+
+        wait_state.depth += 1
+    }
+
+    is_shared: function (kind: WaitReason) Bool => match kind {
+        .Lock => true
+        .Signal => true
+        .Channel => true
+        .Work => true
+    } else false
+
+    note_wait_ends: function (amount: Int) nothing {
+        if is_in_notes
+                or is_quiet
+                or wait_state.recording != current_recording()
+                or wait_state.depth == 0 {
+            return
+        }
+
+        wait_state.depth -= 1
+
+        if wait_state.depth < MOST_TARGETS {
+            waited_for: @bit_native =
+                @array_at(ref wait_state.targets, wait_state.depth as @bit_native)
+
+            if waited_for != 0x0 {
+                @atomic_sub_relaxed_32(ref waiters_at(waited_for), 0x1)
+            }
+        }
+
+        if wait_state.depth > 0 {
+            return
+        }
+
+        length: Int = (now() - wait_state.began).max(0)
+        is_long: Bool = length >= LONG_WAIT
+
+        if not is_long and draw_part() > length as Float64 / LONG_WAIT as Float64 {
+            return
+        }
+
+        if enter_notes() {
+            note_wait(length, is_long, amount)
+            leave_notes()
+        }
+    }
+
+    note_wait: function (length: Int, is_long: Bool, amount: Int) nothing {
+        // First, since the rest takes time.
+        ticks: @bit64 = now_ticks()
+        kind: WaitReason = wait_state.kind
+        call: @bit32 = own_call()
+
+        if not has_quiet_log() {
+            return
+        }
+
+        by_handle: Bool = kind == .Reading or kind == .Writing
+        last: @bit_native = if by_handle then amount as @bit_native else wait_state.target
+        log: ref ThreadLog = ref log_at(state.log)
+
+        if make_room(ref log, 3, ticks) {
+            write_record(
+                ref log,
+                Record {
+                    ticks = ticks
+                    what = what_of(.WaitEnds, number_of_reason(kind))
+                    name = call
+                }
+            )
+
+            write_record(
+                ref log,
+                Record {
+                    ticks = (length as Int64) as @bit64
+                    what = what_of(.WaitLasted, if is_long then 0 else 1)
+                    name = name_of_wait(kind)
+                }
+            )
+
+            write_record(
+                ref log,
+                Record {
+                    ticks = (last as Uint) as Uint64 as @bit64
+                    what = what_of(.WaitTarget, 0)
+                    name = 0x0
+                }
+            )
+        }
+
+        leave_quiet_log()
+    }
+
+    number_of_reason: function (kind: WaitReason) number: Int {
+        wide: @bit_native = @extend_zero(@tag(kind))
+        number = wide as Int
+    }
+
+    /// The number of the name of what this thread waited for, 0 for none.
+    name_of_wait: function (kind: WaitReason) number: @bit32 {
+        number = 0x0
+
+        if kind == .Reading or kind == .Writing {
+            path: @array(Byte, 1024) = @array(Byte, 1024) {}
+            text: ref unknown = ref path as ref unknown
+            length: Int = Os.handle_path(Os.Handle { value = wait_state.target }, text, 1024)
+
+            if length > 0 {
+                number = find_name(end_of_path(bytes_of(text, length)), bytes_of(text, 0))
+            }
+        } else if wait_state.named == wait_state.target and wait_state.name != 0x0 {
+            text: ref unknown = @address_to_ptr(wait_state.name)
+            number = find_name(bytes_of(text, wait_state.name_length), bytes_of(text, 0))
+        }
+    }
+
+    /// Of a path that is longer than a name, its end says more.
+    end_of_path: function (path: UnsafeSlice[Byte]) end: UnsafeSlice[Byte] {
+        start: Int = (path.get_count() - LONGEST_NAME).max(0)
+        // A scalar's first byte is no `10xxxxxx`.
+        loop if start < path.get_count()
+                and @bit_and_8(path.read(start) as @bit8, 0xC0) == 0x80 {
+            start += 1
+        }
+
+        end = path.slice(Range.of(start, path.get_count()))
+    }
+
+    note_wake_begins: function () nothing {
+        if not is_in_notes {
+            wait_state.woke = now_ticks()
+        }
+    }
+
+    note_waker: function (target: @bit_native) nothing {
+        if is_quiet {
+            return
+        }
+
+        if @atomic_load_relaxed_32(ref waiters_at(target)) == 0x0 or not enter_notes() {
+            return
+        }
+
+        ticks: @bit64 = wait_state.woke
+        call: @bit32 = own_call()
+
+        if has_quiet_log() {
+            log: ref ThreadLog = ref log_at(state.log)
+
+            if make_room(ref log, 2, ticks) {
+                write_record(
+                    ref log,
+                    Record { ticks = ticks, what = what_of(.Wakes, 0), name = call }
+                )
+
+                write_record(
+                    ref log,
+                    Record {
+                        ticks = (target as Uint) as Uint64 as @bit64
+                        what = what_of(.WaitTarget, 0)
+                        name = 0x0
+                    }
+                )
+            }
+
+            leave_quiet_log()
+        }
+
+        leave_notes()
+    }
+
+    /// `has_log`, where a contained thread may not end.
+    has_quiet_log: function () has_log_now: Bool {
+        if state.log != 0x0 {
+            has_log_now = has_log()
+        } else {
+            // `prepare_log` says whose it is now.
+            has_log_now = has_room_to_hold() and claim_free_log() and prepare_log()
+        }
+    }
+
+    /// No part keeps it.
+    leave_quiet_log: function () nothing {
+        if log_at(state.log).depth == 0 {
+            release_log()
+        }
+    }
+}

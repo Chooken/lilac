@@ -570,13 +570,13 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
     /// The types that tell `func` from others of its name: `CodeView` knows an inlined function by
     /// its name and its type alone, so two that have both would have one place in the source. DWARF
     /// has an entry for each. Only hooks have overloads, and only closures have no name of their
-    /// own. The type of any other function would only make the PDB larger.
+    /// own, so a generic function of one shares its name with that of another: `run[closure]`. The type of any other function would only make the PDB larger.
     ///
     /// The outs are addresses, as LIR passes them. As the result, a debugger would look for one
     /// where C returns it.
     fn slots(&self, func: &LirFunc) -> Vec<DIType<'ctx>> {
         let symbol = func.name.as_str();
-        let shares_name = symbol.contains('@') || symbol.contains(".closure.");
+        let shares_name = symbol.contains('@') || symbol.contains("closure");
         if self.target.os != Os::Windows || !shares_name {
             return Vec::new();
         }

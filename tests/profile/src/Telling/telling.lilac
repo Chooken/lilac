@@ -19,6 +19,8 @@ make_timeline: function (parts: List[Profiling.TimelinePart]) Profiling.Timeline
         parts = parts
         frames = List[Profiling.TimelineFrame].new()
         numbers = List[Profiling.TimelineNumber].new()
+        waits = List[Profiling.ThreadWait].new()
+        wakes = List[Profiling.ThreadWake].new()
         samples = List[Profiling.ThreadSample].new()
         calls = List[Profiling.SampledCall].new()
         files = List[Profiling.CodeFile].new()

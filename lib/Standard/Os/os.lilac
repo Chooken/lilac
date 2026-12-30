@@ -52,7 +52,15 @@ standard_error: function () handle: Handle {
 
 /// Writes up to `length` bytes at `buffer`: how many were written, which
 /// may be fewer.
-write: function (handle: Handle, buffer: ref unknown, length: @bit_native) result: Result[@bit_native, Error] {
+write: function (
+    handle: Handle,
+    buffer: ref unknown,
+    length: @bit_native
+) result: Result[@bit_native, Error] {
+    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+        begin_noted_wait(.Writing, handle.value)
+    }
+
     match PLATFORM {
         .Windows => {
             written: @bit32 = 0x0
@@ -68,6 +76,10 @@ write: function (handle: Handle, buffer: ref unknown, length: @bit_native) resul
     } else {
         needs_libc()
         result = posix_result(bare_write(fd(handle), buffer, length))
+    }
+
+    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+        end_noted_wait(count_done(result))
     }
 }
 
@@ -100,7 +112,15 @@ write_all: function (handle: Handle, buffer: ref unknown, length: @bit_native) e
 
 /// Reads up to `length` bytes into `buffer`: how many were read, 0 at the
 /// end of the file.
-read: function (handle: Handle, buffer: ref unknown, length: @bit_native) result: Result[@bit_native, Error] {
+read: function (
+    handle: Handle,
+    buffer: ref unknown,
+    length: @bit_native
+) result: Result[@bit_native, Error] {
+    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+        begin_noted_wait(.Reading, handle.value)
+    }
+
     match PLATFORM {
         .Windows => {
             got: @bit32 = 0x0
@@ -125,6 +145,10 @@ read: function (handle: Handle, buffer: ref unknown, length: @bit_native) result
         }
     } else {
         result = .Error(.Unsupported)
+    }
+
+    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+        end_noted_wait(count_done(result))
     }
 }
 

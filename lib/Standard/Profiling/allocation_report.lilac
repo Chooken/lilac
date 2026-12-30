@@ -1,0 +1,458 @@
+// What was allocated where, for people and for programs that show it. Copied from the notes onto
+// pages first: while they are locked nothing may be allocated.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Terminal as Terminal
+
+/// Who allocated what since a recording began, for
+/// [RecordingOptions.bytes_per_allocation_sample]. In an f-string it is a table for people.
+///
+/// Unless every allocation was noted the numbers are estimates: the more was noted, the closer. What
+/// was allocated before the recording isn't in here.
+///
+/// The places are calls, as a [Timeline] has them. `Profile`'s `AllocationPlaces` says which functions
+/// they are in.
+AllocationReport: structure {
+    /// The moment it is about, in nanoseconds since the recording began.
+    at: Int
+    /// How many bytes there are between two that were noted, on average: 1 when every one was.
+    bytes_per_sample: Int
+    /// How many were noted.
+    noted: Int
+    /// How many are missing since there was no memory to note them.
+    missed: Int
+    /// Each place and type, the one that has the most memory now first.
+    sites: List[AllocationSite]
+    /// The threads, by [ThreadAllocations.track]. Those that took and gave back nothing aren't in it.
+    threads: List[ThreadAllocations]
+    /// How long those lived that were given back: the shortest first, and none without any.
+    lives: List[LifeGroup]
+
+    /// Of a recording that notes no allocations.
+    NONE: AllocationReport => AllocationReport {
+        at = 0
+        bytes_per_sample = 0
+        noted = 0
+        missed = 0
+        sites = List[AllocationSite].new()
+        threads = List[ThreadAllocations].new()
+        lives = List[LifeGroup].new()
+    }
+
+    /// What changed since `earlier`, an older report of the same recording: what was taken and given
+    /// back in between, and how much more there is. A slow leak is the first one, once the program
+    /// did the same thing often enough in between.
+    ///
+    ///     before: Profiling.AllocationReport = recording.allocations()
+    ///     play_level()
+    ///     print_line($"{recording.allocations().since(before)}")
+    since: function (
+        self: readonly AllocationReport,
+        earlier: readonly AllocationReport
+    ) change: AllocationReport {
+        change = self
+        change.noted -= earlier.noted
+        change.missed -= earlier.missed
+        change.sites.clear()
+        before: Map[Int, Int] = Map[Int, Int].new()
+
+        index: Int = 0
+        loop if index < earlier.sites.get_count() {
+            before.add(earlier.sites.read(index).number, index)
+            index += 1
+        }
+
+        self.sites.view().for_each((site) {
+            rest: AllocationSite = site
+
+            if before.read(site.number) -> place: readonly Int {
+                rest.take_off(earlier.sites.read(place))
+            }
+
+            if rest.taken != 0 or rest.given_back != 0 {
+                change.sites.add(rest)
+            }
+        })
+
+        change.sites.sort_by((a, b) => a.in_use_bytes > b.in_use_bytes)
+
+        change.threads.for_each((thread) {
+            earlier.threads.view().for_each((old) {
+                if old.track == thread.track {
+                    thread.taken_bytes -= old.taken_bytes
+                    thread.given_back_bytes -= old.given_back_bytes
+                    thread.given_back_elsewhere -= old.given_back_elsewhere
+                }
+            })
+        })
+
+        index = 0
+
+        loop if index < change.lives.get_count() and index < earlier.lives.get_count() {
+            change.lives.get(index).count -= earlier.lives.read(index).count
+            index += 1
+        }
+    }
+
+    /// By type alone: what [AllocationReport.sites] has of each, the type that has the most memory now
+    /// first. Their [AllocationSite.call] is -1.
+    by_type: function (self: readonly AllocationReport) types: List[AllocationSite] {
+        types = List[AllocationSite].new()
+        places: Map[String, Int] = Map[String, Int].new()
+
+        self.sites.view().for_each((site) {
+            if places.read(site.type) -> place: readonly Int {
+                types.get(place).add(site)
+            } else {
+                places.add(site.type, types.get_count())
+                type: AllocationSite = site
+                type.call = -1
+                types.add(type)
+            }
+        })
+
+        types.sort_by((a, b) => a.in_use_bytes > b.in_use_bytes)
+    }
+
+    @format: function (self: readonly AllocationReport, out: ref Formatter) nothing {
+        out.write($"{self.noted} allocations noted")
+
+        if self.bytes_per_sample > 1 {
+            out.write($", one in {bytes_text(self.bytes_per_sample)}")
+        }
+
+        out.write("\n")
+
+        if self.sites.get_count() == 0 {
+            return
+        }
+
+        types: List[AllocationSite] = self.by_type()
+        width: Int = 4
+
+        types.view().for_each((type) {
+            width = width.max(Terminal.width($"{type.type_name()}"))
+        })
+
+        width = width.min(40)
+        out.write($"{Terminal.pad("type", width)}")
+        out.write("        now       more     taken  given back     lived     empty\n")
+
+        shown: Int = 0
+
+        types.view().for_each((type) {
+            if shown < MOST_TYPES_SHOWN {
+                write_type(ref out, type, width)
+            }
+
+            shown += 1
+        })
+
+        if shown > MOST_TYPES_SHOWN {
+            out.write($"and {shown - MOST_TYPES_SHOWN} more\n")
+        }
+    }
+
+    private {
+        take: function (began: Moment) report: AllocationReport {
+            report = NONE
+
+            if @atomic_load_relaxed_32(ref noting) == 0x0 {
+                return
+            }
+
+            look: AllocationLook = AllocationLook.take()
+            _quiet: Quiet = Quiet.begin()
+            report.at = (look.at - began.nanos.to_int_wrapping()).max(0)
+            report.bytes_per_sample = look.distance
+            report.missed = look.missed
+
+            index: Int = 0
+            loop if index < look.site_count {
+                report.sites.add(AllocationSite.of(index, look.site(index), look.now(index)))
+                report.noted += look.site(index).noted
+                index += 1
+            }
+
+            report.sites.sort_by((a, b) => a.in_use_bytes > b.in_use_bytes)
+            index = 0
+
+            loop if index < MOST_NOTED_THREADS {
+                thread: readonly NotedThread = ref look.thread(index)
+
+                if thread.taken > 0.0 or thread.given > 0.0 {
+                    report.threads.add(ThreadAllocations {
+                        track = index - 1
+                        taken_bytes = rounded(thread.taken)
+                        given_back_bytes = rounded(thread.given)
+                        given_back_elsewhere = rounded(thread.given_elsewhere)
+                    })
+                }
+
+                index += 1
+            }
+
+            below: Int = 1000
+            index = 0
+
+            loop if index < LIFE_GROUPS {
+                sum: @bit64 = @array_at(ref look.lives, index as @bit_native)
+                report.lives.add(LifeGroup {
+                    below = if index == LIFE_GROUPS - 1 then .None else .Some(below)
+                    count = rounded(@bits_to_fbit_64(sum) as Float64)
+                })
+                below *= 4
+                index += 1
+            }
+        }
+    }
+}
+
+/// What was allocated at one place in the code, of one type.
+AllocationSite: structure {
+    /// The same in each report of a recording.
+    number: Int
+    /// The index of the call in [Timeline.calls], -1 for unknown.
+    call: Int
+    /// The type's name, "" for memory that no type was said of.
+    type: String
+    /// How many of these were noted. All the others are estimates.
+    noted: Int
+    /// How many there were, and their bytes.
+    taken: Int
+    taken_bytes: Int
+    /// How many of them were given back.
+    given_back: Int
+    given_back_bytes: Int
+    /// How many of those another thread gave back than the one that took them.
+    given_back_elsewhere: Int
+    /// Those that are there now.
+    in_use: Int
+    in_use_bytes: Int
+    /// How many of these bytes, at the ends of the allocations, were never written: room that a
+    /// collection has and never needed. A little of it may be zeros that were written. Of each
+    /// allocation 1 MiB is looked at.
+    never_written: Int
+    /// How many nanoseconds those given back were there, on average, and the longest.
+    lived: Int
+    lived_longest: Int
+
+    /// The type's name for people, without the namespaces: `Memory[Int]`.
+    type_name: function (self: readonly AllocationSite) String =>
+        if self.type.is_empty() then "no type said" else short_type(self.type)
+
+    /// Adds what another place allocated.
+    add: function (self, other: readonly AllocationSite) nothing {
+        self.lived = mean_life(self, other, 1)
+        self.lived_longest = self.lived_longest.max(other.lived_longest)
+        self.noted += other.noted
+        self.taken += other.taken
+        self.taken_bytes += other.taken_bytes
+        self.given_back += other.given_back
+        self.given_back_bytes += other.given_back_bytes
+        self.given_back_elsewhere += other.given_back_elsewhere
+        self.in_use += other.in_use
+        self.in_use_bytes += other.in_use_bytes
+        self.never_written += other.never_written
+    }
+
+    private {
+        of: function (number: Int, site: NotedSite, now: SiteNow) result: AllocationSite {
+            result = AllocationSite {
+                number = number
+                call = number_as_int(site.call) - 1
+                type = if site.name == 0x0 then "" else name_text(site.name)
+                noted = site.noted
+                taken = rounded(site.taken)
+                taken_bytes = rounded(site.taken_bytes)
+                given_back = rounded(site.given)
+                given_back_bytes = rounded(site.given_bytes)
+                given_back_elsewhere = rounded(site.elsewhere)
+                in_use = rounded(now.count)
+                in_use_bytes = rounded(now.bytes)
+                never_written = rounded(now.never_written)
+                lived = if site.given > 0.0 then rounded(site.lived / site.given) else 0
+                lived_longest = site.longest
+            }
+        }
+
+        take_off: function (self, other: readonly AllocationSite) nothing {
+            self.lived = mean_life(self, other, -1)
+            self.noted -= other.noted
+            self.taken -= other.taken
+            self.taken_bytes -= other.taken_bytes
+            self.given_back -= other.given_back
+            self.given_back_bytes -= other.given_back_bytes
+            self.given_back_elsewhere -= other.given_back_elsewhere
+            self.in_use -= other.in_use
+            self.in_use_bytes -= other.in_use_bytes
+            self.never_written -= other.never_written
+        }
+    }
+}
+
+/// What one thread took and gave back, in bytes.
+ThreadAllocations: structure {
+    /// The index of the thread in [Timeline.tracks].
+    track: Int
+    taken_bytes: Int
+    given_back_bytes: Int
+    /// What other threads gave back of what it took.
+    given_back_elsewhere: Int
+}
+
+/// How many allocations lived about as long.
+LifeGroup: structure {
+    /// Less than so many nanoseconds, and not less than those of the group before. The last one has no
+    /// end.
+    below: Optional[Int]
+    count: Int
+}
+
+private {
+    MOST_TYPES_SHOWN: Int => 20
+
+    rounded: function (value: Float64) Int => (value + 0.5).to_int_truncated()
+
+    mean_life: function (
+        a: readonly AllocationSite,
+        b: readonly AllocationSite,
+        sign: Int
+    ) mean: Int {
+        count: Int = a.given_back + b.given_back * sign
+        mean = 0
+
+        if count > 0 {
+            sum: Float = a.lived as Float * a.given_back as Float
+                + b.lived as Float * (b.given_back * sign) as Float
+            mean = (sum / count as Float).to_int_truncated().max(0)
+        }
+    }
+
+    write_type: function (out: ref Formatter, type: readonly AllocationSite, width: Int) nothing {
+        name: String = type.type_name()
+        out.write($"{Terminal.pad($"{Terminal.truncate($"{name}", width)}", width)}")
+        write_right(ref out, $"{bytes_text(type.in_use_bytes)}", 11)
+        write_right(ref out, $"{type.in_use}", 11)
+        write_right(ref out, $"{type.taken}", 10)
+        write_right(ref out, $"{type.given_back}", 12)
+        write_right(ref out, $"{time_text(type.lived)}", 10)
+        write_right(ref out, $"{bytes_text(type.never_written)}", 10)
+        out.write("\n")
+    }
+
+    /// What is there of a site when somebody looks.
+    SiteNow: structure {
+        count: Float64
+        bytes: Float64
+        never_written: Float64
+    }
+
+    /// A copy of the notes, on pages.
+    AllocationLook: structure {
+        at: Int
+        distance: Int
+        missed: Int
+        site_count: Int
+        lives: @array(@bit64, 18)
+
+        /// A `NotedSite` for each site, then a `SiteNow` for each, then the threads.
+        pages: @bit_native
+        size: Int
+
+        take: function () look: AllocationLook {
+            look = AllocationLook {
+                at = now()
+                distance = notes().distance
+                missed = 0
+                site_count = 0
+                lives = @array(@bit64, 18) {}
+                pages = 0x0
+                size = 0
+            }
+
+            if not enter_notes() {
+                return
+            }
+
+            blocks_lock.lock_briefly()
+            count: Int = notes().site_count
+            size: Int = count * @size_of(NotedSite) + count * @size_of(SiteNow)
+                + THREAD_NOTES_SIZE
+            look.pages = map_notes(size)
+            look.missed = notes().missed
+            look.lives = notes().lives
+
+            if look.pages != 0x0 {
+                look.size = size
+                look.site_count = count
+                @memcpy(
+                    @address_to_ptr(look.pages),
+                    @address_to_ptr(notes().sites),
+                    count * @size_of(NotedSite)
+                )
+                @memcpy(
+                    @address_to_ptr(at_offset(look.pages, size - THREAD_NOTES_SIZE)),
+                    @address_to_ptr(notes().threads),
+                    THREAD_NOTES_SIZE
+                )
+                look.add_blocks()
+            }
+
+            blocks_lock.unlock()
+            leave_notes()
+        }
+
+        site: function (self: readonly AllocationLook, index: Int) site: ref NotedSite {
+            site = @address_to_ptr(at_offset(self.pages, index * @size_of(NotedSite)))
+                as ref NotedSite
+        }
+
+        now: function (self: readonly AllocationLook, index: Int) now: ref SiteNow {
+            offset: Int = self.site_count * @size_of(NotedSite) + index * @size_of(SiteNow)
+            now = @address_to_ptr(at_offset(self.pages, offset)) as ref SiteNow
+        }
+
+        thread: function (self: readonly AllocationLook, index: Int) thread: ref NotedThread {
+            start: Int = self.size - THREAD_NOTES_SIZE
+            thread = @address_to_ptr(
+                at_offset(self.pages, start + index * @size_of(NotedThread))
+            ) as ref NotedThread
+        }
+
+        @on_drop: function (self) nothing {
+            unmap_table(self.pages, self.size)
+        }
+
+        private {
+            /// Adds up what is there. Whoever gives one back waits for the lock before the memory goes,
+            /// so each can be read.
+            add_blocks: function (self) nothing {
+                left: Int = MOST_LOOKED_AT_ALL
+
+                index: Int = 0
+                loop if index < notes().block_room {
+                    block: readonly NotedBlock = ref block_place(index)
+
+                    if block.address != 0x0 {
+                        zeros: Int = 0
+
+                        if left > 0 {
+                            zeros = zeros_at_end(block.address, block.size)
+                            left -= zeros + 64
+                        }
+
+                        now: ref SiteNow = ref self.now(number_as_int(block.site) - 1)
+                        now.count += block.weight
+                        now.bytes += block.weight * block.size as Float64
+                        now.never_written += block.weight * zeros as Float64
+                    }
+
+                    index += 1
+                }
+            }
+        }
+    }
+}

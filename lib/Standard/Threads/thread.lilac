@@ -194,7 +194,15 @@ current_id: function () id: ThreadId {
 /// less.
 sleep: function (milliseconds: Int) nothing {
     if is_contained() {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            begin_noted_wait(.Sleep, 0x0)
+        }
+
         sleep_unless_asked(milliseconds)
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            end_noted_wait(0)
+        }
     } else if milliseconds > 0 {
         Os.sleep(@i_mul_64(milliseconds as Int64 as @bit64, 0xF4240))
     }

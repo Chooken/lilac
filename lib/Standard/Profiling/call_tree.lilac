@@ -20,32 +20,26 @@ private {
     MOST_CALLS: Int => 0x40000
     CALL_SLOTS: @bit64 => 0x80000
 
-    /// How many calls there are to read, 0 when nobody samples. Those stay as they are.
-    known_calls: function () count: Int {
-        count = 0
-
-        if sampler_memory() > 0 {
-            count = number_as_int(@atomic_load_acquire_32(ref sampler().call_count))
-        }
-    }
+    /// How many calls there are to read. Those stay as they are.
+    known_calls: function () Int => number_as_int(@atomic_load_acquire_32(ref code().call_count))
 
     call_at: function (number: @bit32) call: ref KnownCall {
         index: @bit_native = @extend_zero(@i_sub_32(number, 0x1))
         call = @address_to_ptr(@i_add_native(
-            sampler().calls,
+            at_offset(code().memory, CALLS_AT),
             @i_mul_native(index, @size_of(KnownCall))
         )) as ref KnownCall
     }
 
     call_slot: function (index: @bit64) slot: ref @bit32 {
         slot = @address_to_ptr(@i_add_native(
-            sampler().call_slots,
+            at_offset(code().memory, CALL_SLOTS_AT),
             @i_mul_native(@truncate(index), 0x4)
         )) as ref @bit32
     }
 
     /// The number of the call at `address` made from `caller`. That of `caller` when there is no
-    /// room for more: then the sample ends there.
+    /// room for more: then the way ends there.
     call_of: function (caller: @bit32, address: @bit_native) number: @bit32 {
         file: Int = file_of(address)
         place: @bit_native = address
@@ -61,12 +55,20 @@ private {
         }
 
         slot: @bit64 = slot_of(call)
+        number = find_call(call, ref slot)
 
+        if number == 0x0 {
+            number = add_call(call, slot)
+        }
+    }
+
+    /// The call, looked for from `slot` on. 0 for none, and `slot` is where it belongs.
+    find_call: function (call: KnownCall, slot: ref @bit64) number: @bit32 {
         loop {
-            number = call_slot(slot)
+            number = @atomic_load_acquire_32(ref call_slot(slot))
 
             if number == 0x0 {
-                break
+                return
             }
 
             known: readonly KnownCall = ref call_at(number)
@@ -78,18 +80,26 @@ private {
 
             slot = @i_mod_u_64(@i_add_64(slot, 0x1), CALL_SLOTS)
         }
+    }
 
-        if number_as_int(sampler().call_count) == MOST_CALLS {
-            sampler().is_tree_full = true
-            number = caller
-            return
+    add_call: function (call: KnownCall, first_slot: @bit64) number: @bit32 {
+        slot: @bit64 = first_slot
+        code_lock.lock_briefly()
+        // Another thread may have added it meanwhile, or another one there.
+        number = find_call(call, ref slot)
+
+        if number == 0x0 and known_calls() == MOST_CALLS {
+            code().is_tree_full = true
+            number = call.caller
+        } else if number == 0x0 {
+            number = @i_add_32(code().call_count, 0x1)
+            @write(ref call_at(number), call)
+            // Whoever finds the number finds the call.
+            @atomic_store_release_32(ref code().call_count, number)
+            @atomic_store_release_32(ref call_slot(slot), number)
         }
 
-        number = @i_add_32(sampler().call_count, 0x1)
-        call_at(number) = call
-        call_slot(slot) = number
-        // Whoever reads a sample with this number finds the call.
-        @atomic_store_release_32(ref sampler().call_count, number)
+        code_lock.unlock()
     }
 
     slot_of: function (call: KnownCall) slot: @bit64 {

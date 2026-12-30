@@ -1,0 +1,103 @@
+// Who allocates, by function.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Terminal as Terminal
+using Profile.Formats
+
+/// Who allocated what, by the function and the type, for a recording that
+/// [Profiling.RecordingOptions.bytes_per_allocation_sample] asked for. In an f-string it is a table for
+/// people:
+///
+///     profile: SavedProfile = SavedProfile.load("level.profile") else -> error: ProfileError { ... }
+///     print_line($"{AllocationPlaces.of(profile)}")
+///
+/// It reads the names out of the program, as [FunctionTimes] does.
+AllocationPlaces: structure {
+    /// Each function and type, the one that has the most memory first.
+    places: List[AllocationPlace]
+    /// Why there are no names, a line for each file. "" when there are.
+    problems: String
+
+    /// Those of a profile, over all of the recording.
+    of: function (profile: readonly SavedProfile) AllocationPlaces =>
+        AllocationPlaces.of_report(profile, profile.allocations)
+
+    /// Those of a report about the same recording: what changed between two profiles that one run of a
+    /// program saved.
+    ///
+    ///     change: Profiling.AllocationReport = later.allocations.since(earlier.allocations)
+    ///     print_line($"{AllocationPlaces.of_report(later, change)}")
+    of_report: function (
+        profile: readonly SavedProfile,
+        report: readonly Profiling.AllocationReport
+    ) result: AllocationPlaces {
+        result = AllocationPlaces { places = List[AllocationPlace].new(), problems = "" }
+        calls: CallPlaces = CallPlaces.of(profile)
+        numbers: Map[String, Int] = Map[String, Int].new()
+
+        report.sites.view().for_each((site) {
+            place: CallPlace = calls.find(site.call)
+            key: String = $"{place} {place.source} {site.type}"
+
+            if numbers.read(key) -> known: readonly Int {
+                result.places.get(known).amounts.add(site)
+            } else {
+                numbers.add(key, result.places.get_count())
+                result.places.add(AllocationPlace { place = place, amounts = site })
+            }
+        })
+
+        result.places.sort_by((a, b) =>
+                if a.amounts.in_use_bytes != b.amounts.in_use_bytes
+                    then a.amounts.in_use_bytes > b.amounts.in_use_bytes
+                else a.amounts.taken_bytes > b.amounts.taken_bytes)
+        result.problems = calls.write_problems()
+    }
+
+    @format: function (self: readonly AllocationPlaces, out: ref Formatter) nothing {
+        if self.places.get_count() == 0 {
+            out.write("No allocation was noted.\n")
+            return
+        }
+
+        width: Int = 8
+        shown: Int = self.places.get_count().min(MOST_SHOWN)
+
+        self.places.view_range(Range.of(0, shown)).for_each((place) {
+            width = width.max(Terminal.width($"{place.place}"))
+        })
+
+        width = width.min(56)
+        out.write($"{Terminal.pad("where", width)}")
+        out.write("         now     taken     lived  never written  type\n")
+
+        self.places.view_range(Range.of(0, shown)).for_each((place) {
+            amounts: readonly Profiling.AllocationSite = ref place.amounts
+            out.write($"{Terminal.pad($"{Terminal.truncate($"{place.place}", width)}", width)}")
+            write_right(ref out, $"{bytes_text(amounts.in_use_bytes)}", 12)
+            write_right(ref out, $"{count_text(amounts.taken)}", 10)
+            write_right(ref out, $"{time_text(amounts.lived)}", 10)
+            write_right(ref out, $"{bytes_text(amounts.never_written)}", 15)
+            out.write($"  {amounts.type_name()}\n")
+        })
+
+        if shown < self.places.get_count() {
+            out.write($"and {self.places.get_count() - shown} more\n")
+        }
+
+        out.write(self.problems)
+    }
+}
+
+/// What one function allocated of one type.
+AllocationPlace: structure {
+    place: CallPlace
+    /// How much. Its call is one of those that are added up here.
+    amounts: Profiling.AllocationSite
+}
+
+private {
+    MOST_SHOWN: Int => 30
+}

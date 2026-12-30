@@ -4,6 +4,7 @@ using Standard.Profiling as Profiling
 
 draw_everything: function () nothing {}
 search: function () nothing {}
+load_level: function () nothing {}
 
 main: function () nothing {
     level: Int = 3

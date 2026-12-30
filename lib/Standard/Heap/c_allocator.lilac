@@ -16,19 +16,19 @@ CAllocator: structure {
             say_type(@type_name(T), @size_of(T))
         }
 
-        allocation = self.allocate_raw(@size_of(T), @align_of(T))
-        @write(allocation, value)
+        allocation = self.allocate_raw(@size_of(T), @align_of(T)) as ref T
+        @write(ref allocation, value)
     }
 
     /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
     unsafe_destroy[T]: function (self, allocation: ref T) nothing {
-        @drop(allocation)
+        @drop(ref allocation)
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             say_type(@type_name(T), @size_of(T))
         }
 
-        self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
+        self.free_raw(ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
@@ -38,7 +38,7 @@ CAllocator: structure {
             say_type(@type_name(T), @size_of(T))
         }
 
-        self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
+        self.free_raw(ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
@@ -68,9 +68,9 @@ CAllocator: structure {
 
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
-                memory.base() as ref unknown, 
-                array_size(@size_of(T), memory.get_count()), 
-                array_size(@size_of(T), new_count), 
+                ref memory.base() as ref unknown,
+                array_size(@size_of(T), memory.get_count()),
+                array_size(@size_of(T), new_count),
                 @align_of(T)
             ) as ref T,
             new_count
@@ -85,8 +85,8 @@ CAllocator: structure {
         }
 
         self.free_raw(
-            memory.base() as ref unknown, 
-            array_size(@size_of(T), memory.get_count()), 
+            ref memory.base() as ref unknown,
+            array_size(@size_of(T), memory.get_count()),
             @align_of(T)
         )
     }
@@ -107,6 +107,10 @@ CAllocator: structure {
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_plain_taken(c_place, "C allocator", size, size)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_taken(allocation, size, 0x0)
+            }
         }
     }
 
@@ -126,6 +130,12 @@ CAllocator: structure {
             allocation = empty_allocation(alignment)
             return
         }
+
+        // Before that gives it back, and another thread gets it.
+        if @atomic_load_relaxed_32(ref noting) != 0x0 {
+            note_resizes(memory)
+        }
+
         allocation = C.realloc(memory, new_size as @bit_native)
         if @ptr_to_address(allocation) == 0x0 {
             @panic("Out of memory.")
@@ -133,6 +143,10 @@ CAllocator: structure {
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_plain_resized(c_place, "C allocator", old_size, new_size, new_size - old_size)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_taken(allocation, new_size, 0x0)
+            }
         }
 
         // `realloc` leaves what it adds unset.
@@ -151,6 +165,10 @@ CAllocator: structure {
         }
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_plain_given(c_place, "C allocator", size, size)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_given(memory)
+            }
         }
 
         C.free(memory)

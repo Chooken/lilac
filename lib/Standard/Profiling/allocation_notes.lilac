@@ -1,0 +1,606 @@
+// Who allocates. One allocation in so many bytes is noted, by chance: a countdown drawn from an
+// exponential distribution, as TCMalloc and jemalloc do. So one of `size` bytes is taken with the
+// chance `1 - e^(-size / distance)`, and counts for as many as that says. Each is corrected by itself,
+// before anything is added up. With a distance of 1 every one is noted and counts for itself.
+//
+// Noted ones are in a table by their address until they are given back. All that is known of one place
+// in the code and one type is a site. Both tables are behind `blocks_lock`, and grow by moving.
+
+using Standard
+using Standard.Os as Os
+using Standard.Sync as Sync
+
+private {
+    /// An allocation that was noted and is still there.
+    NotedBlock: structure {
+        /// 0 for an empty place.
+        address: @bit_native
+        size: Int
+        owner: @bit_native
+
+        /// How many allocations it stands for.
+        weight: Float64
+        /// When: `now`.
+        taken: Int
+        site: @bit32
+
+        /// The number of the thread that took it.
+        thread: @bit32
+    }
+
+    /// What was allocated at one place in the code, of one type. All are estimates but `noted`.
+    NotedSite: structure {
+        call: @bit32
+        /// The number of the type's name, 0 for memory that no type was said of.
+        name: @bit32
+        noted: Int
+        taken: Float64
+        taken_bytes: Float64
+        given: Float64
+        given_bytes: Float64
+
+        /// How many of those were given back by another thread.
+        elsewhere: Float64
+
+        /// The nanoseconds that those given back were there, together, and the longest.
+        lived: Float64
+        longest: Int
+    }
+
+    /// What one thread took and gave back, in bytes.
+    NotedThread: structure {
+        taken: Float64
+        given: Float64
+
+        /// What others gave back of what it took.
+        given_elsewhere: Float64
+    }
+
+    /// Lengths of life: less than 1 microsecond, less than 4, and so on, each four times as long. The
+    /// last one has the rest: more than an hour.
+    LIFE_GROUPS: Int => 18
+
+    AllocationNotes: structure {
+        /// The bytes between two that are noted, on average.
+        distance: Int
+
+        blocks: @bit_native
+        block_count: Int
+        block_room: Int
+
+        sites: @bit_native
+        site_count: Int
+        site_room: Int
+        /// Twice as many numbers of sites, each at the place that its call and name lead to.
+        site_slots: @bit_native
+
+        threads: @bit_native
+
+        /// What there was no memory to note.
+        missed: Int
+        lives: @array(@bit64, 18)
+    }
+
+    allocation_notes: AllocationNotes
+    blocks_lock: Sync.RawMutex
+
+    /// Where chance goes on.
+    note_chance: @bit64 = 0x0
+
+    notes: function () ref AllocationNotes =>
+        ref allocation_notes as ref unknown as ref AllocationNotes
+
+    /// More threads than that share the last place.
+    MOST_NOTED_THREADS: Int => 4096
+    THREAD_NOTES_SIZE: Int => MOST_NOTED_THREADS * @size_of(NotedThread)
+    FIRST_BLOCKS: Int => 0x1000
+    FIRST_SITES: Int => 0x400
+
+    begin_allocations: function (distance: Int) has_begun: Bool {
+        notes() = AllocationNotes {
+            distance = distance
+            blocks = map_notes(FIRST_BLOCKS * @size_of(NotedBlock))
+            block_count = 0
+            block_room = FIRST_BLOCKS
+            sites = map_notes(FIRST_SITES * @size_of(NotedSite))
+            site_count = 0
+            site_room = FIRST_SITES
+            site_slots = map_notes(FIRST_SITES * 8)
+            threads = map_notes(THREAD_NOTES_SIZE)
+            missed = 0
+            lives = @array(@bit64, 18) {}
+        }
+
+        has_begun = notes().blocks != 0x0
+            and notes().sites != 0x0
+            and notes().site_slots != 0x0
+            and notes().threads != 0x0
+
+        if not has_begun {
+            end_allocations()
+            return
+        }
+
+        filter: ref @array(@bit32, 0x4000) =
+            ref noted_filter as ref unknown as ref @array(@bit32, 0x4000)
+        filter = @array(@bit32, 0x4000) {}
+        @atomic_store_relaxed_64(ref note_chance as ref unknown as ref @bit64, now_ticks())
+        @atomic_add_relaxed_32(ref countdown_round as ref unknown as ref @bit32, 0x1)
+    }
+
+    end_allocations: function () nothing {
+        unmap_table(notes().blocks, notes().block_room * @size_of(NotedBlock))
+        unmap_table(notes().sites, notes().site_room * @size_of(NotedSite))
+        unmap_table(notes().site_slots, notes().site_room * 8)
+        unmap_table(notes().threads, THREAD_NOTES_SIZE)
+        notes().blocks = 0x0
+        notes().sites = 0x0
+        notes().site_slots = 0x0
+        notes().threads = 0x0
+    }
+
+    unmap_table: function (address: @bit_native, bytes: Int) nothing {
+        if address != 0x0 {
+            unmap_notes(address, bytes)
+        }
+    }
+
+    // By chance.
+
+    /// A number of 64 bits, any as likely as another. (SplitMix64.)
+    draw: function () drawn: @bit64 {
+        before: @bit64 = @atomic_add_relaxed_64(
+            ref note_chance as ref unknown as ref @bit64,
+            0x9E3779B97F4A7C15
+        )
+        drawn = @i_mul_64(
+            @bit_xor_64(before, @bit_shift_right_u_64(before, 0x1E)),
+            0xBF58476D1CE4E5B9
+        )
+        drawn = @i_mul_64(
+            @bit_xor_64(drawn, @bit_shift_right_u_64(drawn, 0x1B)),
+            0x94D049BB133111EB
+        )
+        drawn = @bit_xor_64(drawn, @bit_shift_right_u_64(drawn, 0x1F))
+    }
+
+    /// More than 0, and at most 1.
+    draw_part: function () part: Float64 {
+        drawn: Uint64 = @bit_shift_right_u_64(draw(), 0xB)
+        // 2^53.
+        part = (drawn + 1).to_float64_rounded() / 9007199254740992.0
+    }
+
+    /// How many bytes until the next one is noted.
+    draw_distance: function () bytes: Int {
+        bytes = 0
+
+        if notes().distance > 1 {
+            bytes = (-Float64.ln(draw_part()) * notes().distance as Float64).to_int_truncated()
+        }
+    }
+
+    /// How many allocations of `size` bytes one that was noted stands for.
+    weight_of: function (size: Int) weight: Float64 {
+        weight = 1.0
+
+        if notes().distance > 1 {
+            part: Float64 = (size + 1) as Float64 / notes().distance as Float64
+            // 1 - e^(-part), without what a small one would lose.
+            weight = -1.0 / Float64.exp_m1(-part)
+        }
+    }
+
+    // What `Standard` tells.
+
+    note_block: function (address: @bit_native, size: Int, owner: @bit_native) nothing {
+        said: TypeSaid = counted_type(size)
+
+        if is_quiet or not enter_notes() {
+            return
+        }
+
+        round: @bit32 = @atomic_load_relaxed_32(ref countdown_round)
+
+        if countdown.round != round {
+            // This thread's first one.
+            countdown = Countdown { left = draw_distance() - (size + 1), round = round }
+
+            if countdown.left > 0 {
+                leave_notes()
+                return
+            }
+        }
+
+        countdown.left = draw_distance()
+
+        name: @bit32 = 0x0
+
+        if said.name != 0x0 {
+            text: ref unknown = @address_to_ptr(said.name)
+            name = find_name(bytes_of(text, said.length), bytes_of(text, 0))
+        }
+
+        block: NotedBlock = NotedBlock {
+            address = address
+            size = size
+            owner = owner
+            weight = weight_of(size)
+            taken = now()
+            site = 0x0
+            thread = own_number()
+        }
+
+        call: @bit32 = own_call()
+        blocks_lock.lock_briefly()
+
+        // Nobody said that what lay there went, such as memory that C freed.
+        remove_block(address, 0x0, block.taken)
+        add_block(block, call, name)
+        blocks_lock.unlock()
+        leave_notes()
+    }
+
+    note_block_gone: function (address: @bit_native) nothing {
+        if not enter_notes() {
+            return
+        }
+
+        thread: @bit32 = own_number()
+        moment: Int = now()
+        blocks_lock.lock_briefly()
+        remove_block(address, thread, moment)
+        blocks_lock.unlock()
+        leave_notes()
+    }
+
+    /// As if it had never been: it is noted again with another size.
+    note_block_undone: function (address: @bit_native) nothing {
+        if not enter_notes() {
+            return
+        }
+
+        blocks_lock.lock_briefly()
+
+        if find_block(address) -> index: Int {
+            block: NotedBlock = block_place(index)
+            bytes: Float64 = block.weight * block.size as Float64
+            site: ref NotedSite = ref site_at(block.site)
+            site.taken -= block.weight
+            site.taken_bytes -= bytes
+            thread_notes(block.thread).taken -= bytes
+            take_out_block(index)
+        }
+
+        blocks_lock.unlock()
+        leave_notes()
+    }
+
+    /// All that is noted of one owner goes. It looks at each noted allocation, which are few unless
+    /// every one is noted.
+    note_owner_gone: function (owner: @bit_native) nothing {
+        if not enter_notes() {
+            return
+        }
+
+        thread: @bit32 = own_number()
+        moment: Int = now()
+        blocks_lock.lock_briefly()
+
+        index: Int = 0
+        loop if index < notes().block_room {
+            block: readonly NotedBlock = ref block_place(index)
+
+            if block.address != 0x0 and block.owner == owner {
+                // Another one may move to its place.
+                remove_block(block.address, thread, moment)
+            } else {
+                index += 1
+            }
+        }
+
+        blocks_lock.unlock()
+        leave_notes()
+    }
+
+    // The tables. `blocks_lock` is held.
+
+    block_place: function (index: Int) block: ref NotedBlock {
+        offset: Int = index * @size_of(NotedBlock)
+        block = @address_to_ptr(at_offset(notes().blocks, offset)) as ref NotedBlock
+    }
+
+    /// Where a block belongs, of a power of two places.
+    home_of: function (address: @bit_native, room: Int) index: Int {
+        mixed: @bit_native = @i_mul_native(
+            @bit_shift_right_u_native(address, 0x3),
+            0x9E3779B1
+        )
+        folded: @bit_native = @bit_xor_native(mixed, @bit_shift_right_u_native(mixed, 0xF))
+        index = @bit_and_native(folded, (room - 1) as @bit_native) as Int
+    }
+
+    add_block: function (block: NotedBlock, call: @bit32, name: @bit32) nothing {
+        has_room: Bool = notes().block_count * 4 < notes().block_room * 3 or grow_blocks()
+        number: @bit32 = if has_room then site_number(call, name) else 0x0
+
+        if number == 0x0 {
+            notes().missed += 1
+            return
+        }
+
+        site: ref NotedSite = ref site_at(number)
+        site.noted += 1
+        site.taken += block.weight
+        site.taken_bytes += block.weight * block.size as Float64
+        thread_notes(block.thread).taken += block.weight * block.size as Float64
+
+        noted: NotedBlock = block
+        noted.site = number
+        put_block(noted)
+        notes().block_count += 1
+
+        count: ref @bit32 = ref filter_place(block.address)
+        @atomic_store_relaxed_32(ref count, @i_add_32(count, 0x1))
+    }
+
+    put_block: function (block: NotedBlock) nothing {
+        index: Int = home_of(block.address, notes().block_room)
+        loop if block_place(index).address != 0x0 {
+            index = (index + 1) % notes().block_room
+        }
+
+        block_place(index) = block
+    }
+
+    grow_blocks: function () has_room: Bool {
+        old: @bit_native = notes().blocks
+        old_room: Int = notes().block_room
+        pages: @bit_native = map_notes(old_room * 2 * @size_of(NotedBlock))
+        has_room = pages != 0x0
+
+        if not has_room {
+            return
+        }
+
+        notes().blocks = pages
+        notes().block_room = old_room * 2
+
+        index: Int = 0
+        loop if index < old_room {
+            block: NotedBlock =
+                @address_to_ptr(at_offset(old, index * @size_of(NotedBlock))) as ref NotedBlock
+
+            if block.address != 0x0 {
+                put_block(block)
+            }
+
+            index += 1
+        }
+
+        unmap_notes(old, old_room * @size_of(NotedBlock))
+    }
+
+    /// Takes out the one at `address`, if there is one, which `thread` gave back. 0 is for one that
+    /// nobody was seen to give back.
+    remove_block: function (address: @bit_native, thread: @bit32, moment: Int) nothing {
+        if find_block(address) -> index: Int {
+            count_gone(block_place(index), thread, moment)
+            take_out_block(index)
+        }
+    }
+
+    /// Where the one at `address` is.
+    find_block: function (address: @bit_native) index: Int else nothing {
+        index = home_of(address, notes().block_room)
+
+        loop if block_place(index).address != address {
+            if block_place(index).address == 0x0 {
+                fail
+            }
+
+            index = (index + 1) % notes().block_room
+        }
+    }
+
+    take_out_block: function (index: Int) nothing {
+        room: Int = notes().block_room
+        address: @bit_native = block_place(index).address
+        notes().block_count -= 1
+
+        // Those after it that belong further ahead move up, so that no search ends early.
+        hole: Int = index
+
+        next: Int = (index + 1) % room
+        loop if block_place(next).address != 0x0 {
+            home: Int = home_of(block_place(next).address, room)
+
+            if (next - home + room) % room >= (next - hole + room) % room {
+                block_place(hole) = block_place(next)
+                hole = next
+            }
+
+            next = (next + 1) % room
+        }
+
+        block_place(hole).address = 0x0
+        count: ref @bit32 = ref filter_place(address)
+        @atomic_store_relaxed_32(ref count, @i_sub_32(count, 0x1))
+    }
+
+    count_gone: function (block: NotedBlock, thread: @bit32, moment: Int) nothing {
+        bytes: Float64 = block.weight * block.size as Float64
+        site: ref NotedSite = ref site_at(block.site)
+        site.given += block.weight
+        site.given_bytes += bytes
+
+        if thread != 0x0 and thread != block.thread {
+            site.elsewhere += block.weight
+            thread_notes(block.thread).given_elsewhere += bytes
+        }
+
+        if thread != 0x0 {
+            thread_notes(thread).given += bytes
+        }
+
+        lived: Int = (moment - block.taken).max(0)
+        site.lived += block.weight * lived as Float64
+        site.longest = site.longest.max(lived)
+
+        lives: ref @bit64 = ref @array_at(ref notes().lives, life_group(lived) as @bit_native)
+        sum: Float64 = @bits_to_fbit_64(lives) as Float64 + block.weight
+        lives = @fbit_to_bits_64(sum as @fbit64)
+    }
+
+    life_group: function (nanos: Int) group: Int {
+        group = 0
+
+        limit: Int = 1000
+        loop if nanos >= limit and group < LIFE_GROUPS - 1 {
+            limit *= 4
+            group += 1
+        }
+    }
+
+    site_at: function (number: @bit32) site: ref NotedSite {
+        offset: Int = (number_as_int(number) - 1) * @size_of(NotedSite)
+        site = @address_to_ptr(at_offset(notes().sites, offset)) as ref NotedSite
+    }
+
+    site_slot: function (index: Int) slot: ref @bit32 {
+        slot = @address_to_ptr(at_offset(notes().site_slots, index * 4)) as ref @bit32
+    }
+
+    /// The number of a site, a new one if need be. 0 when there is no memory.
+    site_number: function (call: @bit32, name: @bit32) number: @bit32 {
+        slot: Int = find_site(call, name)
+        number = site_slot(slot)
+
+        if number != 0x0 {
+            return
+        }
+
+        if notes().site_count == notes().site_room {
+            if not grow_sites() {
+                return
+            }
+
+            slot = find_site(call, name)
+        }
+
+        notes().site_count += 1
+        number = @truncate(notes().site_count as @bit_native)
+        site_slot(slot) = number
+
+        @write(
+            ref site_at(number),
+            NotedSite {
+                call = call
+                name = name
+                noted = 0
+                taken = 0.0
+                taken_bytes = 0.0
+                given = 0.0
+                given_bytes = 0.0
+                elsewhere = 0.0
+                lived = 0.0
+                longest = 0
+            }
+        )
+    }
+
+    /// The slot of a site, or the empty one where it belongs.
+    find_site: function (call: @bit32, name: @bit32) slot: Int {
+        slots: Int = notes().site_room * 2
+        both: @bit64 = @bit_or_64(@bit_shift_left_64(@extend_zero(call), 0x20), @extend_zero(name))
+        mixed: @bit64 = @i_mul_64(both, 0x9E3779B97F4A7C15)
+        slot = (@bit_shift_right_u_64(mixed, 0x20) as Int64).to_int_wrapping() % slots
+
+        loop {
+            number: @bit32 = site_slot(slot)
+
+            if number == 0x0 or site_at(number).call == call and site_at(number).name == name {
+                return
+            }
+
+            slot = (slot + 1) % slots
+        }
+    }
+
+    grow_sites: function () has_room: Bool {
+        room: Int = notes().site_room
+        larger: @bit_native = map_notes(room * 2 * @size_of(NotedSite))
+        slots: @bit_native = map_notes(room * 2 * 8)
+        has_room = larger != 0x0 and slots != 0x0
+
+        if not has_room {
+            unmap_table(larger, room * 2 * @size_of(NotedSite))
+            unmap_table(slots, room * 2 * 8)
+            return
+        }
+
+        @memcpy(
+            @address_to_ptr(larger),
+            @address_to_ptr(notes().sites),
+            room * @size_of(NotedSite)
+        )
+        unmap_notes(notes().sites, room * @size_of(NotedSite))
+        unmap_notes(notes().site_slots, room * 8)
+        notes().sites = larger
+        notes().site_slots = slots
+        notes().site_room = room * 2
+
+        number: Int = 1
+        loop if number <= notes().site_count {
+            short: @bit32 = @truncate(number as @bit_native)
+            site_slot(find_site(site_at(short).call, site_at(short).name)) = short
+            number += 1
+        }
+    }
+
+    thread_notes: function (number: @bit32) thread: ref NotedThread {
+        index: Int = number_as_int(number).min(MOST_NOTED_THREADS - 1)
+        thread = @address_to_ptr(
+            at_offset(notes().threads, index * @size_of(NotedThread))
+        ) as ref NotedThread
+    }
+
+    // What was never written.
+
+    /// How far back from its end one block is looked at, and all together.
+    MOST_LOOKED_AT: Int => 0x100000
+    MOST_LOOKED_AT_ALL: Int => 0x10000000
+
+    /// How many bytes at the end of a block are still as the allocator gave them out, which is zero.
+    /// At most `MOST_LOOKED_AT`. The program may write there meanwhile: then it is one or the other.
+    zeros_at_end: function (address: @bit_native, size: Int) zeros: Int {
+        zeros = 0
+
+        end: @bit_native = at_offset(address, size)
+
+        rest: Int = @bit_and_native(end, 0x7) as Int
+        loop if zeros < rest and zeros < size {
+            byte: @bit8 = @load_u8(
+                @address_to_ptr(@i_sub_native(end, (zeros + 1) as @bit_native)) as ref @bit8,
+                0x0
+            )
+
+            if byte != 0x0 {
+                return
+            }
+
+            zeros += 1
+        }
+
+        loop if zeros + 8 <= size.min(MOST_LOOKED_AT) {
+            place: @bit_native = @i_sub_native(end, (zeros + 8) as @bit_native)
+            word: ref @bit64 = @address_to_ptr(place) as ref @bit64
+
+            if @atomic_load_relaxed_64(ref word) != 0x0 {
+                return
+            }
+
+            zeros += 8
+        }
+    }
+}

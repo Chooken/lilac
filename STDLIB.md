@@ -208,6 +208,12 @@ Where a program's time goes, by names that you give.
   `NumberReport` for each number, a `FileReport` for each file the threads worked in, and a `RecorderUse`, what measuring cost.
 - **`samples_per_second`** in the `RecordingOptions` has it look where every thread is, about a thousand times a second, with who called whom. The
   timeline then has `ThreadSample`s, the `SampledCall`s they are in and the `CodeFile`s of those, and `SamplerUse` says what that cost.
+- **`bytes_per_allocation_sample`** has it note who allocates: one allocation in about so many bytes, or each one for 1. **`recording.allocations()`** is an
+  `AllocationReport`: an `AllocationSite` for each place and type, with how much was taken, what is still there, how long it lived and how much of it was
+  never written, a `ThreadAllocations` for each thread, and a `LifeGroup` for each length of life. `since` says what changed.
+- **`watches_waits`** has it note who waits for a lock, a channel, a signal, a thread, a file or by its own wish (`WaitKind`). **`recording.waits()`** is a `WaitReport`:
+  a `WaitPlace` for each lock and so on, with who kept the others waiting (`WaitBlame`), and a `ThreadWaits` for each thread. The timeline has each `ThreadWait` and
+  `ThreadWake`.
 - **`recording.timeline()`** is everything in order, for a program that draws it: a `Timeline` of `TimelinePart`s with a `PartName`,
   `TimelineTrack`s, `TimelineFrame`s and `TimelineNumber`s.
 - **A library that `Runtime.load` loaded** records with its program: what it measures is in the program's recording. `SharedRecorder`, `use_recorder` and

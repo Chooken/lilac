@@ -338,6 +338,8 @@ test "the newest is kept when the memory is full, and what is open stays right" 
             most_memory = 0x200000
             watches_memory = true
             samples_per_second = 0
+            bytes_per_allocation_sample = 0
+            watches_waits = false
         })
 
     _around: Profiling.Part = Profiling.measure("all of it")
@@ -368,6 +370,8 @@ test "the slowest frames are kept whole when the memory is full" {
             most_memory = 0x200000
             watches_memory = true
             samples_per_second = 0
+            bytes_per_allocation_sample = 0
+            watches_waits = false
         })
 
     index: Int = 0
@@ -416,6 +420,8 @@ test "a part whose end was given up does not get another one's" {
             most_memory = 0x200000
             watches_memory = true
             samples_per_second = 0
+            bytes_per_allocation_sample = 0
+            watches_waits = false
         })
 
     around: Profiling.Part = Profiling.measure("around")

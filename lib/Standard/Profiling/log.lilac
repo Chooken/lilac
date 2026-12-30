@@ -121,6 +121,11 @@ private {
     /// for one. `prepare_to_hold` comes first, since a contained thread may end there.
     claim_log: function () is_claimed: Bool {
         prepare_to_hold()
+        is_claimed = claim_free_log()
+    }
+
+    /// `claim_log`, once there is room to note it.
+    claim_free_log: function () is_claimed: Bool {
         address: @bit_native = state.last_log
 
         if address == 0x0 or not is_claimed_now(address) {

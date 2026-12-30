@@ -45,6 +45,10 @@ RwLock[T]: structure {
     /// Waits until no thread writes, then reads beside any others until the
     /// guard drops.
     read: function (self: readonly RwLock[T]) guard: ReadGuard[T] {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(@type_name(RwLock[T]), @ptr_to_address(ref self.raw as ref unknown))
+        }
+
         self.raw.read()
         guard = ReadGuard[T] { lock = ref self }
     }
@@ -62,6 +66,10 @@ RwLock[T]: structure {
     /// Waits until no other thread reads or writes, then holds the lock alone
     /// until the guard drops.
     write: function (self: readonly RwLock[T]) guard: WriteGuard[T] {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(@type_name(RwLock[T]), @ptr_to_address(ref self.raw as ref unknown))
+        }
+
         self.raw.write()
         guard = WriteGuard[T] { lock = ref self }
     }
@@ -206,6 +214,10 @@ private {
                 return
             }
 
+            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                begin_noted_wait(.Lock, @ptr_to_address(ref self as ref unknown))
+            }
+
             seen: @bit32 = self.spin_for_read()
 
             loop {
@@ -214,6 +226,11 @@ private {
 
                     if found == seen {
                         self.keep(ref leave_reading)
+
+                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                            end_noted_wait(0)
+                        }
+
                         return
                     }
 
@@ -294,7 +311,15 @@ private {
             self.check_not_writer()
 
             if @atomic_compare_swap_acquire_32(ref self.state_cell(), 0x0, WRITE_LOCKED) != 0x0 {
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    begin_noted_wait(.Lock, @ptr_to_address(ref self as ref unknown))
+                }
+
                 self.write_contended()
+
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    end_noted_wait(0)
+                }
             }
 
             self.set_writer(writer_id())
@@ -405,6 +430,9 @@ private {
         /// Whoever takes the lock before the marks are off does it at its own
         /// unlock.
         wake_waiting: function (self: readonly RawRwLock, state: @bit32) nothing {
+            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                begin_wake()
+            }
 
             seen: @bit32 = state
 
@@ -434,12 +462,20 @@ private {
 
             if seen == READERS_WAITING and @atomic_compare_swap_relaxed_32(ref self.state_cell(), seen, 0x0) == seen {
                 Os.wake_all(ref self.state)
+
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    note_woke(@ptr_to_address(ref self as ref unknown))
+                }
             }
         }
 
         wake_writer: function (self: readonly RawRwLock) nothing {
             @atomic_add_release_32(ref self.wakes_cell(), 0x1)
             Os.wake_one(ref self.writer_wakes)
+
+            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                note_woke(@ptr_to_address(ref self as ref unknown))
+            }
         }
 
         /// Spins while a writer holds the lock with nobody waiting (it is likely

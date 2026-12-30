@@ -156,6 +156,8 @@ test "recordings come and go while threads are at it" {
                 most_memory = 0x100000
                 watches_memory = true
                 samples_per_second = 0
+                bytes_per_allocation_sample = 0
+                watches_waits = false
             })
 
         // Some of them write their first record while this looks.
@@ -225,6 +227,8 @@ test "a log that has records of this recording is not begun again" {
                 most_memory = 0x4000000
                 watches_memory = false
                 samples_per_second = 0
+                bytes_per_allocation_sample = 0
+                watches_waits = false
             })
 
         are_hasty.set(false)
@@ -286,6 +290,8 @@ test "looking at a recording again and again needs no more memory" {
             most_memory = 0x100000
             watches_memory = false
             samples_per_second = 0
+            bytes_per_allocation_sample = 0
+            watches_waits = false
         })
 
     group: ThreadGroup[Restless] = ThreadGroup[Restless].new()

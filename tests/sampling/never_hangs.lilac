@@ -31,6 +31,9 @@ Short: structure {
 Failing: structure {
     run: function (self) nothing {
         words: List[Int] = List[Int] { 1, 2, 3 }
+
+        // So that some of them have waited, and are noted to have.
+        words.add(shared.lock().value().get_count())
         _part: Profiling.Part = Profiling.measure("fails")
         lock: Sync.Mutex[Int] = Sync.Mutex[Int].new(words.get_count())
         _guard: Sync.MutexGuard[Int] = lock.lock()
@@ -114,6 +117,8 @@ main: function () nothing {
 
     options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
     options.samples_per_second = 5000
+    options.bytes_per_allocation_sample = 1000
+    options.watches_waits = true
     recording: Profiling.Recording = Profiling.start_with(options)
     workers: ThreadGroup[Worker] = ThreadGroup[Worker].new()
 
@@ -145,6 +150,8 @@ main: function () nothing {
         }
 
         recording.report()
+        recording.allocations()
+        recording.waits()
         minutes: Int = (Profiling.now() - began) / 60000000000
 
         // So that a slow one and one that hangs look different.

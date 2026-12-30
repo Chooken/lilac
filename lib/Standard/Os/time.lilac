@@ -53,6 +53,10 @@ wall_clock_nanos: function () nanos: @bit64 {
 /// Pauses the calling thread for at least `nanos`.
 /// Doesn't do anything if unsupported.
 sleep: function (nanos: @bit64) nothing {
+    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+        begin_noted_wait(.Sleep, 0x0)
+    }
+
     match PLATFORM {
         .Windows => {
             // Whole milliseconds, rounded up, in slices `Sleep` accepts.
@@ -102,6 +106,10 @@ sleep: function (nanos: @bit64) nothing {
                 break
             }
         }
+    }
+
+    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+        end_noted_wait(0)
     }
 }
 

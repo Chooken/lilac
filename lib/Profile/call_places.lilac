@@ -1,0 +1,169 @@
+// Where a call of a profile was: the function and line of the program's own code, and not of the
+// library that it went through.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+/// A place in the program's own code that called something. In an f-string it is
+/// `load_level (level.lilac:42)`.
+CallPlace: structure {
+    /// The function's name as in the source, or its file and place where nobody knows that:
+    /// `game.exe+0x9f2a4`. "" when nothing is known.
+    name: String
+    /// The source file, and the line in it. "" and 0 when they aren't known.
+    source: String
+    line: Int
+    /// The function of `Standard` that it called there, such as `Standard.Collections.List[Int].add`. ""
+    /// for none.
+    through: String
+
+    @format: function (self: readonly CallPlace, out: ref Formatter) nothing {
+        out.write(if self.name.is_empty() then "nobody knows where" else self.name)
+
+        if self.line > 0 {
+            out.write($" ({file_name(self.source)}:{self.line})")
+        }
+    }
+}
+
+private {
+    /// How far outwards the program's own code is looked for. The recorder follows fewer calls than that,
+    /// and a file that somebody made up may have millions.
+    MOST_CALLERS: Int => 1024
+
+    /// The places of a timeline's calls. A file is read when the first call in it is asked for.
+    CallPlaces: structure {
+        calls: List[Profiling.SampledCall]
+        files: List[OpenFile]
+        known: Map[Int, CallPlace]
+
+        of: function (profile: readonly SavedProfile) places: CallPlaces {
+            places = CallPlaces {
+                calls = profile.timeline.calls
+                files = List[OpenFile].new()
+                known = Map[Int, CallPlace].new()
+            }
+
+            profile.timeline.files.view().for_each((file) {
+                places.files.add(OpenFile.of(file, profile.program.written_at))
+            })
+        }
+
+        /// The place of the call `index`, which may be -1.
+        find: function (self, index: Int) place: CallPlace {
+            if self.known.read(index) -> known: readonly CallPlace {
+                place = known
+                return
+            }
+
+            place = self.look_up(index)
+            self.known.add(index, place)
+        }
+
+        /// From the innermost call outwards, to the first function that isn't one of `Standard`'s. The
+        /// recorder's own are among those, and the system's have no name here.
+        look_up: function (self, index: Int) place: CallPlace {
+            place = CallPlace { name = "", source = "", line = 0, through = "" }
+            through: String = ""
+            nameless: String = ""
+
+            call: Int = index
+
+            steps: Int = 0
+            loop if call >= 0 and steps < MOST_CALLERS {
+                steps += 1
+                known: Profiling.SampledCall = self.calls.read(call)
+                call = known.caller
+
+                if known.file < 0 {
+                    continue
+                }
+
+                file: ref OpenFile = ref self.files.get(known.file)
+                code: List[CodePlace] = file.find(known.place)
+
+                if nameless.is_empty() and code.get_count() == 0 and not through.is_empty() {
+                    nameless = $"{file_name(file.path)}+{address_text(known.place)}"
+                }
+
+                inlined: Int = 0
+                loop if inlined < code.get_count() {
+                    found: CodePlace = code.read(inlined)
+                    inlined += 1
+                    symbols: ref Symbols = ref file.symbols.get_ref_unchecked()
+                    name: String = symbols.name(found.name)
+
+                    // What the compiler writes itself, such as what copies a value, belongs to who uses it.
+                    if name.starts_with(".") {
+                        continue
+                    }
+
+                    if name.starts_with("Standard.") {
+                        through = name
+                        place.name = name
+                        place.source = symbols.file_path(found)
+                        place.line = found.line
+                    } else if found.name != NameTable.UNKNOWN {
+                        place = CallPlace {
+                            name = name
+                            source = symbols.file_path(found)
+                            line = found.line
+                            through = through
+                        }
+
+                        return
+                    }
+                }
+            }
+
+            // Only the library's own were named, or nothing was.
+            if not nameless.is_empty() {
+                place.name = nameless
+                place.source = ""
+                place.line = 0
+                place.through = through
+            } else if place.name.is_empty() and index >= 0 {
+                place.name = self.outermost(index)
+            }
+        }
+
+        /// The call that all of it began with, by its file and place.
+        outermost: function (self: readonly CallPlaces, index: Int) text: String {
+            call: Int = index
+
+            steps: Int = 0
+            loop if self.calls.read(call).caller >= 0 and steps < MOST_CALLERS {
+                call = self.calls.read(call).caller
+                steps += 1
+            }
+
+            known: Profiling.SampledCall = self.calls.read(call)
+            text = address_text(known.place)
+
+            if known.file >= 0 {
+                text = $"{file_name(self.files.read(known.file).path)}+{text}"
+            }
+        }
+
+        /// Why names are missing, a sentence for each file.
+        write_problems: function (self: readonly CallPlaces) text: String {
+            text = ""
+
+            self.files.view().for_each((file) {
+                if file.problem.read() -> problem: readonly NameProblem {
+                    // Windows' own are without names on every computer.
+                    if self.is_first(file) {
+                        text.add($"No names for `{file_name(file.path)}`: {problem}.\n")
+                    }
+                }
+            })
+        }
+
+        /// Whether it is the program itself.
+        is_first: function (self: readonly CallPlaces, file: readonly OpenFile) is_first: Bool {
+            is_first = file.path.ends_with(".exe") or not file.path.contains(".")
+        }
+    }
+}

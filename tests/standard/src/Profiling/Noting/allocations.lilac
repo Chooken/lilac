@@ -1,0 +1,437 @@
+// Who allocates, as a recording says it. When every allocation is noted the numbers are exact, and
+// have to be those that the allocators count themselves. Which functions the places are in is tested
+// by `crates/lilac-cli/tests/sampling.rs`.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Memory
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+/// 24 bytes, as nothing else here has.
+Coin: structure {
+    a: Int
+    b: Int
+    c: Int
+
+    NEW: Coin => Coin { a = 1, b = 2, c = 3 }
+}
+
+record: function (bytes_per_sample: Int) recording: Profiling.Recording {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.bytes_per_allocation_sample = bytes_per_sample
+    recording = Profiling.start_with(options)
+}
+
+/// What a report says of the type with that name, over all places.
+of_type: function (
+    report: readonly Profiling.AllocationReport,
+    name: Format
+) found: Profiling.AllocationSite {
+    wanted: String = $"{name}"
+
+    types: List[Profiling.AllocationSite] = report.by_type()
+
+    index: Int = 0
+    loop if index < types.get_count() {
+        if types.get(index).type_name() == wanted {
+            found = types.get(index)
+            return
+        }
+
+        index += 1
+    }
+
+    @panic($"nothing says `{wanted}`")
+}
+
+/// What is there is what was taken and not given back, at each place, and in numbers that can be.
+check: function (report: readonly Profiling.AllocationReport) nothing {
+    count: Int = 0
+
+    report.sites.view().for_each((site) {
+        expect_equal(site.in_use, site.taken - site.given_back)
+        expect_equal(site.in_use_bytes, site.taken_bytes - site.given_back_bytes)
+        expect(site.in_use >= 0 and site.in_use_bytes >= 0)
+        expect(site.never_written >= 0 and site.never_written <= site.in_use_bytes)
+        expect(site.given_back_elsewhere <= site.given_back)
+        expect(site.lived <= site.lived_longest)
+        count += site.given_back
+    })
+
+    lives: Int = 0
+
+    report.lives.view().for_each((group) {
+        lives += group.count
+    })
+
+    expect_equal(lives, count)
+}
+
+/// The same as the allocators say, when all is noted.
+check_types: function (recording: readonly Profiling.Recording) nothing {
+    memory: Profiling.MemoryReport = recording.memory()
+    report: Profiling.AllocationReport = recording.allocations()
+    check(report)
+    expect_equal(report.bytes_per_sample, 1)
+    expect_equal(report.missed, 0)
+
+    memory.types.view().for_each((type) {
+        // Making a report takes lists of its own.
+        if type.name.contains("Coin") {
+            found: Profiling.AllocationSite = found_type(report, type.name)
+            expect_equal(found.taken, type.taken)
+            expect_equal(found.given_back, type.given_back)
+            expect_equal(found.in_use_bytes, type.change())
+        }
+    })
+}
+
+found_type: function (
+    report: readonly Profiling.AllocationReport,
+    name: readonly String
+) found: Profiling.AllocationSite {
+    types: List[Profiling.AllocationSite] = report.by_type()
+
+    index: Int = 0
+    loop if index < types.get_count() and types.get(index).type != name {
+        index += 1
+    }
+
+    expect_with(index < types.get_count(), $"nothing says `{name}`")
+    found = types.get(index)
+}
+
+test "each allocation is noted with its type, and how long it lived" {
+    recording: Profiling.Recording = record(1)
+    kept: List[Box[Coin]] = List[Box[Coin]].new()
+    kept.reserve(100)
+
+    index: Int = 0
+    loop if index < 100 {
+        kept.add(Box[Coin].new(Coin.NEW))
+        _gone: Box[Coin] = Box[Coin].new(Coin.NEW)
+        index += 1
+    }
+
+    sleep(20)
+    kept.remove(0)
+    found: Profiling.AllocationSite = of_type(recording.allocations(), "Coin")
+
+    expect_equal(found.taken, 200)
+    expect_equal(found.given_back, 101)
+    expect_equal(found.in_use, 99)
+    expect_equal(found.in_use_bytes, 99 * 24)
+    expect_equal(found.never_written, 0)
+    expect(found.lived_longest >= 20000000)
+    check_types(recording)
+}
+
+test "a leak of 16 bytes is all that is left of a hundred thousand" {
+    recording: Profiling.Recording = record(1)
+    leaked: List[Box[Coin]] = List[Box[Coin]].new()
+    leaked.reserve(4)
+    before: Profiling.AllocationReport = recording.allocations()
+
+    index: Int = 0
+    loop if index < 100000 {
+        _word: Box[Int] = Box[Int].new(index)
+
+        if index == 77777 {
+            leaked.add(Box[Coin].new(Coin.NEW))
+        }
+
+        index += 1
+    }
+
+    change: Profiling.AllocationReport = recording.allocations().since(before)
+    expect_equal(of_type(change, "Int").taken, 100000)
+    expect_equal(of_type(change, "Int").in_use, 0)
+    left: Int = 0
+
+    // Not even the report from before is there: that is the recorder's own.
+    change.sites.view().for_each((site) {
+        if site.in_use > 0 {
+            expect_text(site.type_name(), "Coin")
+            expect_equal(site.in_use, 1)
+            left += 1
+        }
+    })
+
+    expect_equal(left, 1)
+}
+
+test "memory that grows is given back and taken again" {
+    recording: Profiling.Recording = record(1)
+    coins: List[Coin] = List[Coin].new()
+
+    index: Int = 0
+    loop if index < 10000 {
+        coins.add(Coin.NEW)
+        index += 1
+    }
+
+    found: Profiling.AllocationSite = of_type(recording.allocations(), "Memory[Coin]")
+    expect_equal(found.in_use, 1)
+    expect(found.taken > 5)
+    expect(found.in_use_bytes >= 240000)
+    coins.clear()
+    coins.reserve(20000)
+    check_types(recording)
+}
+
+/// Gives back what another thread took.
+Taker: structure {
+    coins: List[Box[Coin]]
+
+    run: function (self) nothing {
+        self.coins.clear()
+    }
+}
+
+test "what another thread gives back is said, and of whom it was" {
+    recording: Profiling.Recording = record(1)
+    set_name("the giver")
+    coins: List[Box[Coin]] = List[Box[Coin]].new()
+
+    index: Int = 0
+    loop if index < 50 {
+        coins.add(Box[Coin].new(Coin.NEW))
+        index += 1
+    }
+
+    Thread[Taker].start(Taker { coins = @move(coins) }).join()
+    report: Profiling.AllocationReport = recording.allocations()
+    expect_equal(of_type(report, "Coin").given_back_elsewhere, 50)
+    timeline: Profiling.Timeline = recording.timeline()
+    is_found: Bool = false
+
+    report.threads.view().for_each((thread) {
+        if timeline.tracks.read(thread.track).name == "the giver" {
+            is_found = true
+            expect(thread.given_back_elsewhere >= 50 * 24)
+            expect(thread.taken_bytes >= thread.given_back_elsewhere)
+        }
+    })
+
+    expect(is_found)
+    check_types(recording)
+}
+
+test "an arena gives back all at once" {
+    recording: Profiling.Recording = record(1)
+    arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new()
+
+    index: Int = 0
+    loop if index < 10 {
+        _coin: ref Coin = ref arena.unsafe_create[Coin](Coin.NEW)
+        index += 1
+    }
+
+    expect_equal(of_type(recording.allocations(), "Coin").in_use, 10)
+    arena.unsafe_reset()
+    expect_equal(of_type(recording.allocations(), "Coin").in_use, 0)
+
+    local: Heap.LocalArena = Heap.LocalArena.new()
+    index = 0
+
+    loop if index < 10 {
+        _coin: ref Coin = ref local.unsafe_create[Coin](Coin.NEW)
+        index += 1
+    }
+
+    room: UnsafeSlice[Coin] = local.unsafe_allocate[Coin](8)
+    larger: UnsafeSlice[Coin] = local.unsafe_reallocate[Coin](room, 80)
+    expect_equal(larger.get_count(), 80)
+    expect_equal(of_type(recording.allocations(), "Coin").in_use, 11)
+    local.reset()
+    expect_equal(of_type(recording.allocations(), "Coin").in_use, 0)
+    check(recording.allocations())
+
+    {
+        short: Heap.LocalArena = Heap.LocalArena.new()
+        _coin: ref Coin = ref short.unsafe_create[Coin](Coin.NEW)
+        expect_equal(of_type(recording.allocations(), "Coin").in_use, 1)
+    }
+
+    expect_equal(of_type(recording.allocations(), "Coin").in_use, 0)
+}
+
+test "pages are noted too" {
+    recording: Profiling.Recording = record(1)
+    pages: Heap.PageAllocator = Heap.PageAllocator {}
+    coins: UnsafeSlice[Coin] = pages.unsafe_allocate[Coin](10)
+
+    coins = pages.unsafe_reallocate[Coin](coins, 20)
+    coins = pages.unsafe_reallocate[Coin](coins, 2000)
+    found: Profiling.AllocationSite = of_type(recording.allocations(), "Coin")
+
+    expect_equal(found.in_use, 1)
+    expect_equal(found.in_use_bytes, 48000)
+    pages.unsafe_deallocate[Coin](coins)
+    one: ref Coin = ref pages.unsafe_create[Coin](Coin.NEW)
+
+    pages.unsafe_destroy[Coin](ref one)
+    pages.unsafe_free[Coin](ref pages.unsafe_create[Coin](Coin.NEW))
+    check_types(recording)
+}
+
+test "room that was never used is found" {
+    recording: Profiling.Recording = record(1)
+    coins: List[Coin] = List[Coin].new()
+    coins.reserve(1000)
+
+    index: Int = 0
+    loop if index < 3 {
+        coins.add(Coin.NEW)
+        index += 1
+    }
+
+    found: Profiling.AllocationSite = of_type(recording.allocations(), "Memory[Coin]")
+    empty: Int = found.never_written / 24
+    expect_with(empty >= 997 and empty <= 1000, $"{empty} of 1000 are empty")
+
+    loop if index < 1000 {
+        coins.add(Coin.NEW)
+        index += 1
+    }
+
+    full: Profiling.AllocationSite = of_type(recording.allocations(), "Memory[Coin]")
+    expect(full.never_written < 24)
+}
+
+/// `count` lists of `size` bytes, half of which are given back.
+estimate: function (size: Int, count: Int, bytes_per_sample: Int, margin: Float) nothing {
+    recording: Profiling.Recording = record(bytes_per_sample)
+    kept: List[Memory[Byte]] = List[Memory[Byte]].new()
+    kept.reserve(count)
+
+    index: Int = 0
+    loop if index < count {
+        memory: Memory[Byte] = Memory[Byte].new(size)
+
+        if index % 2 == 0 {
+            kept.add(@move(memory))
+        }
+
+        index += 1
+    }
+
+    report: Profiling.AllocationReport = recording.allocations()
+    check_estimates(report)
+    found: Profiling.AllocationSite = of_type(report, "Memory[Uint8]")
+    taken: Float = found.taken as Float / count as Float
+    in_use: Float = found.in_use as Float / (count / 2) as Float
+
+    expect_with((taken - 1.0).abs() < margin, $"of {size}: {taken} of what was taken")
+    expect_with((in_use - 1.0).abs() < margin * 1.5, $"of {size}: {in_use} of what is there")
+    expect(found.noted < count)
+}
+
+/// `check`, where what is rounded may be off by one.
+check_estimates: function (report: readonly Profiling.AllocationReport) nothing {
+    report.sites.view().for_each((site) {
+        expect((site.in_use - site.taken + site.given_back).abs() <= 2)
+        expect((site.in_use_bytes - site.taken_bytes + site.given_back_bytes).abs() <= 2)
+    })
+}
+
+// The margins are more than six times what chance makes of it: it happens once in 500 million times.
+test "one in some bytes gives sums that are right, for small ones and for large ones" {
+    estimate(100, 100000, 4096, 0.13)
+    estimate(5000, 10000, 4096, 0.05)
+    estimate(3000, 20000, 65536, 0.22)
+}
+
+test "a recording that asks for nothing has nothing" {
+    recording: Profiling.Recording = Profiling.start()
+    _coin: Box[Coin] = Box[Coin].new(Coin.NEW)
+    report: Profiling.AllocationReport = recording.allocations()
+    expect_equal(report.bytes_per_sample, 0)
+    expect_equal(report.sites.get_count(), 0)
+    expect_equal(recording.waits().places.get_count(), 0)
+}
+
+is_over: Sync.AtomicBool = Sync.AtomicBool.new(false)
+counter: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+
+/// Allocates, waits and gives back, while recordings come and go.
+Busy: structure {
+    kept: List[Box[Coin]]
+
+    run: function (self) nothing {
+        round: Int = 0
+
+        loop if not is_over.get() {
+            self.kept.add(Box[Coin].new(Coin.NEW))
+            guard: Sync.MutexGuard[Int] = counter.lock()
+            guard.value() += self.kept.get_count()
+            guard.unlock()
+
+            if self.kept.get_count() > 300 {
+                self.kept.clear()
+            }
+
+            round += 1
+        }
+    }
+}
+
+test "recordings come and go while threads allocate and wait" {
+    is_over.set(false)
+    group: ThreadGroup[Busy] = ThreadGroup[Busy].new()
+
+    index: Int = 0
+    loop if index < 6 {
+        group.start(Busy { kept = List[Box[Coin]].new() })
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < 40 {
+        options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+        options.bytes_per_allocation_sample = if index % 2 == 0 then 1 else 2000
+        options.watches_waits = true
+        recording: Profiling.Recording = Profiling.start_with(options)
+        sleep(2)
+        report: Profiling.AllocationReport = recording.allocations()
+
+        if index % 2 == 0 {
+            check(report)
+        }
+
+        expect(recording.waits().length > 0)
+        index += 1
+    }
+
+    is_over.set(true)
+    group.join()
+}
+
+/// It panics with memory in hand.
+Failing: structure {
+    run: function (self) nothing {
+        coins: List[Box[Coin]] = List[Box[Coin]].new()
+        coins.add(Box[Coin].new(Coin.NEW))
+        large: List[Coin] = List[Coin].new()
+        large.reserve(10000)
+        @panic("on purpose")
+    }
+}
+
+test "what a contained thread had goes with it" {
+    recording: Profiling.Recording = record(1)
+
+    if ContainedThread[Failing].unsafe_start_in_own_memory(Failing {}).join() -> _job: Failing {
+        @panic("it should have failed")
+    }
+
+    report: Profiling.AllocationReport = recording.allocations()
+    expect_equal(of_type(report, "Coin").taken, 1)
+    expect_equal(of_type(report, "Coin").in_use, 0)
+    expect_equal(of_type(report, "Memory[Coin]").in_use, 0)
+}

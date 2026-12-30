@@ -161,6 +161,10 @@ private {
         get_record().held.make_room()
     }
 
+    /// Whether there is that room already, where the thread may not end.
+    has_room_to_hold: function () Bool =>
+        not is_contained() or get_record().held.count + 4 <= get_record().held.room
+
     /// Notes that this thread holds what is at `address`. `leave` is what
     /// happens to it if the thread ends in the middle of its work.
     hold: function (address: @bit_native, leave: ref LeaveHeld, kind: HeldKind) nothing {

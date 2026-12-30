@@ -45,6 +45,10 @@ Mutex[T]: structure {
     /// Waits until no other thread holds the mutex, then holds it until
     /// the guard drops.
     lock: function (self: readonly Mutex[T]) guard: MutexGuard[T] {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(@type_name(Mutex[T]), @ptr_to_address(ref self.raw as ref unknown))
+        }
+
         self.raw.lock()
         guard = MutexGuard[T] { mutex = ref self }
     }
@@ -61,7 +65,14 @@ Mutex[T]: structure {
 
     /// Like `lock`, but fails once about `nanos` nanoseconds have passed
     /// without getting the mutex.
-    lock_timeout: function (self: readonly Mutex[T], nanos: @bit64) guard: MutexGuard[T] else nothing {
+    lock_timeout: function (
+        self: readonly Mutex[T],
+        nanos: @bit64
+    ) guard: MutexGuard[T] else nothing {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(@type_name(Mutex[T]), @ptr_to_address(ref self.raw as ref unknown))
+        }
+
         if self.raw.lock_timeout(nanos) {
             guard = MutexGuard[T] { mutex = ref self }
             return

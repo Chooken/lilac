@@ -1,0 +1,437 @@
+// What the threads waited for, and who kept them waiting: a `Timeline` in, a few places out.
+
+using Standard
+using Standard.Collections
+using Standard.Terminal as Terminal
+
+/// Why a thread waited.
+WaitKind: either {
+    /// For a `Mutex`, a `ReentrantMutex` or an `RwLock` that another thread had.
+    Lock
+    /// For a `Condvar`: until another thread says that something changed. A `Semaphore`, a `Barrier`
+    /// and a `WaitGroup` wait so.
+    Signal
+    /// For something to come out of a channel, or for room in it.
+    Channel
+    /// For another thread to end.
+    Thread
+    /// Because it was told to sleep.
+    Sleep
+    /// For a file or a pipe to be read.
+    Reading
+    /// For a file or a pipe to be written.
+    Writing
+    /// For something to do, as one of a `ThreadPool`'s.
+    Work
+
+    @format: function (self: readonly WaitKind, out: ref Formatter) nothing {
+        out.write(match self {
+            .Lock => "a lock"
+            .Signal => "a signal"
+            .Channel => "a channel"
+            .Thread => "a thread's end"
+            .Sleep => "sleep"
+            .Reading => "reading"
+            .Writing => "writing"
+            .Work => "work"
+        })
+    }
+}
+
+/// A thread waited, for [RecordingOptions.watches_waits]. A wait that still goes on isn't there yet.
+ThreadWait: structure {
+    /// The index of the thread in [Timeline.tracks].
+    track: Int
+    /// When it began, in nanoseconds since the recording did, and how many nanoseconds it took.
+    began: Int
+    length: Int
+    /// How much of the time it stands for: its length, or 10 microseconds for a shorter one. Of those
+    /// one in some is noted, picked by chance, which stands for the others.
+    stands_for: Int
+    kind: WaitKind
+    /// The index of the call that waited in [Timeline.calls], -1 for unknown.
+    call: Int
+    /// What it waited for: the type of a lock or of a channel's end, or the path of a file. "" for
+    /// unknown.
+    name: String
+    /// Which lock, signal or channel, by its address. 0 for the others.
+    target: Int
+    /// How many bytes were read or written.
+    bytes: Int
+}
+
+/// A thread let others go on that waited: it unlocked, or gave a signal.
+ThreadWake: structure {
+    /// When, in nanoseconds since the recording began.
+    at: Int
+    /// The index of the thread in [Timeline.tracks].
+    track: Int
+    /// The index of the call that did it in [Timeline.calls], -1 for unknown.
+    call: Int
+    /// What the others waited for: the same as their [ThreadWait.target].
+    target: Int
+}
+
+/// What the threads waited for, and who kept them waiting. In an f-string it is a table for people:
+///
+///     print_line($"{recording.waits()}")
+///
+/// The places are calls, as a [Timeline] has them. `Profile`'s `WaitPlaces` says which functions they
+/// are in.
+WaitReport: structure {
+    /// How long a time it is about, in nanoseconds.
+    length: Int
+    /// What was waited for: each lock, signal, channel and file, and each other kind once. The one that
+    /// took the most time first, but sleep and work, which nobody loses anything by, come last.
+    places: List[WaitPlace]
+    /// The threads that waited, by [ThreadWaits.track].
+    threads: List[ThreadWaits]
+
+    /// What the threads of a [Timeline] waited for.
+    of: function (timeline: readonly Timeline) report: WaitReport {
+        report = WaitReport {
+            length = timeline.end - timeline.start
+            places = List[WaitPlace].new()
+            threads = List[ThreadWaits].new()
+        }
+
+        wakes: List[ThreadWake] = timeline.wakes
+        wakes.sort_by((a, b) => if a.target != b.target then a.target < b.target else a.at < b.at)
+        numbers: Map[String, Int] = Map[String, Int].new()
+
+        timeline.waits.view().for_each((wait) {
+            key: String = $"{number_of_kind(wait.kind)} {wait.target} {wait.name}"
+            number: Int = report.places.get_count()
+
+            if numbers.read(key) -> known: readonly Int {
+                number = known
+            } else {
+                numbers.add(key, number)
+                report.places.add(WaitPlace.new(wait))
+            }
+
+            report.places.get(number).add(wait, wakes)
+            report.add_to_thread(wait)
+        })
+
+        report.places.for_each((place) {
+            place.blamed.sort_by((a, b) => a.time > b.time)
+            place.waiting.sort_by((a, b) => a.time > b.time)
+        })
+
+        report.places.sort_by((a, b) =>
+                if a.is_idle() != b.is_idle() then b.is_idle() else a.total > b.total)
+        report.threads.sort_by((a, b) => a.track < b.track)
+    }
+
+    @format: function (self: readonly WaitReport, out: ref Formatter) nothing {
+        if self.places.get_count() == 0 {
+            out.write("No thread waited.\n")
+            return
+        }
+
+        width: Int = 4
+
+        self.places.view().for_each((place) {
+            width = width.max(Terminal.width($"{place.title()}"))
+        })
+
+        width = width.min(48)
+        out.write($"{Terminal.pad("waited for", width)}")
+        out.write("   together     times   longest  threads\n")
+
+        shown: Int = 0
+
+        self.places.view().for_each((place) {
+            if shown < MOST_PLACES_SHOWN {
+                title: String = place.title()
+                out.write($"{Terminal.pad($"{Terminal.truncate($"{title}", width)}", width)}")
+                write_right(ref out, $"{time_text(place.total)}", 11)
+                write_right(ref out, $"{place.count}", 10)
+                write_right(ref out, $"{time_text(place.longest)}", 10)
+                write_right(ref out, $"{place.threads.get_count()}", 9)
+                out.write("\n")
+            }
+
+            shown += 1
+        })
+
+        if shown > MOST_PLACES_SHOWN {
+            out.write($"and {shown - MOST_PLACES_SHOWN} more\n")
+        }
+    }
+
+    private {
+        add_to_thread: function (self, wait: ThreadWait) nothing {
+            index: Int = 0
+            loop if index < self.threads.get_count()
+                    and self.threads.read(index).track != wait.track {
+                index += 1
+            }
+
+            if index == self.threads.get_count() {
+                self.threads.add(ThreadWaits {
+                    track = wait.track
+                    times = 0
+                    kept = 0
+                    idle = 0
+                    first = wait.began
+                    last = wait.began
+                })
+            }
+
+            thread: ref ThreadWaits = ref self.threads.get(index)
+            thread.times += 1
+            thread.first = thread.first.min(wait.began)
+            thread.last = thread.last.max(wait.began + wait.length)
+
+            if is_idle_kind(wait.kind) {
+                thread.idle += wait.stands_for
+            } else {
+                thread.kept += wait.stands_for
+            }
+        }
+    }
+}
+
+/// Something that threads waited for.
+WaitPlace: structure {
+    kind: WaitKind
+    /// The type of the lock or channel, or the file's path. "" for unknown.
+    name: String
+    /// Which lock, signal or channel, by its address. 0 for the others. Another one may have lain at the
+    /// same address earlier.
+    target: Int
+    /// How many times it was waited for. An estimate where many waits were short.
+    count: Int
+    /// How many nanoseconds, over all threads.
+    total: Int
+    /// The longest single wait, in nanoseconds.
+    longest: Int
+    /// How many bytes were read or written, by the waits that were noted.
+    bytes: Int
+    /// The threads that waited, by their index in [Timeline.tracks].
+    threads: List[Int]
+    /// Who kept them waiting, the one that took the most time first. For a lock: who had it, and the
+    /// place is where that one unlocked. For a signal and a channel: who ended the wait. A
+    /// [WaitBlame.track] of -1 is for what nobody knows.
+    blamed: List[WaitBlame]
+    /// Where they waited, the place that took the most time first. The [WaitBlame.track] is who waited.
+    waiting: List[WaitBlame]
+
+    /// What it is, for people: `a lock: Mutex[Int]`.
+    title: function (self: readonly WaitPlace) String =>
+        if self.name.is_empty() then $"{self.kind}"
+        else if self.bytes > 0 then $"{self.kind}: {self.name}"
+        else $"{self.kind}: {short_type(self.name)}"
+
+    /// Whether nobody loses anything by it: a thread that sleeps, or that has nothing to do.
+    is_idle: function (self: readonly WaitPlace) Bool => is_idle_kind(self.kind)
+
+    private {
+        new: function (wait: readonly ThreadWait) WaitPlace => WaitPlace {
+            kind = wait.kind
+            name = wait.name
+            target = wait.target
+            count = 0
+            total = 0
+            longest = 0
+            bytes = 0
+            threads = List[Int].new()
+            blamed = List[WaitBlame].new()
+            waiting = List[WaitBlame].new()
+        }
+
+        add: function (self, wait: ThreadWait, wakes: readonly List[ThreadWake]) nothing {
+            // A short one stands for as many as fit in the time.
+            times: Int = if wait.stands_for > wait.length then wait.stands_for / wait.length.max(1)
+                else 1
+            self.count += times
+            self.total += wait.stands_for
+            self.longest = self.longest.max(wait.length)
+            self.bytes += wait.bytes
+
+            if not self.threads.contains(wait.track) {
+                self.threads.add(wait.track)
+            }
+
+            blame(ref self.waiting, wait.track, wait.call, wait.stands_for)
+
+            if wait.target != 0 {
+                self.add_blame(wait, wakes)
+            }
+        }
+
+        /// Until the first one unlocked, that one had it. From then on it was the next one that unlocked,
+        /// who had come before this thread. What is left after the last one is the time to wake up.
+        add_blame: function (self, wait: ThreadWait, wakes: readonly List[ThreadWake]) nothing {
+            index: Int = first_wake(wakes, wait.target, wait.began)
+            end: Int = wakes.get_count().min(index + MOST_WAKES_OF_ONE)
+            until: Int = wait.began + wait.length
+            from: Int = wait.began
+            last: Int = -1
+
+            loop if index < end {
+                wake: ThreadWake = wakes.read(index)
+
+                if wake.target != wait.target or wake.at > until {
+                    break
+                }
+
+                if wake.track != wait.track {
+                    if self.kind == .Lock and wait.stands_for == wait.length {
+                        blame(ref self.blamed, wake.track, wake.call, wake.at - from)
+                        from = wake.at
+                    }
+
+                    last = index
+                }
+
+                index += 1
+            }
+
+            if last < 0 {
+                blame(ref self.blamed, -1, -1, wait.stands_for)
+            } else if from == wait.began {
+                // A signal, or a short wait that stands for others: whoever ended it.
+                wake: ThreadWake = wakes.read(last)
+                blame(ref self.blamed, wake.track, wake.call, wait.stands_for)
+            }
+        }
+    }
+}
+
+/// A place in the code and a thread that was there, and how much of a wait that was.
+WaitBlame: structure {
+    /// The index of the thread in [Timeline.tracks], -1 for unknown.
+    track: Int
+    /// The index of the call in [Timeline.calls], -1 for unknown.
+    call: Int
+    /// How many nanoseconds.
+    time: Int
+    /// How many times.
+    times: Int
+}
+
+/// How long one thread waited.
+ThreadWaits: structure {
+    /// The index of the thread in [Timeline.tracks].
+    track: Int
+    /// How many waits were noted.
+    times: Int
+    /// How many nanoseconds others kept it waiting.
+    kept: Int
+    /// How many it slept, or had nothing to do as one of a pool's threads.
+    idle: Int
+    /// When its first wait began, and when its last one was over.
+    first: Int
+    last: Int
+
+    /// How many nanoseconds it went on for between two waits, on average. When a pool's threads only have
+    /// some microseconds, their tasks are too small to be worth sharing out.
+    get_average_stretch: function (self: readonly ThreadWaits) Int =>
+        (self.last - self.first - self.kept - self.idle).max(0) / self.times.max(1)
+}
+
+private {
+    MOST_PLACES_SHOWN: Int => 20
+
+    /// How many places a list of blames keeps apart, and how many wakes are looked at for one wait. No
+    /// program has as many, but a file that somebody made up may, and would take hours to read.
+    MOST_BLAMES: Int => 1000
+    MOST_WAKES_OF_ONE: Int => 10000
+
+    is_idle_kind: function (kind: WaitKind) Bool => match kind {
+        .Sleep => true
+        .Work => true
+    } else false
+
+    /// As `WaitReason`, and in every profile.
+    number_of_kind: function (kind: WaitKind) Int => match kind {
+        .Lock => 1
+        .Signal => 2
+        .Channel => 3
+        .Thread => 4
+        .Sleep => 5
+        .Reading => 6
+        .Writing => 7
+        .Work => 8
+    }
+
+    kind_of_number: function (number: Int) kind: WaitKind else nothing {
+        match number {
+            1 => {
+                kind = .Lock
+            }
+            2 => {
+                kind = .Signal
+            }
+            3 => {
+                kind = .Channel
+            }
+            4 => {
+                kind = .Thread
+            }
+            5 => {
+                kind = .Sleep
+            }
+            6 => {
+                kind = .Reading
+            }
+            7 => {
+                kind = .Writing
+            }
+            8 => {
+                kind = .Work
+            }
+        } else {
+            fail
+        }
+    }
+
+    blame: function (list: ref List[WaitBlame], track: Int, call: Int, time: Int) nothing {
+        index: Int = 0
+        loop if index < list.get_count() {
+            known: ref WaitBlame = ref list.get(index)
+
+            if known.track == track and known.call == call {
+                known.time += time
+                known.times += 1
+                return
+            }
+
+            index += 1
+        }
+
+        if index > MOST_BLAMES {
+            list.get(MOST_BLAMES).time += time
+            list.get(MOST_BLAMES).times += 1
+            return
+        }
+
+        if index == MOST_BLAMES {
+            list.add(WaitBlame { track = -1, call = -1, time = time, times = 1 })
+            return
+        }
+
+        list.add(WaitBlame { track = track, call = call, time = time, times = 1 })
+    }
+
+    /// The index of the first one for `target` that isn't before `moment`. They are by target, and in
+    /// each by when they were.
+    first_wake: function (wakes: readonly List[ThreadWake], target: Int, moment: Int) index: Int {
+        index = 0
+
+        end: Int = wakes.get_count()
+        loop if index < end {
+            middle: Int = index + (end - index) / 2
+            wake: ThreadWake = wakes.read(middle)
+
+            if wake.target < target or wake.target == target and wake.at < moment {
+                index = middle + 1
+            } else {
+                end = middle
+            }
+        }
+    }
+}

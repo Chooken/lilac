@@ -3628,6 +3628,21 @@ the functions (33.5).
 - **What it can't say.** On a computer with more to do than it has cores, a sampled program loses some of its turns. Linux keeps 15 bytes of a thread's name. A stack
   deeper than 256 KiB is cut off. An arena of a library that was loaded isn't in the program's look at the memory.
 
+### 33.4 Who allocates and who waits
+
+A recording can note who allocates (`bytes_per_allocation_sample`) and who waits (`watches_waits`). `recording.allocations()` and `recording.waits()` give the
+reports, the profile file has both, and `Profile` names the functions (`AllocationPlaces`, `WaitPlaces`).
+
+- **A planted leak is named.** Of a million allocations in two functions, one of 16 bytes is never given back. The first line is `sell_tickets (planted.lilac:34)`, 16 bytes, `Ticket`.
+- **A planted lock is named by who has it.** Six threads wait while one works with the lock for 200 ms: `held in count_the_money (planted.lilac:96), by the cashier: 1.27 s`, of 1.27 s that were waited.
+- **Used but empty.** Every allocator gives zeroed memory, so what is still zero at a block's end was never written. The report shows it for each place. A list that was full once isn't found so.
+- **What it costs.** A program that never records has the same instructions as before, in Release. A recording that doesn't ask costs what it did: 23.7 and 24.2 ns for an allocation, 94 and 90 with eight
+  threads, 3.2 for a lock, before and after, by the best of eight runs in turn. With one allocation in 512 KiB noted an allocation takes 27 ns, where watching the memory alone took 25. Noting each one takes 510 ns, 2,400 with eight threads. A lock that is free costs
+  the same while waits are noted. The computer was busy with much else.
+- **What isn't there.** A wait that still goes on. Waits for an allocator's own lock, or for a `RawMutex` that stands alone. That a thread was ready and waited for a processor. A lock has no name, only its type and the places that use it. On Linux
+  and macOS a program needs `--frame-pointers=on` for the places, and there it was linked and never ran.
+- **Old mistakes that turned up:** `PageAllocator`'s and `CAllocator`'s typed functions didn't compile when they were used. On Windows two generic functions of different closures had each other's lines in a debugger, since all closures have one name.
+
 ### 33.5 The reader of profiles
 
 The library `Profile`, in Lilac, for viewers and for `lilac profile`. `Symbols.load("game.exe").find(offset)` says which function an address in a program

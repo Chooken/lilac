@@ -28,6 +28,14 @@ NtSetInformationThread: extern function (
     ThreadInformationLength: @bit32
 ) status: @bit32
 
+/// The addresses that this thread's calls return to: how many of them it wrote.
+RtlCaptureStackBackTrace: extern function (
+    FramesToSkip: @bit32,
+    FramesToCapture: @bit32,
+    BackTrace: ref unknown,
+    BackTraceHash: ref unknown
+) count: @bit16
+
 ThreadBasicInformation: @bit32 => 0x0
 ThreadNameInformation: @bit32 => 0x26
 ThreadSystemThreadInformation: @bit32 => 0x28

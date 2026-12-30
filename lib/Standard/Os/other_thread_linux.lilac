@@ -375,6 +375,7 @@ private {
     }
 
     Mapping: structure {
+        start: @bit_native
         end: @bit_native
 
         /// Where the first piece of the same file begins, and the last one ends.
@@ -497,6 +498,7 @@ private {
 
                 if self.wanted >= self.start and self.wanted < self.end {
                     self.found = .Some(Mapping {
+                        start = self.start as @bit_native
                         end = self.end as @bit_native
                         file_start = self.file_start as @bit_native
                         file_end = self.end as @bit_native

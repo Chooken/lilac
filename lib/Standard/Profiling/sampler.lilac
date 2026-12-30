@@ -98,19 +98,9 @@ private {
 
         stack: @bit_native
         threads: @bit_native
-        files: @bit_native
-        near_files: @bit_native
         unwinds: @bit_native
-        calls: @bit_native
-        call_slots: @bit_native
 
         thread_count: Int
-        file_count: Int
-        call_count: @bit32
-        is_tree_full: Bool
-
-        /// How many libraries had gone when it checked the files last.
-        libraries_gone: @bit32
 
         /// Nanoseconds between two looks, and the state of the chance that varies them.
         interval: Int
@@ -145,14 +135,11 @@ private {
 
     STACK_AT: Int => 0
     THREADS_AT: Int => MOST_STACK
-    FILES_AT: Int => 0x60000
-    NEAR_FILES_AT: Int => 0xC0000
-    UNWINDS_AT: Int => 0xD0000
-    CALLS_AT: Int => 0x120000
-    CALL_SLOTS_AT: Int => 0x520000
-    SAMPLER_SIZE: Int => 0x720000
+    UNWINDS_AT: Int => 0x60000
+    SAMPLER_SIZE: Int => 0xB0000
 
-    /// Starts it. Nothing happens where a program can't look at its own threads.
+    /// Starts it, once there is room for the calls (`begin_code`). Nothing happens where a program
+    /// can't look at its own threads.
     begin_samples: function (samples_per_second: Int) nothing {
         if not Os.begin_looks() {
             return
@@ -169,16 +156,8 @@ private {
             memory = start
             stack = at_offset(start, STACK_AT)
             threads = at_offset(start, THREADS_AT)
-            files = at_offset(start, FILES_AT)
-            near_files = at_offset(start, NEAR_FILES_AT)
             unwinds = at_offset(start, UNWINDS_AT)
-            calls = at_offset(start, CALLS_AT)
-            call_slots = at_offset(start, CALL_SLOTS_AT)
             thread_count = 0
-            file_count = 0
-            call_count = 0x0
-            is_tree_full = false
-            libraries_gone = Os.libraries_gone()
             interval = 1000000000 / rate
             chance = @bit_or_64(now_ticks(), 0x1)
             costs = USUAL_COST * COSTS
@@ -211,9 +190,6 @@ private {
         }
     }
 
-    at_offset: function (address: @bit_native, offset: Int) @bit_native =>
-        @i_add_native(address, offset as @bit_native)
-
     /// Stops it, and gives its memory back.
     end_samples: function () nothing {
         if not is_sampling() {
@@ -223,7 +199,6 @@ private {
         @atomic_store_release_32(ref sampler_goes_on as ref unknown as ref @bit32, 0x0)
         _error: Optional[Os.Error] = Os.join(sampler().worker)
         Os.end_looks()
-        forget_files()
 
         index: Int = 0
         loop if index < sampler().thread_count {
@@ -334,11 +309,11 @@ private {
         Os.lock_looks()
 
         if sampler().use.looks % LOOKS_AT_FILES == 0
-                or sampler().libraries_gone != Os.libraries_gone() {
-            has_gone: Bool = sampler().libraries_gone != Os.libraries_gone()
-            sampler().libraries_gone = Os.libraries_gone()
-            check_files(has_gone)
+                or code().libraries_gone != Os.libraries_gone() {
+            check_files()
         }
+
+        forget_gone_functions()
 
         index: Int = 0
         loop if index < sampler().thread_count {

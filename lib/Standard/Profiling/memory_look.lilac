@@ -149,7 +149,7 @@ private {
                 self.profiler =
                     shared().block_count * BLOCK_SIZE + shared().log_count * @size_of(ThreadLog)
                 recorder_lock.unlock()
-                self.profiler += sampler_memory()
+                self.profiler += sampler_memory() + code_memory()
 
                 if Os.process_memory() -> memory: Os.ProcessMemory {
                     self.process = .Some(memory)

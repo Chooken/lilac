@@ -26,10 +26,11 @@ versions add there. A change that an old reader would misread gets a new version
 | 9 | Allocators | a count, then for each two texts, its name and that of the one its memory comes from (empty for the system), and 11 numbers: how many there are of that name, bytes held, held at most, in use, in use at most, the five of *not used*, and allocations since the recording began |
 | 10 | Sizes | a count, then for each: its bytes (8), 1 for a slot and 0 for memory with pages of its own (1 byte), and four numbers: in use, slots free, bytes held, taken since the recording began |
 | 11 | Types | a count, then for each its name, a text, empty for memory that no type was said of, and four numbers: how many were taken, their bytes, how many were given back, their bytes |
-
 | 12 | Calls | a count, then for each: the number of the call it was made from (4 bytes, 0 for none, always lower than its own), the number of its file (4 bytes, 0 for none), and where in that file's memory it was (8 bytes). The first has the number 1. See *Samples* |
 | 13 | Code files | a count, then for each: its path, a text, its first address in memory and how many bytes it had there (8 bytes each), its identity (16 bytes, 0 for none), and the ticks when it was first seen and when it was found to be unloaded (8 bytes each, 0 for still there). The first has the number 1 |
 | 14 | The sampler | 8 bytes each: how many times somebody looked at the threads, samples, threads that didn't answer, nanoseconds that threads were stopped over all of them, nanoseconds that the looking lasted, and (added later) how many times a thread was due and left alone, since stops had cost it too much |
+| 15 | Allocations | see below. Only when they were noted |
+| 16 | The threads' allocations | a count, then for each: the thread's number (4 bytes), and how many bytes it took, gave back, and gave back that another thread had taken |
 
 ## The clock
 
@@ -58,6 +59,18 @@ All are numbers with 8 bytes, as it was when the file was written. -1 is for wha
 
 What is in use is what there was before, and the bytes taken less those given back over all types.
 
+## The allocations
+
+One in some was noted, picked by chance, and stands for others: all numbers but the first of a place are estimates, unless the distance is 1. All have 8 bytes but where it says otherwise.
+
+- When, in nanoseconds since the recording began. How many bytes there are between two that were noted, on average. How many are missing since there was no memory to note them.
+- A count, then how long those lived that were given back: below how many nanoseconds (-1 for all others), and how many. The shortest first.
+- A count, then each place: its number (4 bytes, the same in every profile of one run), the number of its call (4 bytes, 0 for unknown), its type, a text, empty when no type was said, and eleven numbers: how
+  many were noted; how many were taken, and their bytes; how many were given back, their bytes, and how many of those by another thread; how many there are now, their bytes, and how many bytes at their ends are still zero;
+  how long those lived that were given back, on average and at most, in nanoseconds.
+
+Memory that was moved to grow counts as given back and taken again. What was taken before the recording isn't here.
+
 ## Records
 
 A block begins with the number of its log (8 bytes), how many blocks that log had with this one (8 bytes), the
@@ -77,6 +90,10 @@ lowest byte of `what` is the kind, and the other three are how deep a part is: 1
 | 9 | that part: always right after 8 | the part's name | how many nanoseconds it took |
 | 10 | a sample. Its depth is 1 when its calls go back to the thread's beginning, else 0 | the thread's number | when |
 | 11 | that sample: always right after 10 | the number of its call | how many nanoseconds of work it stands for |
+| 12 | a thread waited, and is done. Its depth says for what: 1 a lock, 2 a signal, 3 a channel, 4 another thread's end, 5 sleep, 6 reading, 7 writing, 8 work in a pool | the number of its call | when it was over |
+| 13 | that wait: always right after 12. Its depth is 1 for a short one | what it waited for: a type, a file's path, or 0 | how many nanoseconds it took |
+| 14 | that wait or wake: always right after 13 or 15 | 0 | the address of the lock, signal or channel, 0 for none. For reading and writing, how many bytes |
+| 15 | the thread let others go on that waited: it unlocked, or gave a signal | the number of its call | when |
 
 **To read them,** take the blocks by log, and in each by how many it had. Keep a stack of open parts. A block starts with a
 7 for each part that is open there, the outermost first, up to 32 deep. When the block before is there, you know them already. When it is
@@ -101,3 +118,11 @@ the call, not where that returns to, so that it is on the line that calls. In a 
 A file's identity tells it from another one built of the same source: on Windows the `TimeDateStamp` and the `SizeOfImage` of its header, 8 bytes each,
 on macOS its `LC_UUID`, and on Linux its build id, the first 16 bytes. Another library that lay at the same addresses later has an
 entry of its own. One that was unloaded and loaded again has another one too, unless it came back to the same place before anybody looked.
+
+## Waits
+
+A wait of 10 microseconds or more is always there. Of the shorter ones some are, picked by chance in proportion to their length, and each of those stands for 10 microseconds. A wait inside another one,
+such as a channel's for its lock, isn't there by itself. One that still goes on isn't either.
+
+**Who was to blame** for a wait for a lock: take the 15s with the same address between its beginning and its end, in order. The first one had the lock until then, the next one from
+there on, and so on. What is left after the last is how long the thread took to wake up. For a signal or a channel it is the last one alone. An address can be another lock's later.

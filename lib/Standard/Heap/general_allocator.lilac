@@ -188,6 +188,10 @@ GeneralAllocator: structure {
 
         if @atomic_load_relaxed_32(ref listing) != 0x0 {
             leave_list(ref self.state)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_all_given(@ptr_to_address(ref self.state as ref unknown))
+            }
         }
 
         self.state.unmap_large()
@@ -204,6 +208,10 @@ GeneralAllocator: structure {
 
         if @atomic_load_relaxed_32(ref listing) != 0x0 {
             leave_list(ref self.state)
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_all_given(@ptr_to_address(ref self.state as ref unknown))
+            }
         }
 
         self.state.unmap()
@@ -312,6 +320,10 @@ private {
             } else {
                 allocation = self.allocate_small(class, size)
             }
+
+            if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                note_taken(allocation, size, @ptr_to_address(ref self as ref unknown))
+            }
         }
 
         /// `memory` (`old_size` bytes at `alignment` from this allocator)
@@ -348,6 +360,12 @@ private {
                         // A shrink earlier may have left the new bytes used.
                         @memset(@ptr_add(memory, old_size as @bit_native), 0x0, (new_size - old_size) as @bit_native)
                     }
+
+                    if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                        note_resizes(memory)
+                        note_taken(memory, new_size, @ptr_to_address(ref self as ref unknown))
+                    }
+
                     allocation = memory
                     return
                 }
@@ -374,6 +392,10 @@ private {
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
                 prepare_to_count(ref self)
+
+                if @atomic_load_relaxed_32(ref noting) != 0x0 {
+                    note_given(memory)
+                }
             }
 
             if size == 0 {

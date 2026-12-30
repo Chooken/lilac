@@ -5,7 +5,8 @@
 //! lock it holds, so this is where mistakes would show.
 //!
 //! `never_hangs` takes a few seconds here. After a change of the sampler run it for ten minutes:
-//! its argument is the seconds. That a library's code keeps its name after it is unloaded is in
+//! its argument is the seconds. It notes who allocates and who waits as well, and
+//! `tests/noting/planted.lilac` has a leak and a lock in it that have to be named. That a library's code keeps its name after it is unloaded is in
 //! `shared_library.rs`.
 
 mod support;
@@ -220,6 +221,99 @@ fn samples_lie_in_the_right_part() {
 fn a_full_computer_is_measured_right_and_goes_on() {
     is_right("full_computer", &["--mode=debug"]);
     is_right("full_computer", &["--mode=release"]);
+}
+
+/// The number before `unit` in the last column of `line` that has one, in milliseconds.
+fn milliseconds(line: &str) -> f64 {
+    let mut words: Vec<&str> = line.split_whitespace().collect();
+    let unit = words.pop().unwrap_or_default();
+    let number: f64 = words
+        .pop()
+        .and_then(|word| word.parse().ok())
+        .unwrap_or_else(|| panic!("no time ends `{line}`"));
+    match unit {
+        "s" => number * 1000.0,
+        "ms" => number,
+        "µs" => number / 1000.0,
+        "ns" => number / 1_000_000.0,
+        _ => panic!("no time ends `{line}`"),
+    }
+}
+
+/// 16 bytes are left of a million allocations: the first line has them, with the function that
+/// took them and their type.
+fn a_leak_is_named(built: &Built, mode: &str) {
+    let file = built.dir.join("leak.profile");
+    let out = built.run(&["leak", file.to_str().expect("a plain path")]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "{mode}:\n{}", said(&out));
+    let rows: Vec<&str> = text.lines().skip(1).collect();
+    assert!(
+        rows[0].starts_with("sell_tickets (planted.lilac:"),
+        "{text}"
+    );
+    assert!(
+        rows[0].contains(" 16 bytes ") && rows[0].contains(" 500,000 "),
+        "{text}"
+    );
+    assert!(rows[0].ends_with(" Ticket"), "{text}");
+    assert!(rows[1].starts_with("let_in (planted.lilac:"), "{text}");
+    assert!(
+        rows[1].contains(" 0 bytes ") && rows[1].contains(" 500,000 "),
+        "{text}"
+    );
+    assert!(rows[1].ends_with(" Visitor"), "{text}");
+    assert!(rows[2].is_empty(), "nothing else allocated:\n{text}");
+}
+
+/// Six wait while one works with the lock: that one is named first, with nearly all of their time.
+fn a_holder_is_named(built: &Built, mode: &str) {
+    let file = built.dir.join("lock.profile");
+    let out = built.run(&["lock", file.to_str().expect("a plain path")]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "{mode}:\n{}", said(&out));
+    let mut lines = text.lines();
+    let lock = lines.next().unwrap_or_default();
+    assert!(
+        lock.contains(" for a lock: Mutex[Int], 6 times, "),
+        "{text}"
+    );
+    let holder = lines.next().unwrap_or_default();
+    assert!(
+        holder.starts_with("  held in count_the_money (planted.lilac:"),
+        "{text}"
+    );
+    assert!(holder.contains(", by the cashier: "), "{text}");
+    // Six times the 200 ms that it worked, and what a busy computer adds.
+    let total = milliseconds(lock.split(" for ").next().unwrap_or_default());
+    assert!(
+        milliseconds(holder.split(": ").last().unwrap_or_default()) > 1100.0,
+        "{text}"
+    );
+    assert!(total > 1100.0, "{text}");
+    let waiting = text.lines().find(|line| line.starts_with("  waited in "));
+    assert!(
+        waiting.is_some_and(|line| line.starts_with("  waited in pay (planted.lilac:")),
+        "{text}"
+    );
+}
+
+fn what_was_planted_is_named(mode: &str) {
+    let Some(built) = Built::of("tests/noting", "planted", &[mode, "--debug-info=on"]) else {
+        return;
+    };
+    a_leak_is_named(&built, mode);
+    a_holder_is_named(&built, mode);
+}
+
+#[test]
+fn a_planted_leak_and_a_planted_lock_are_named_in_debug() {
+    what_was_planted_is_named("--mode=debug");
+}
+
+#[test]
+fn a_planted_leak_and_a_planted_lock_are_named_in_release() {
+    what_was_planted_is_named("--mode=release");
 }
 
 /// The C library starts the threads there, and has signals of its own.

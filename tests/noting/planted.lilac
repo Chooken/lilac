@@ -1,0 +1,159 @@
+// A leak of 16 bytes among a million allocations, and a lock that everybody waits for while one
+// thread works with it in hand. `crates/lilac-cli/tests/sampling.rs` wants both named, by function and
+// type, from the profile alone.
+//
+//     planted leak <file>    saves the profile there, and prints what a reader makes of it
+//     planted lock <file>
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Memory
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads
+using Profile
+
+ALLOCATIONS: Int => 1000000
+
+Ticket: structure {
+    number: Int
+    seat: Int
+}
+
+Visitor: structure {
+    number: Int
+    seat: Int
+}
+
+/// Every one goes again but the one that is forgotten.
+sell_tickets: function (forgotten: ref List[Box[Ticket]]) nothing {
+    index: Int = 0
+    loop if index < ALLOCATIONS / 2 {
+        ticket: Box[Ticket] = Box[Ticket].new(Ticket { number = index, seat = 1 })
+
+        if index == 123456 {
+            forget(ref forgotten, @move(ticket))
+        }
+
+        index += 1
+    }
+}
+
+forget: function (forgotten: ref List[Box[Ticket]], ticket: Box[Ticket]) nothing {
+    forgotten.add(@move(ticket))
+}
+
+let_in: function () nothing {
+    index: Int = 0
+    loop if index < ALLOCATIONS / 2 {
+        _visitor: Box[Visitor] = Box[Visitor].new(Visitor { number = index, seat = 2 })
+        index += 1
+    }
+}
+
+leak: function (path: readonly String) nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.bytes_per_allocation_sample = 1
+    recording: Profiling.Recording = Profiling.start_with(options)
+    forgotten: List[Box[Ticket]] = List[Box[Ticket]].new()
+    forgotten.reserve(8)
+    before: Profiling.AllocationReport = recording.allocations()
+
+    sell_tickets(ref forgotten)
+    let_in()
+    change: Profiling.AllocationReport = recording.allocations().since(before)
+    save(recording, path)
+    profile: SavedProfile = load(path)
+
+    print_line($"{AllocationPlaces.of_report(profile, change)}")
+    print_line($"left: {forgotten.get_count()}")
+}
+
+till: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+is_open: Sync.AtomicBool = Sync.AtomicBool.new(false)
+waiting: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+/// Works with the till in hand, though nobody else has to wait for that.
+Cashier: structure {
+    run: function (self) nothing {
+        set_name("the cashier")
+        count_the_money()
+    }
+}
+
+count_the_money: function () nothing {
+    money: Sync.MutexGuard[Int] = till.lock()
+    is_open.set(true)
+
+    loop if waiting.get() < 6 {
+        sleep(1)
+    }
+
+    end: Int = Profiling.now() + 200000000
+    loop if Profiling.now() < end {
+        money.value() = money.value().wrapping_multiply(3).wrapping_add(1)
+    }
+}
+
+Customer: structure {
+    number: Int
+
+    run: function (self) nothing {
+        set_name($"customer {self.number}")
+
+        loop if not is_open.get() {
+            sleep(1)
+        }
+
+        waiting.increment()
+        pay()
+    }
+}
+
+pay: function () nothing {
+    money: Sync.MutexGuard[Int] = till.lock()
+    money.value() = money.value().wrapping_add(1)
+}
+
+wait_in_line: function (path: readonly String) nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.watches_waits = true
+    recording: Profiling.Recording = Profiling.start_with(options)
+    customers: ThreadGroup[Customer] = ThreadGroup[Customer].new()
+    cashier: Thread[Cashier] = Thread[Cashier].start(Cashier {})
+
+    index: Int = 0
+    loop if index < 6 {
+        customers.start(Customer { number = index })
+        index += 1
+    }
+
+    cashier.join()
+    customers.join()
+    save(recording, path)
+    print_line($"{WaitPlaces.of(load(path))}")
+}
+
+save: function (recording: readonly Profiling.Recording, path: readonly String) nothing {
+    recording.save(path) else -> error: Error {
+        @panic($"{error}")
+    }
+}
+
+load: function (path: readonly String) profile: SavedProfile {
+    profile = SavedProfile.load($"{path}") else -> error: ProfileError {
+        @panic($"{error}")
+    }
+}
+
+main: function () nothing {
+    arguments: List[String] = Process.arguments()
+
+    if arguments.get(0) == "leak" {
+        leak(arguments.get(1))
+    } else {
+        wait_in_line(arguments.get(1))
+    }
+}

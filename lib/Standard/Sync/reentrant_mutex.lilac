@@ -207,6 +207,13 @@ ReentrantMutex[T]: structure {
     /// Holds the mutex until the guard drops: at once when this thread
     /// already holds it, else once no other thread does.
     lock: function (self: readonly ReentrantMutex[T]) guard: ReentrantMutexGuard[T] {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(
+                @type_name(ReentrantMutex[T]),
+                @ptr_to_address(ref self.raw.raw as ref unknown)
+            )
+        }
+
         self.raw.lock()
         guard = ReentrantMutexGuard[T] { mutex = ref self }
     }
@@ -223,7 +230,17 @@ ReentrantMutex[T]: structure {
 
     /// Like `lock`, but fails once about `nanos` nanoseconds have passed
     /// without getting the mutex.
-    lock_timeout: function (self: readonly ReentrantMutex[T], nanos: @bit64) guard: ReentrantMutexGuard[T] else nothing {
+    lock_timeout: function (
+        self: readonly ReentrantMutex[T],
+        nanos: @bit64
+    ) guard: ReentrantMutexGuard[T] else nothing {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(
+                @type_name(ReentrantMutex[T]),
+                @ptr_to_address(ref self.raw.raw as ref unknown)
+            )
+        }
+
         if self.raw.lock_timeout(nanos) {
             guard = ReentrantMutexGuard[T] { mutex = ref self }
             return

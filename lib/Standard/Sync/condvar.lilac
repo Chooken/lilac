@@ -53,6 +53,10 @@ Condvar: structure {
     /// notify (or spuriously), then locks it again. `MutexGuard.wait` is
     /// this for a `Mutex`.
     wait_raw: function (self: readonly Condvar, mutex: readonly RawMutex) nothing {
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            begin_noted_wait(.Signal, @ptr_to_address(ref self.sequence as ref unknown))
+        }
+
         sequence: @bit32 = @atomic_load_relaxed_32(ref self.sequence)
         sleeper: Sleeper = Sleeper.of(self, mutex)
         begin_sleep(ref sleeper)
@@ -65,6 +69,10 @@ Condvar: structure {
         end_sleep(ref sleeper)
         self.end_if_asked()
         mutex.lock_after_wait()
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            end_noted_wait(0)
+        }
     }
 
     /// Like `wait_raw`, but returns once about `nanos` nanoseconds have
@@ -73,6 +81,11 @@ Condvar: structure {
     /// deadline: it returns before it only once notified.
     wait_raw_timeout: function (self: readonly Condvar, mutex: readonly RawMutex, nanos: @bit64) timed_out: Bool {
         start: @bit64 = Os.monotonic_nanos()
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            begin_noted_wait(.Signal, @ptr_to_address(ref self.sequence as ref unknown))
+        }
+
         sequence: @bit32 = @atomic_load_relaxed_32(ref self.sequence)
         sleeper: Sleeper = Sleeper.of(self, mutex)
         begin_sleep(ref sleeper)
@@ -96,6 +109,10 @@ Condvar: structure {
         end_sleep(ref sleeper)
         self.end_if_asked()
         mutex.lock_after_wait()
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            end_noted_wait(0)
+        }
     }
 
     /// Wakes one thread waiting here, if any.
@@ -103,13 +120,31 @@ Condvar: structure {
         // Relaxed: the mutex orders the change being announced, and the
         // kernel's check of the word orders the wake against the sleep.
         @atomic_add_relaxed_32(ref self.cell(), 0x1)
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            begin_wake()
+        }
+
         Os.wake_one(ref self.sequence)
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            note_woke(@ptr_to_address(ref self.sequence as ref unknown))
+        }
     }
 
     /// Wakes every thread waiting here.
     notify_all: function (self: readonly Condvar) nothing {
         @atomic_add_relaxed_32(ref self.cell(), 0x1)
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            begin_wake()
+        }
+
         Os.wake_all(ref self.sequence)
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            note_woke(@ptr_to_address(ref self.sequence as ref unknown))
+        }
     }
 }
 
