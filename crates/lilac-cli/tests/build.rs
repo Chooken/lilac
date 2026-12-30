@@ -233,6 +233,38 @@ fn folder_project_builds_into_its_own_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A C compiler is told to ask its linker for a build id on Linux, before what
+/// the user says.
+#[test]
+fn a_c_compiler_asks_for_a_build_id() {
+    let dir = scratch("libc-build-id");
+    std::fs::write(dir.join("hello.lilac"), HELLO).expect("writes source");
+    for (triple, asks) in [
+        ("x86_64-unknown-linux-gnu", true),
+        ("x86_64-pc-windows-msvc", false),
+    ] {
+        // `cargo` is a program that is there and refuses all of it.
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+        let out = build(
+            &dir,
+            &[
+                "--libc",
+                "-q",
+                &format!("--target={triple}"),
+                &format!("--linker={cargo}"),
+                "--link-arg=-Wl,--build-id=none",
+                "hello.lilac",
+            ],
+            None,
+        );
+        assert!(!out.status.success());
+        let text = stderr(&out);
+        let ours = "-Wl,--build-id=sha1 -Wl,--build-id=none";
+        assert_eq!(text.contains(ours), asks, "{triple}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A cross target nests the mode folder under the triple. The object is
 /// written before linking, whether or not the host can link for it.
 #[test]

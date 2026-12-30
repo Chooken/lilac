@@ -890,6 +890,11 @@ fn libraries_link_for_each_system() {
                 dir.join("build").join("debug").join(file)
             };
             assert!(path.is_file(), "{triple}: no {}", path.display());
+            // The note of kind 3: 4 bytes of name, 20 of build id.
+            let bytes = std::fs::read(&path).expect("reads the library");
+            let note = b"\x04\0\0\0\x14\0\0\0\x03\0\0\0GNU\0";
+            let has_id = bytes.windows(note.len()).any(|part| part == note);
+            assert_eq!(has_id, triple.contains("linux"), "{triple}");
         }
     }
     let _ = std::fs::remove_dir_all(&dir);

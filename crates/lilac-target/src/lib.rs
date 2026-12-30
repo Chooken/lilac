@@ -529,6 +529,7 @@ impl Target {
                 flavor: LinkFlavor::Coff,
                 exe_suffix: ".exe",
                 obj_suffix: ".obj",
+                build_id: false,
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &["synchronization"],
@@ -539,6 +540,7 @@ impl Target {
                 flavor: LinkFlavor::Elf,
                 exe_suffix: "",
                 obj_suffix: ".o",
+                build_id: true,
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &["m"],
@@ -553,6 +555,7 @@ impl Target {
                 flavor: LinkFlavor::MachO,
                 exe_suffix: "",
                 obj_suffix: ".o",
+                build_id: false,
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[(LIB_SYSTEM, DARWIN_RUNTIME)],
                 libc_libs: &[],
@@ -565,6 +568,7 @@ impl Target {
                 flavor: LinkFlavor::MachO,
                 exe_suffix: "",
                 obj_suffix: ".o",
+                build_id: false,
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &[],
@@ -579,6 +583,7 @@ impl Target {
                 flavor: LinkFlavor::Elf,
                 exe_suffix: "",
                 obj_suffix: ".o",
+                build_id: false,
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &[],
@@ -808,6 +813,10 @@ pub struct LinkInfo {
     pub exe_suffix: &'static str,
     /// The object file suffix (`.obj` or `.o`).
     pub obj_suffix: &'static str,
+    /// Whether the linker is asked for a build id, made from what the file
+    /// holds: what tells a program from another build of it. Windows and
+    /// macOS files have something like it anyway.
+    pub build_id: bool,
     /// The native entry symbol (Mach-O adds its own `_` prefix).
     pub entry_symbol: &'static str,
     /// What the backend's own code imports in a native link, beside the

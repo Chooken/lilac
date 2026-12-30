@@ -615,10 +615,12 @@ fn a_file_says_which_build_it_is() {
     let Some(tools) = tools("identity") else {
         return;
     };
-    let readobj = format!("llvm-readobj{}", std::env::consts::EXE_SUFFIX);
-    if !tools.bin.join(readobj).is_file() {
-        eprintln!("skipping: no llvm-readobj in LLVM_SYS_181_PREFIX");
-        return;
+    for tool in ["llvm-readobj", "llvm-readelf"] {
+        let file = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+        if !tools.bin.join(file).is_file() {
+            eprintln!("skipping: no {tool} in LLVM_SYS_181_PREFIX");
+            return;
+        }
     }
     let places = places(&tools);
     let source = tools.dir.join("small.lilac");
@@ -665,7 +667,35 @@ fn a_file_says_which_build_it_is() {
         .to_lowercase();
     assert_eq!(identity(&mac).trim(), wanted);
 
-    // `lilac` asks for no build id, and C compilers do.
+    // Built twice it is the same file, and changed code is another build.
+    let build_id = |program: &Path| {
+        let notes = run(tools.llvm("llvm-readelf").arg("--notes").arg(program));
+        let id = notes
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("Build ID: "))
+            .unwrap_or_else(|| panic!("no build id in\n{notes}"));
+        assert_eq!(id.len(), 40);
+        assert_eq!(identity(program).trim(), &id[..32]);
+        id.to_owned()
+    };
+    for target in ["x86_64-unknown-linux", "aarch64-unknown-linux"] {
+        let linux = tools.small_program(&source, target, "release");
+        let first = std::fs::read(&linux).expect("reads the program");
+        let id = build_id(&linux);
+        std::fs::remove_file(&linux).expect("removes the program");
+        let again = tools.small_program(&source, target, "release");
+        assert_eq!(std::fs::read(&again).expect("reads the program"), first);
+
+        let other = tools.dir.join("other.lilac");
+        let text = "using Standard.Io\nmain: function () nothing { print_line(\"\") }\n";
+        std::fs::write(&other, text).expect("writes the program");
+        assert_ne!(
+            build_id(&tools.small_program(&other, target, "release")),
+            id
+        );
+    }
+
+    // Programs in C have one of any kind, or none.
     let object = tools.dir.join("main.o");
     let code = tools.dir.join("main.c");
     std::fs::write(&code, "void _start(void) { for (;;); }\n").expect("writes the C code");

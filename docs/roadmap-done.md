@@ -3613,6 +3613,12 @@ every type said "nothing". So `Int + Int` could be shown at the line of `Int + @
   (`dbghelp.dll`) gives another line at 777 of 19,716 places, and the same name at all of them. The PDB is 0.28% larger (2.4% with the types of all
   functions), and the processor time is the same: 46.8 s before and 46.4 s after, the middle of 16 builds each.
 
+### 33.6 `lilac profile`
+
+**A Linux program says which build it is.** `lilac build` asks `lld` for a build id (`--build-id=sha1`, 20 bytes), for shared libraries too, and through a C compiler
+with `--libc`. It is made from what the file holds, so building the same code twice still gives the same file. `lld`'s quicker `fast` has 8 bytes,
+and a recording keeps 16. A `--link-arg` can ask for another kind. A program for a machine with no OS has none. Before, `Profile` could only go by the time when the program was written.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

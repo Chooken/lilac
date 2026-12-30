@@ -1965,7 +1965,8 @@
   a static library that brings its own links and its copy wins
   (`tests/run/c_own_memory`; `examples/sdl3/static` links SDL3 built with
   `SDL_LIBC=OFF`). Linux links `-static`, or with `-dynamic-linker` (from `LinkInfo`)
-  when a `--link-arg` names a shared library (`.so`, `-l`). macOS links
+  when a `--link-arg` names a shared library (`.so`, `-l`), and asks for a build id made
+  from the contents (`link::BUILD_ID`), so a build made twice stays one file. macOS links
   `libSystem` (Apple's only stable system interface; lld ad-hoc signs arm64
   executables) and takes `memcpy`/`memset`/`bzero`/`memcmp` from it, so the backend
   defines none of the C-runtime replacements there.

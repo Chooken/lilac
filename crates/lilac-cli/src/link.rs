@@ -125,6 +125,11 @@ pub fn free_pdb(library: &Path) -> PathBuf {
 /// debugger still holds.
 const MOST_PDBS: u32 = 32;
 
+/// Asks an ELF linker for a build id of 20 bytes made from the file's
+/// contents, so that the same code gives the same file. `fast` has 8 bytes,
+/// and what reads them wants 16 (`CodeFile.identity`).
+pub const BUILD_ID: &str = "--build-id=sha1";
+
 /// The arguments for a native link with the sysroot's `lld`: the object
 /// files, then the import stubs written for them (`stubs::write`).
 pub fn native_args(
@@ -181,6 +186,9 @@ pub fn native_args(
                     }
                     _ => args.push("-static".into()),
                 }
+            }
+            if info.build_id {
+                args.push(BUILD_ID.into());
             }
             if let Some(script) = native.script {
                 args.extend(["-T".into(), script.into()]);
@@ -413,6 +421,7 @@ mod tests {
                 "gnu",
                 "o.o",
                 "-static",
+                "--build-id=sha1",
                 "-e",
                 ".lilac.native_entry",
                 "-o",
@@ -491,6 +500,7 @@ mod tests {
                 "-shared",
                 "-soname",
                 "libp.so",
+                "--build-id=sha1",
                 "-o",
                 "out/libp.so"
             ]

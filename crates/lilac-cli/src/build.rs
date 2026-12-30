@@ -183,6 +183,7 @@ fn link_info(target: lilac_driver::Target, emit: Emit) -> Option<LinkInfo> {
             } else {
                 ".o"
             },
+            build_id: false,
             entry_symbol: ".lilac.native_entry",
             runtime_imports: &[],
             libc_libs: &[],
@@ -863,6 +864,10 @@ fn link_command(
         if session.config.debug_info && session.config.target.os == Os::Windows {
             // The C driver then has the linker write a PDB.
             link_args.insert(0, "-g".to_owned());
+        }
+        if link.info.build_id {
+            // First, so that a `--link-arg` can ask for another.
+            link_args.insert(0, format!("-Wl,{}", link::BUILD_ID));
         }
         for file in natvis {
             link_args.push("-Xlinker".to_owned());
