@@ -3026,6 +3026,19 @@ and what is left off it: `docs/files-tests-read-plan.md`, "Other libraries".
 - **What would help next in Waffle** is on its side: `Io.rename` and `Io.list_folder` for the 10 tests that call SDL's own, past any wrapper.
 - **Checked** with 13 edits against a run of every test each time, among them another shared library in the place of the first (`tests/files_tests_read.rs`), and in Waffle with a damaged font: the same 13 tests failed as with `--all`.
 
+### 23.6 A mistake in a function that nothing calls yet is found
+
+`Thread[CountJob].start` with a job that `Standard` refuses was only an error once `main` came to it. `lilac check`, `lilac test` and the editor now say it at once, and that nothing calls the function
+yet. `lilac build` and what gets into a program stay as they were.
+
+- **The rule**: a function of the project that nothing names yet counts as called, but a `@compile_error` in its own body is for its callers.
+- **What others do.** Zig doesn't look at a function nobody calls, and people complain of that; its reason is code for other systems. Rust reports such errors only in
+  `cargo build`, since `cargo check` leaves out the work of finding them; Lilac's check does that work anyway. C++ reports a plain `static_assert(false)` at once, and
+  since P2593 one in a template only when that is used. So here a function that only code for another system or an unused generic function names is left alone.
+- **Not found**: functions that only call each other, a file checked alone without `--target=` (its default is a machine with no system), and what another build would find (`lilac check --target=…` does).
+- **Checked** on Windows, Linux, macOS and iOS over Waffle, its demo and match-3, The Lost Grammar, the examples, the libraries' tests and the tests of `Standard` and the language: nothing was found, and nothing wrongly reported.
+- **The cost** is under 1% of the processor time of a check of Waffle or The Lost Grammar, since the search for what is used now copies no names (`tests/uncalled.rs` has the cases).
+
 ## Stage 25: Less copying, and the rest of the review
 
 ### 25.1 The book and the spec

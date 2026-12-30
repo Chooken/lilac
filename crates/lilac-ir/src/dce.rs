@@ -79,7 +79,7 @@ impl CallGraph {
         let mut callers: HashMap<Symbol, Vec<Edge>> = HashMap::default();
         for func in &module.funcs {
             for (target, span, kind) in callees(func, &formats, &globals) {
-                callers.entry(target).or_default().push(Edge {
+                callers.entry(target.clone()).or_default().push(Edge {
                     caller: func.name.clone(),
                     span,
                     kind,
@@ -253,8 +253,9 @@ pub fn reach(module: &LirModule, extra_roots: &HashSet<String>) -> Option<Reach>
             continue;
         };
         for (target, _, _) in callees(func, &formats, &globals) {
-            if funcs.contains_key(target.as_str()) && reached.insert(target.clone()) {
-                queue.push_back(target);
+            if !reached.contains(target) && funcs.contains_key(target.as_str()) {
+                reached.insert(target.clone());
+                queue.push_back(target.clone());
             }
         }
     }
@@ -406,7 +407,7 @@ pub fn drop_unused_failures(module: &mut LirModule, exports: &HashSet<String>) {
             for func in &module.funcs {
                 let names_one = callees(func, &formats, &globals)
                     .into_iter()
-                    .any(|(target, _, _)| dropped.contains(&target));
+                    .any(|(target, _, _)| dropped.contains(target));
                 if names_one {
                     dropped.insert(func.name.clone());
                 }
@@ -576,11 +577,11 @@ fn reached_from<'m>(
 /// order, with their spans. A `format` takes the address of each formatter
 /// in its template (`formats`), and an `addr.global` of each function the
 /// global's initial value reaches (`globals`, [`global_funcs`]).
-fn callees(
-    func: &LirFunc,
-    formats: &HashMap<&str, &LirFormat>,
-    globals: &HashMap<&Symbol, Vec<Symbol>>,
-) -> Vec<(Symbol, Span, EdgeKind)> {
+fn callees<'a>(
+    func: &'a LirFunc,
+    formats: &HashMap<&str, &'a LirFormat>,
+    globals: &'a HashMap<&Symbol, Vec<Symbol>>,
+) -> Vec<(&'a Symbol, Span, EdgeKind)> {
     let mut targets = Vec::new();
     for block in &func.blocks {
         for inst in &block.insts {
@@ -589,13 +590,13 @@ fn callees(
                     func: LirCallee::Func(name),
                     span,
                     ..
-                } => targets.push((name.clone(), *span, EdgeKind::Call)),
+                } => targets.push((name, *span, EdgeKind::Call)),
                 LirInst::AddrFunc { func, span, .. } => {
-                    targets.push((func.clone(), *span, EdgeKind::Address));
+                    targets.push((func, *span, EdgeKind::Address));
                 }
                 LirInst::AddrGlobal { global, span, .. } => {
                     for func in globals.get(global).map_or(&[][..], Vec::as_slice) {
-                        targets.push((func.clone(), *span, EdgeKind::Address));
+                        targets.push((func, *span, EdgeKind::Address));
                     }
                 }
                 LirInst::Format { template, span, .. } => {
@@ -603,7 +604,7 @@ fn callees(
                         .get(template.as_str())
                         .map_or(&[][..], |format| format.formats.as_slice());
                     for formatter in formatters {
-                        targets.push((formatter.clone(), *span, EdgeKind::Address));
+                        targets.push((formatter, *span, EdgeKind::Address));
                     }
                 }
                 _ => {}

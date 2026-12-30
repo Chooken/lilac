@@ -123,7 +123,6 @@ other panic still ends the program.
 
 Most of it [is done](roadmap-done.md). What is left:
 
-- **23.6, in work:** `lilac check`, `lilac test` and the editor report a `@compile_error` that a project's own function reaches, also when nothing calls it.
 - **23.7, later (S):** a library's `lilac.toml` names the variables that its functions read (`[test] variables`), and they count as files do. For SDL's scaling and converting of
   pictures and its sound files: about 20 of Waffle's tests.
 

@@ -68,6 +68,7 @@ impl Session {
         });
         if let Some(target) = settings.target {
             self.config.target = target;
+            self.config.has_chosen_target = true;
         }
         self.config.optimize = settings.mode;
         self.config.overflow_checks = settings.overflow_checks;

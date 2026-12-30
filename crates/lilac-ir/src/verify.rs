@@ -37,29 +37,11 @@ pub fn check_live_compile_errors(
     let mut graph = None;
     let mut failed = false;
     for func in &module.funcs {
-        for inst in func.blocks.iter().flat_map(|block| &block.insts) {
-            if let LirInst::CompileError {
-                msg,
-                msg_span,
-                call_span,
-            } = inst
-            {
-                failed = true;
-                let graph = graph.get_or_insert_with(|| CallGraph::new(module));
-                let mut diagnostic = Diagnostic::error(codes::E031, msg.clone())
-                    .label(*msg_span, true, "message here".to_owned())
-                    .label(*call_span, false, "evaluated here".to_owned())
-                    .trace(graph.trace(func.name.as_str(), *call_span, names));
-                let about = fields_behind(graph, func.name.as_str(), fields);
-                for field in about.iter().take(SHOWN_FIELDS) {
-                    diagnostic = diagnostic.note(format!("this is about the field {field}"));
-                }
-                if about.len() > SHOWN_FIELDS {
-                    let rest = about.len() - SHOWN_FIELDS;
-                    diagnostic = diagnostic.note(format!("and about {rest} more fields"));
-                }
-                diags.emit(diagnostic);
-            }
+        for site in compile_errors(func) {
+            failed = true;
+            let graph = graph.get_or_insert_with(|| CallGraph::new(module));
+            let trace = graph.trace(func.name.as_str(), site.call_span, names);
+            diags.emit(site.diagnostic(graph, func, fields).trace(trace));
         }
     }
     if failed {
@@ -67,6 +49,54 @@ pub fn check_live_compile_errors(
     } else {
         Ok(())
     }
+}
+
+/// A `@compile_error` that lowering kept.
+pub(crate) struct CompileErrorSite<'a> {
+    message: &'a str,
+    message_span: Span,
+    /// The whole call.
+    pub(crate) call_span: Span,
+}
+
+impl CompileErrorSite<'_> {
+    /// The error it is in `func`, without who calls that.
+    pub(crate) fn diagnostic(
+        &self,
+        graph: &CallGraph,
+        func: &LirFunc,
+        fields: &FieldCalls,
+    ) -> Diagnostic {
+        let mut diagnostic = Diagnostic::error(codes::E031, self.message.to_owned())
+            .label(self.message_span, true, "message here".to_owned())
+            .label(self.call_span, false, "evaluated here".to_owned());
+        let about = fields_behind(graph, func.name.as_str(), fields);
+        for field in about.iter().take(SHOWN_FIELDS) {
+            diagnostic = diagnostic.note(format!("this is about the field {field}"));
+        }
+        if about.len() > SHOWN_FIELDS {
+            let rest = about.len() - SHOWN_FIELDS;
+            diagnostic = diagnostic.note(format!("and about {rest} more fields"));
+        }
+        diagnostic
+    }
+}
+
+/// Every `@compile_error` in `func`.
+pub(crate) fn compile_errors(func: &LirFunc) -> impl Iterator<Item = CompileErrorSite<'_>> {
+    let insts = func.blocks.iter().flat_map(|block| &block.insts);
+    insts.filter_map(|inst| match inst {
+        LirInst::CompileError {
+            msg,
+            msg_span,
+            call_span,
+        } => Some(CompileErrorSite {
+            message: msg,
+            message_span: *msg_span,
+            call_span: *call_span,
+        }),
+        _ => None,
+    })
 }
 
 /// `E078` for each 128-bit float operation (arithmetic, negation, or an
@@ -89,22 +119,8 @@ pub fn check_live_wide_floats(
         for span in wide_float_operations(func) {
             failed = true;
             let graph = graph.get_or_insert_with(|| CallGraph::new(module));
-            diags.emit(
-                Diagnostic::error(
-                    codes::E078,
-                    format!(
-                        "128-bit float arithmetic is not available on `{}`",
-                        module.target
-                    ),
-                )
-                .label(span, true, "an operation on an `@fbit128`".to_owned())
-                .help(
-                    "an `@fbit128` can be stored, copied and compared with `==`; \
-                     compute in `@fbit64`"
-                        .to_owned(),
-                )
-                .trace(graph.trace(func.name.as_str(), span, names)),
-            );
+            let trace = graph.trace(func.name.as_str(), span, names);
+            diags.emit(wide_float_error(module, span).trace(trace));
         }
     }
     if failed {
@@ -114,10 +130,29 @@ pub fn check_live_wide_floats(
     }
 }
 
+/// The `E078` for the operation at `span`, without who reaches it.
+pub(crate) fn wide_float_error(module: &LirModule, span: Span) -> Diagnostic {
+    let target = module.target;
+    Diagnostic::error(
+        codes::E078,
+        format!("128-bit float arithmetic is not available on `{target}`"),
+    )
+    .label(span, true, "an operation on an `@fbit128`".to_owned())
+    .help(
+        "an `@fbit128` can be stored, copied and compared with `==`; compute in `@fbit64`"
+            .to_owned(),
+    )
+}
+
 /// Where `func` does 128-bit float arithmetic.
-fn wide_float_operations(func: &LirFunc) -> Vec<Span> {
+pub(crate) fn wide_float_operations(func: &LirFunc) -> Vec<Span> {
     let wide = LirTy::FBit(128);
     let mut spans = Vec::new();
+    // An operation makes one or takes one that its block made.
+    let mut insts = func.blocks.iter().flat_map(|block| &block.insts);
+    if !insts.any(|inst| defined_reg(inst).is_some_and(|(_, ty)| *ty == wide)) {
+        return spans;
+    }
     for block in &func.blocks {
         // A register lives in its block, so its type is its definition's
         // there.
@@ -135,12 +170,7 @@ fn wide_float_operations(func: &LirFunc) -> Vec<Span> {
 /// Whether `func` holds something the `check_live_*` checks report: it
 /// cannot be compiled for the module's target.
 pub(crate) fn cannot_compile(func: &LirFunc) -> bool {
-    let is_error = |inst: &LirInst| matches!(inst, LirInst::CompileError { .. });
-
-    func.blocks
-        .iter()
-        .flat_map(|block| &block.insts)
-        .any(is_error)
+    compile_errors(func).next().is_some()
         || (!func.is_hidden() && !wide_float_operations(func).is_empty())
 }
 

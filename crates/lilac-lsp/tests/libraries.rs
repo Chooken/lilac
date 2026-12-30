@@ -417,6 +417,39 @@ fn a_library_compile_error_marks_the_users_call() {
     handle.join().expect("server thread");
 }
 
+/// A function that nothing calls yet is marked too, where it uses what a library
+/// refuses.
+#[test]
+fn a_compile_error_that_nothing_calls_yet_is_marked() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp_uncalled");
+    let _ = std::fs::remove_dir_all(&dir);
+    let lib = dir.join("lib").join("Guard.lilac");
+    std::fs::create_dir_all(lib.parent().expect("parent")).expect("mkdir");
+    let guard = "refuse: function () nothing {\n    @compile_error(\"not supported here\")\n}\n";
+    std::fs::write(&lib, guard).expect("write");
+    let main = dir.join("app").join("main.lilac");
+    std::fs::create_dir_all(main.parent().expect("parent")).expect("mkdir");
+    let manifest = "[libraries]\nLib = \"../lib\"\n";
+    std::fs::write(dir.join("app").join("lilac.toml"), manifest).expect("write");
+    let text = "main: function () nothing {\n}\nlater: function () nothing {\n    Lib.refuse()\n}\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n";
+    std::fs::write(&main, text).expect("write");
+
+    let (client, handle) = start_server();
+    initialize(&client, &serde_json::json!({}));
+    let uri = Url::from_file_path(&main).expect("uri");
+    did_open(&client, &uri, text);
+    let published = publish_for(&client, &uri);
+    let marks: Vec<_> = published
+        .diagnostics
+        .iter()
+        .filter(|mark| mark.message.contains("not supported here"))
+        .map(|mark| (mark.range.start.line, mark.range.start.character))
+        .collect();
+    assert_eq!(marks, [(3, 4)], "{:?}", published.diagnostics);
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 /// An `E042` in a library generic marks the user's instantiating call too.
 #[test]
 fn a_library_generic_failure_marks_the_users_call() {

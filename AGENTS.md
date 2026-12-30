@@ -2882,6 +2882,13 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
 - `E037` (a constant `@array_at` index out of bounds) is found by the
   constant walk ("Pipeline") and traced through the full call graph, so it
   fires in functions nothing calls.
+- `lilac check`, `lilac test` and the editor (`Config::check_arms`) report `E031` and `E078` in the project's functions
+  that nothing calls yet too (`lilac-driver/src/uncalled.rs`, `lilac_ir::uncalled_failures`, before DCE). It starts at each plain
+  function that no code names (`Checked::is_named`, from `GenericErrors::origins`: arms never compiled and templates count; the words of
+  another build's arms are looked at as text), and at each test, never at a generic instance or a hook that runs unseen. Without a
+  target that somebody chose (`Config::has_chosen_target`) it reports nothing: the default has no system.
+  A `@compile_error` in a start's own body is for its callers. A new way to name a function must go through
+  `request` or `use_hook`, or it is taken as uncalled. `crates/lilac-cli/tests/uncalled.rs` is the table of cases: add new ones there.
 - `E031` and `E078` need a root (`main`, the entry, an `export`):
   in a library checked alone, `lilac_ir::drop_unused_failures` drops what
   cannot be compiled and no `export` reaches, with everything naming it.

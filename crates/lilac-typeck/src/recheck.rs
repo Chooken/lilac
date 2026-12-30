@@ -21,7 +21,7 @@ use lilac_ty::Types;
 
 use crate::hooks::is_raii_hook;
 use crate::state::{Declarations, GenericErrors, Lengths, TypeLayouts, Worklist};
-use crate::{places, threads, Checked, Checker, Options, State};
+use crate::{places, threads, Checked, Checker, Named, Options, State};
 
 /// What a check without an error leaves for the next one.
 #[derive(Clone)]
@@ -171,6 +171,7 @@ pub fn recheck(
         templates: Vec::new(),
         bad_constants: Vec::new(),
         retained: Some(retained),
+        named: Named::default(),
     })
 }
 

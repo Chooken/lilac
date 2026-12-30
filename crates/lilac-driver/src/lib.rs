@@ -27,6 +27,7 @@ mod outside;
 mod renames;
 mod report;
 mod settings;
+mod uncalled;
 
 pub use again::LastCompile;
 pub use fixes::Fix;
@@ -170,8 +171,7 @@ impl Analysis {
             mut hir,
             sigs,
             templates,
-            bad_constants: _,
-            retained: _,
+            ..
         } = checked;
         hir.add_sites(conditions);
         let namespaces = resolved
@@ -252,6 +252,9 @@ pub struct Config {
     pub host: Target,
     /// Target (code runs here; fixes `@bit_native`).
     pub target: Target,
+    /// Whether a manifest or a flag says the target. When not, what only it has
+    /// against a function that nothing calls yet is not reported.
+    pub has_chosen_target: bool,
     /// How diagnostics print.
     pub opts: Opts,
     /// Optimization level (read by the LLVM backend).
@@ -338,7 +341,8 @@ pub struct Config {
     pub testing: bool,
     /// Whether the arms of top-level conditionals this build does not pick
     /// are checked too, each as a build that picks it (`lilac check`, `lilac
-    /// test` and the editor). A mounted library's are left to the library.
+    /// test` and the editor). A mounted library's are left to the library. They
+    /// report what cannot be compiled in functions that nothing calls yet, too.
     pub check_arms: bool,
     /// What a compile keeps for editor tooling, and so whether it runs
     /// past errors.
@@ -380,6 +384,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             host: Target::host(),
+            has_chosen_target: false,
             target: Target::default(),
             opts: Opts::default(),
             optimize: OptimizeMode::default(),
@@ -855,7 +860,7 @@ impl Session {
         if self.config.require_entry && self.config.entry == lilac_ir::Entry::CMain {
             self.check_c_main(&lowered, resolved)?;
         }
-        let mut lir = lowered.module;
+        let mut lir = std::mem::take(&mut lowered.module);
         on_stage(LirStage::Lower, &lir);
         self.report(Stage::Lower, DONE);
         self.report(Stage::Runtime, StageEvent::Begin);
@@ -863,6 +868,7 @@ impl Session {
         on_stage(LirStage::Runtime, &lir);
         self.report(Stage::Runtime, DONE);
         self.report(Stage::Prune, StageEvent::Begin);
+        let uncalled = self.uncalled_failures(&lir, &lowered, checked, resolved);
         self.prune(&mut lir, &lowered.roots, &lowered.symbols, resolved)?;
         if self.cancelled() {
             return Err(stopped());
@@ -874,13 +880,7 @@ impl Session {
             },
         );
         self.report(Stage::Verify, StageEvent::Begin);
-        lilac_ir::check_live_compile_errors(
-            &lir,
-            &lowered.names,
-            &lowered.field_calls,
-            &mut self.diags,
-        )?;
-        lilac_ir::check_live_wide_floats(&lir, &lowered.names, &mut self.diags)?;
+        self.check_failures(&lir, &lowered, uncalled)?;
         if !lir.roots.is_empty() {
             lilac_ir::settle_unwritten_globals(&mut lir);
         }

@@ -104,6 +104,40 @@ pub struct Checked {
     pub bad_constants: Vec<BadConstant>,
     /// What the next check may start from, with [`Options::retain`].
     pub retained: Option<Retained>,
+    /// Which functions the checked code names ([`Checked::is_named`]).
+    named: Named,
+}
+
+/// What of the program asked for each function, code that never runs and
+/// generic functions nothing instantiates included.
+#[derive(Clone, Debug, Default)]
+struct Named {
+    origins: HashMap<FuncKey, Vec<(Option<FuncKey>, Span)>>,
+    /// The plain hooks that code other than their own uses.
+    hooks: HashSet<DefId>,
+}
+
+impl Checked {
+    /// Whether anything but itself names the plain function `def` of `res`, or
+    /// uses it when it is a hook. One that runs where a value drops or is copied
+    /// has no use to see, so it always counts. Nothing is known after a [`recheck`].
+    #[must_use]
+    pub fn is_named(&self, res: &Resolved, def: DefId) -> bool {
+        let own = res.def(def).span;
+        if hooks::is_raii_hook(&res.def(def).name) {
+            return true;
+        }
+        let is_other = |(by, at): &(Option<FuncKey>, Span)| match by {
+            Some(by) => by.def != def,
+            // Outside of a function's body: its own declaration has it
+            // checked, anything else is a global or a constant.
+            None => at.file != own.file || at.lo < own.lo || own.hi < at.hi,
+        };
+
+        let origins = self.named.origins.get(&FuncKey::plain(def));
+        origins.is_some_and(|origins| origins.iter().any(is_other))
+            || self.named.hooks.contains(&def)
+    }
 }
 
 /// What a unit is checked for.
@@ -167,12 +201,17 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
     checker.emit_failures();
     let sigs = checker.decls.sigs.clone();
     let retained = checker.retain(before);
+    let named = Named {
+        origins: std::mem::take(&mut checker.generics.origins),
+        hooks: std::mem::take(&mut checker.generics.used_hooks),
+    };
     Checked {
         hir: std::mem::take(&mut checker.out),
         sigs,
         templates,
         bad_constants: std::mem::take(&mut checker.bad_constants),
         retained,
+        named,
     }
 }
 
@@ -818,6 +857,8 @@ impl Checker<'_> {
             .is_some_and(|instance| instance.state == State::Parked);
         if parked || !key.args.is_empty() || self.options.retain {
             let _ = self.request_call(key.clone(), span);
+        } else if self.env.key.as_ref() != Some(key) {
+            self.generics.used_hooks.insert(key.def);
         }
     }
 

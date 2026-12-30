@@ -409,6 +409,17 @@ Two rules decide whether a `@compile_error(msg)` is an error:
    checked alone, whose only roots are its `export`s, reports neither
    elsewhere. `E037` and `E085` are reported in every function, since
    no caller can make them right.
+
+   `lilac check`, `lilac test` and the editor go further than `lilac build`:
+   they take each function of the project that nothing names yet as called. So
+   a `@compile_error` that such a function reaches in another one is reported
+   before anything calls it, and the error says that nothing does. One in its own
+   body is not: that is a message to its callers, and it has none. A function
+   counts as named wherever code names it, also in an arm that is not compiled or
+   in a generic function that nothing instantiates, since it may be meant for
+   another system or type. A hook that runs where a value drops or is copied counts
+   where it runs. Only this build is looked at, and nothing when neither a `lilac.toml`
+   nor `--target=` says what it is for.
 2. **Constant conditions.** An `if` (statement or value), an `and`/`or`
    operand, or a `match` whose condition or scrutinee is a *constant
    expression* has only its live arm compiled. The dead arm's calls never

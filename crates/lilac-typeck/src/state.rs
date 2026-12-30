@@ -155,6 +155,9 @@ pub(crate) struct GenericErrors {
     /// Every site that requested each instance: the requesting instance
     /// (`None` outside a function body) and the use. `E042` traces them.
     pub origins: HashMap<FuncKey, Vec<(Option<FuncKey>, Span)>>,
+    /// The hooks without type arguments that code other than their own uses, whose
+    /// `origins` nothing keeps.
+    pub used_hooks: HashSet<DefId>,
     /// Failed generic instances, reported once every template that can
     /// tell their own errors from their requirements has been checked
     /// (`Checker::emit_failures`).
