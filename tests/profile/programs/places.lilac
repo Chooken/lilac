@@ -1,6 +1,7 @@
 // Prints what is known of a program's code, for the test that compares it with LLVM's tools.
 //
 //     places functions <program>      each function: where it begins, its size and its name
+//     places identity <program>       what tells it from another build
 //     places demangle <file>          each symbol in the file, one on a line, as it is in Lilac
 //     places find <program> <file>    for each offset in the file, one on a line: `@` and the
 //                                     offset, then each place there: name, path, line and column
@@ -10,12 +11,22 @@ using Standard.Collections
 using Standard.Io
 using Standard.Process as Process
 using Profile
+using Profile.Formats
 
 main: function () nothing {
     arguments: List[String] = Process.arguments()
 
     if arguments.get(0) == "demangle" {
         print_demangled(arguments.get(1))
+        return
+    }
+
+    if arguments.get(0) == "identity" {
+        identity: String = read_file_identity(arguments.get(1)) else {
+            @panic($"There is no `{arguments.get(1)}`.")
+        }
+
+        print_line($"{identity}")
         return
     }
 

@@ -309,7 +309,20 @@ The report then says how long the threads worked in your program, and in each li
 490.01 ms  100.0%  primes.exe
 ```
 
-`recording.save("it.profile")` keeps every sample. A viewer that turns them into the names of functions is on its way.
+`recording.save("it.profile")` keeps every sample. The library `Profile` reads that file, finds the names in your program, and says how long the
+threads worked in each function, by itself and with all that it called:
+
+```lilac,ignore
+profile: SavedProfile = SavedProfile.load("it.profile") else -> error: ProfileError {
+    @panic($"{error}")
+}
+
+print_line($"{FunctionTimes.of(profile)}")
+```
+
+Behind each share stands how far it may be off: `38.2% ±2.9`. More samples make that less. The program has to be the one that ran, not a newer build
+of it, and one with names: a Debug build, or `--debug-info=on`.
+
 On Linux and macOS, build with `--frame-pointers=on`, or a sample has the function alone, without who called it. That
 makes a program about 2% slower. Windows doesn't need it.
 

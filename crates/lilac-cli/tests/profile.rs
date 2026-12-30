@@ -5,6 +5,7 @@
 mod support;
 
 use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -602,6 +603,88 @@ fn a_pdb_of_another_build_is_refused() {
         said.contains("it has no names of its functions, and there is no"),
         "{said}"
     );
+}
+
+/// What tells one build from another is what LLVM's tools read in the file.
+#[test]
+fn a_file_says_which_build_it_is() {
+    let Some(tools) = tools("identity") else {
+        return;
+    };
+    let readobj = format!("llvm-readobj{}", std::env::consts::EXE_SUFFIX);
+    if !tools.bin.join(readobj).is_file() {
+        eprintln!("skipping: no llvm-readobj in LLVM_SYS_181_PREFIX");
+        return;
+    }
+    let places = places(&tools);
+    let source = tools.dir.join("small.lilac");
+    std::fs::write(&source, "main: function () nothing {}\n").expect("writes the program");
+    let identity = |program: &Path| run(Command::new(&places).arg("identity").arg(program));
+    let number = |text: &str, name: &str| -> u64 {
+        let line = text
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(name))
+            .unwrap_or_else(|| panic!("no {name} in\n{text}"));
+        // The time is there as a date too: `2026-12-30 05:00:00 (0x6953...)`.
+        match line.split_once("(0x") {
+            Some((_, hex)) => u64::from_str_radix(hex.trim_end_matches(')'), 16),
+            None => line.trim().parse(),
+        }
+        .expect("a number")
+    };
+
+    let windows = tools.small_program(&source, "x86_64-pc-windows-msvc", "debug");
+    let head = run(tools
+        .llvm("llvm-readobj")
+        .arg("--file-headers")
+        .arg(&windows));
+    let bytes = [
+        number(&head, "TimeDateStamp:"),
+        number(&head, "SizeOfImage:"),
+    ];
+    let mut wanted = String::new();
+    for byte in bytes.iter().flat_map(|number| number.to_le_bytes()) {
+        write!(wanted, "{byte:02x}").expect("writes to a string");
+    }
+    assert_eq!(identity(&windows).trim(), wanted);
+
+    let mac = tools.small_program(&source, "aarch64-apple-darwin", "debug");
+    let head = run(tools
+        .llvm("llvm-objdump")
+        .args(["--macho", "--private-headers"])
+        .arg(&mac));
+    let wanted = head
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("uuid "))
+        .expect("an LC_UUID")
+        .replace('-', "")
+        .to_lowercase();
+    assert_eq!(identity(&mac).trim(), wanted);
+
+    // `lilac` asks for no build id, and C compilers do.
+    let object = tools.dir.join("main.o");
+    let code = tools.dir.join("main.c");
+    std::fs::write(&code, "void _start(void) { for (;;); }\n").expect("writes the C code");
+    run(tools
+        .llvm("clang")
+        .args(["--target=x86_64-unknown-linux-gnu", "-c"])
+        .arg(&code)
+        .arg("-o")
+        .arg(&object));
+    let linux = tools.dir.join("main");
+    let id = "00112233445566778899aabbccddeeff01234567";
+    for (arg, wanted) in [
+        (format!("--build-id=0x{id}"), &id[..32]),
+        ("--build-id=none".to_string(), ""),
+    ] {
+        run(tools
+            .llvm("ld.lld")
+            .arg(arg)
+            .arg("-o")
+            .arg(&linux)
+            .arg(&object));
+        assert_eq!(identity(&linux).trim(), wanted);
+    }
 }
 
 /// The small tests of the library, which are Lilac.

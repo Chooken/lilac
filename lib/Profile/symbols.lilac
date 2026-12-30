@@ -38,7 +38,7 @@ Symbols: structure {
         }
 
         if is_mac_program(bytes) {
-            bundle: String = $"{place}.dSYM/Contents/Resources/DWARF/{file_name(place)}"
+            bundle: String = names_beside(place)
 
             if Io.exists(bundle) {
                 bytes = read_file(bundle) else fail
@@ -314,6 +314,10 @@ private {
     is_linux_program: function (bytes: readonly List[Byte]) Bool => starts_with(bytes, 0x464C457F)
 
     is_mac_program: function (bytes: readonly List[Byte]) Bool => starts_with(bytes, 0xFEEDFACF)
+
+    /// Where `dsymutil` puts the names of the macOS program at `path`.
+    names_beside: function (path: readonly String) String =>
+        $"{path}.dSYM/Contents/Resources/DWARF/{file_name(path)}"
 
     /// Where the last slash of either kind ends.
     name_start: function (path: readonly String) start: Int {

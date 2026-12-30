@@ -25,6 +25,11 @@ struct Built {
 impl Built {
     /// `None` without a linker.
     fn new(name: &str, args: &[&str]) -> Option<Self> {
+        Self::of("tests/sampling", name, args)
+    }
+
+    /// The program `name` in `folder`.
+    fn of(folder: &str, name: &str, args: &[&str]) -> Option<Self> {
         let Some(sysroot) = support::sysroot() else {
             eprintln!("skipping: no lld");
             return None;
@@ -35,20 +40,21 @@ impl Built {
             args.concat(),
             std::process::id()
         ));
+        let library = |name: &str| {
+            let path = repository.join("lib").join(name);
+            format!("--lib={name}={}", path.display())
+        };
         std::fs::create_dir_all(&dir).expect("creates the scratch folder");
         let mut command = Command::new(env!("CARGO_BIN_EXE_lilac"));
         command
             // For the callers on Linux and macOS.
             .args(["build", "-q", "--frame-pointers=on"])
             .args(args)
-            .arg(format!(
-                "--lib=Standard={}",
-                repository.join("lib/Standard").display()
-            ))
+            .args([library("Standard"), library("Profile")])
             .arg(format!("--build-dir={}", dir.join("build").display()))
             .arg("-o")
             .arg(dir.join(format!("it{}", std::env::consts::EXE_SUFFIX)))
-            .arg(repository.join(format!("tests/sampling/{name}.lilac")))
+            .arg(repository.join(format!("{folder}/{name}.lilac")))
             .env("LILAC_SYSROOT", sysroot);
         if args.contains(&"--libc") {
             let Some(clang) = support::clang() else {
@@ -134,6 +140,68 @@ fn known_shares_are_measured_right_in_debug() {
 #[test]
 fn known_shares_are_measured_right_in_release() {
     shares_are_right(&["--mode=release"]);
+}
+
+/// `Profile` finds the names again, and gives each function its share: a function that was inlined
+/// is still one, and `deep`, which calls itself up to 30 times, has no more than all of it.
+fn names_have_their_shares(mode: &str) {
+    let Some(program) = Built::new("known_shares", &[mode, "--debug-info=on"]) else {
+        return;
+    };
+    let Some(reader) = Built::of("tests/profile/programs", "functions", &[mode]) else {
+        return;
+    };
+    let profile = program.dir.join("it.profile");
+    let mut problems = Vec::new();
+    // Chance can be against it once, as in `is_right`.
+    for _ in 0..2 {
+        let ran = program.run(&["12000", profile.to_str().expect("a plain path")]);
+        let read = reader.run(&[profile.to_str().expect("a plain path")]);
+        assert!(read.status.success(), "{}", said(&read));
+        match wrong_share(&String::from_utf8_lossy(&read.stdout)) {
+            None => return,
+            Some(problem) => {
+                problems.push(format!("{problem}\n{}\n{}", said(&ran), said(&read)));
+            }
+        }
+    }
+    panic!("{mode}:\n{}", problems.join("\n"));
+}
+
+/// The first function without the share that it has by design.
+fn wrong_share(text: &str) -> Option<String> {
+    let known = [
+        ("one_tenth", 10.0),
+        ("two_tenths", 20.0),
+        ("three_tenths", 30.0),
+        ("four_tenths", 40.0),
+        ("work", 100.0),
+        ("deep", 100.0),
+        ("Worker.run", 100.0),
+    ];
+    known.iter().find_map(|(name, wanted)| {
+        let Some(found) = text.lines().find_map(|line| {
+            let mut words = line.split('\t').skip(1);
+            let share: f64 = words.next()?.parse().ok()?;
+            let margin: f64 = words.next()?.parse().ok()?;
+            (words.next()? == *name).then_some((share, margin))
+        }) else {
+            return Some(format!("no `{name}`"));
+        };
+        let (share, margin) = found;
+        let is_right = (share - wanted).abs() <= 2.0 && margin < 4.0 && share <= 100.000_1;
+        (!is_right).then(|| format!("`{name}` has {share}, not {wanted}"))
+    })
+}
+
+#[test]
+fn functions_have_their_names_and_shares_in_debug() {
+    names_have_their_shares("--mode=debug");
+}
+
+#[test]
+fn functions_have_their_names_and_shares_in_release() {
+    names_have_their_shares("--mode=release");
 }
 
 /// A sample's time has to lie in the part that went on when it was taken. Taken before the thread is

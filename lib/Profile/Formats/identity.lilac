@@ -1,0 +1,201 @@
+// What tells a program or library from others built of the same source.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io as Io
+
+/// The identity of the file at `path`, as `CodeFile.identity` has it, from its first bytes: the time
+/// and the size inside a Windows program, macOS' `LC_UUID`, or the first 16 bytes of Linux' build
+/// id. "" for a file that has none, or that is no program.
+read_file_identity: function (path: readonly String) identity: String else error: Io.Error {
+    bytes: List[Byte] = read_beginning(path) else fail
+    identity = identity_of(bytes)
+}
+
+/// The same for a file whose first bytes are these.
+identity_of: function (bytes: readonly List[Byte]) identity: String {
+    identity = ""
+
+    found: String = find_identity(bytes) else {
+        return
+    }
+
+    identity = found
+}
+
+/// 16 bytes in hexadecimal, in the order that they have in a file. "" when all are 0.
+identity_text: function (low: Uint64, high: Uint64) text: String {
+    text = ""
+
+    if low == 0 and high == 0 {
+        return
+    }
+
+    out: ByteWriter = ByteWriter.new()
+    out.uint64(low)
+    out.uint64(high)
+
+    out.bytes.view().for_each((byte) {
+        text.add($"{hex_digit(byte / 16)}{hex_digit(byte % 16)}")
+    })
+}
+
+/// A number that isn't negative in hexadecimal, as addresses are written: `0x14c0`.
+address_text: function (address: Int) text: String {
+    text = ""
+
+    left: Uint64 = address.to_uint64_wrapping()
+
+    loop {
+        text = $"{hex_digit((left % 16).to_uint8_wrapping())}{text}"
+        left /= 16
+
+        if left == 0 {
+            break
+        }
+    }
+
+    text = $"0x{text}"
+}
+
+private {
+    /// Where all of these files say who they are: 64 KiB.
+    BEGINNING: Int => 65536
+
+    HEX_DIGITS: Array[String, 16] => Array[String, 16] {
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"
+    }
+
+    hex_digit: function (value: Byte) String => HEX_DIGITS.read(value as Int)
+
+    read_beginning: function (path: readonly String) bytes: List[Byte] else error: Io.Error {
+        file: Io.File = Io.File.open(path) else fail
+        bytes = List[Byte].new()
+
+        loop if bytes.get_count() < BEGINNING {
+            bytes.add(0)
+        }
+
+        used: Int = 0
+        loop if used < BEGINNING {
+            rest: Range = Range.of(used, BEGINNING)
+            count: Int = file.read(bytes.view_range(rest).unsafe_slice()) else fail
+
+            if count == 0 {
+                break
+            }
+
+            used += count
+        }
+
+        bytes.remove_range(Range.of(used, BEGINNING))
+    }
+
+    find_identity: function (bytes: readonly List[Byte]) identity: String else damage: Damage {
+        cursor: Cursor = Cursor.at(bytes.view(), .Header, 0) else fail
+        first: Int = cursor.uint32() else fail
+        identity = ""
+
+        if first % 65536 == 0x5A4D {
+            identity = windows_identity(ref cursor) else fail
+        } else if first == 0x464C457F {
+            identity = linux_identity(ref cursor) else fail
+        } else if first == 0xFEEDFACF {
+            identity = mac_identity(ref cursor) else fail
+        }
+    }
+
+    /// `TimeDateStamp` and `SizeOfImage`.
+    windows_identity: function (cursor: ref Cursor) identity: String else damage: Damage {
+        cursor.go_to(0x3C) else fail
+        head: Int = cursor.uint32() else fail
+        cursor.go_to(head + 8) else fail
+        time: Int = cursor.uint32() else fail
+        cursor.go_to(head + 0x50) else fail
+        size: Int = cursor.uint32() else fail
+        identity = identity_text(time.to_uint64_wrapping(), size.to_uint64_wrapping())
+    }
+
+    /// The note of kind 3, in a segment of notes. Only 64-bit programs can be sampled.
+    linux_identity: function (cursor: ref Cursor) identity: String else damage: Damage {
+        identity = ""
+        cursor.go_to(32) else fail
+        segments: Int = cursor.uint64() else fail
+        cursor.go_to(56) else fail
+        count: Int = cursor.uint16() else fail
+
+        index: Int = 0
+        loop if index < count {
+            cursor.go_to(segments + index * 56) else fail
+            kind: Int = cursor.uint32() else fail
+            cursor.skip(4) else fail
+            place: Int = cursor.uint64() else fail
+            cursor.skip(16) else fail
+            size: Int = cursor.uint64() else fail
+            index += 1
+
+            if kind == 4 {
+                identity = find_build_id(ref cursor, place, size) else fail
+
+                if not identity.is_empty() {
+                    return
+                }
+            }
+        }
+    }
+
+    find_build_id: function (
+        cursor: ref Cursor,
+        place: Int,
+        size: Int
+    ) identity: String else damage: Damage {
+        identity = ""
+        cursor.go_to(place) else fail
+
+        loop if cursor.get_place() + 12 <= place + size {
+            name_size: Int = cursor.uint32() else fail
+            length: Int = cursor.uint32() else fail
+            kind: Int = cursor.uint32() else fail
+            cursor.skip(name_size) else fail
+            cursor.align(4) else fail
+
+            if kind == 3 and length >= 16 {
+                build: BuildNumber = cursor.build_number() else fail
+                identity = identity_text(build.low, build.high)
+                return
+            }
+
+            cursor.skip(length) else fail
+            cursor.align(4) else fail
+        }
+    }
+
+    /// `LC_UUID`, among the commands behind the head.
+    mac_identity: function (cursor: ref Cursor) identity: String else damage: Damage {
+        identity = ""
+        cursor.go_to(16) else fail
+        count: Int = cursor.uint32() else fail
+        cursor.go_to(32) else fail
+
+        loop if count > 0 {
+            start: Int = cursor.get_place()
+            kind: Int = cursor.uint32() else fail
+            size: Int = cursor.uint32() else fail
+
+            if kind == 0x1B {
+                build: BuildNumber = cursor.build_number() else fail
+                identity = identity_text(build.low, build.high)
+                return
+            }
+
+            if size < 8 {
+                damage = cursor.damage()
+                fail
+            }
+
+            cursor.go_to(start + size) else fail
+            count -= 1
+        }
+    }
+}

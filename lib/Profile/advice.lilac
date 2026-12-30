@@ -40,6 +40,13 @@ Advice: structure {
         judge_frames(ref list, timeline)
     }
 
+    /// What there is to say about the functions. It is apart from [Advice.about], since
+    /// [FunctionTimes.of] has to read the program for it.
+    about_functions: function (times: readonly FunctionTimes) list: List[Advice] {
+        list = List[Advice].new()
+        judge_functions(ref list, times)
+    }
+
     /// What there is to say about the memory, for a program that looks at its own.
     about_memory: function (memory: readonly Profiling.MemoryReport) list: List[Advice] {
         list = List[Advice].new()
@@ -65,6 +72,12 @@ AdviceKind: either {
     CostOfMeasuring
     /// One part takes half of the time.
     LargePart
+    /// One function takes half of the work, by the samples.
+    LargeFunction
+    /// There are too few samples to say what takes how much.
+    FewSamples
+    /// Much of the work was in a file whose functions have no names here.
+    MissingNames
     /// A frame took ten times as long as others.
     SlowFrame
     /// Most of the memory is not the allocators'.
@@ -86,6 +99,68 @@ private {
     /// How many times as long as the middle frame a slow one is, and of how many frames at least.
     SLOW_FRAME: Int => 10
     ENOUGH_FRAMES: Int => 10
+
+    /// How many samples have to agree on something: with fewer a half can be 40% or 60%.
+    ENOUGH_SAMPLES: Float => 96.0
+
+    /// The function that takes half of the work by itself, and what stands in the way of saying so.
+    judge_functions: function (list: ref List[Advice], times: readonly FunctionTimes) nothing {
+        if times.worked == 0 {
+            return
+        }
+
+        times.files.view().for_each((file) {
+            problem: readonly NameProblem = file.problem.read() else {
+                return
+            }
+
+            if file.worked * 10 < times.worked {
+                return
+            }
+
+            name: String = file.name()
+            list.add(Advice {
+                kind = .MissingNames
+                subject = name
+                text = $"{percent_text(file.worked, times.worked)} of the work was in `{name}`, whose functions have no names here: {problem}."
+            })
+        })
+
+        if times.certainty < ENOUGH_SAMPLES {
+            half: Share = Share.of(1, 2, times.certainty)
+            margin: Float = half.margin * 100.0
+            list.add(Advice {
+                kind = .FewSamples
+                subject = ""
+                text = $"There are only {count_text(times.samples)} samples of threads that worked. A share can be off by {margin.fixed(0)} of 100, so record for longer."
+            })
+            return
+        }
+
+        if times.functions.get_count() < 2 {
+            return
+        }
+
+        largest: readonly FunctionTime = ref times.functions.read(0)
+
+        if largest.own * 2 < times.worked {
+            return
+        }
+
+        margin: Float = times.share(largest.own).margin * 100.0
+        text: String = $"`{largest.name}` takes {percent_text(largest.own, times.worked)} of the work by itself, give or take {margin.fixed(1)}: {time_text(largest.own)}"
+
+        if not largest.caller.is_empty() and largest.caller != largest.name {
+            text.add(
+                $", {percent_text(largest.own_for_caller, largest.own)} of that for `{largest.caller}`"
+            )
+        }
+
+        text.add(
+            $". Twice as quick, it would save {percent_text(largest.own / 2, times.worked)}."
+        )
+        list.add(Advice { kind = .LargeFunction, subject = largest.name, text = text })
+    }
 
     judge_build: function (list: ref List[Advice], profile: readonly SavedProfile) nothing {
         if profile.program.mode == "Debug" {

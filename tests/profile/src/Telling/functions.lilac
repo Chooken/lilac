@@ -1,0 +1,245 @@
+// Which functions worked, from samples whose answers are known. The names of real functions are in
+// `crates/lilac-cli/tests/sampling.rs`, and here in the last tests.
+
+using Standard
+using Standard.Collections
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+using Reading
+
+/// Calls of a file that isn't there: `caller` and place.
+call: function (caller: Int, place: Int) Profiling.SampledCall =>
+    Profiling.SampledCall { caller = caller, file = 0, place = place }
+
+sample: function (track: Int, call: Int, length: Int) Profiling.ThreadSample =>
+    Profiling.ThreadSample { at = 1, track = track, call = call, length = length, is_whole = true }
+
+file_at: function (path: String, identity: String) Profiling.CodeFile => Profiling.CodeFile {
+    path = path
+    address = 65536
+    size = 4096
+    identity = identity
+    first_seen = 0
+    unloaded = .None
+}
+
+with_samples: function (
+    samples: List[Profiling.ThreadSample],
+    calls: List[Profiling.SampledCall]
+) profile: SavedProfile {
+    timeline: Profiling.Timeline = make_timeline(List[Profiling.TimelinePart].new())
+    timeline.samples = samples
+    timeline.calls = calls
+    timeline.files = List[Profiling.CodeFile] { file_at("no folder/lib.dll", "") }
+
+    profile = SavedProfile {
+        program = ProgramFacts.UNKNOWN
+        timeline = timeline
+        memory = .None
+        is_whole = true
+    }
+}
+
+summary: function (times: readonly FunctionTimes) text: String {
+    text = ""
+
+    times.functions.view().for_each((function_time) {
+        text.add($"{function_time.name} {function_time.own} {function_time.total}; ")
+    })
+}
+
+test "a function has its own time, and that of what it called" {
+    // 0x10 calls 0x20 and 0x30, and 0x20 calls 0x30.
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] {
+        call(-1, 16), call(0, 32), call(1, 48), call(0, 48)
+    }
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample] {
+        sample(0, 0, 100), sample(0, 1, 200), sample(0, 2, 300), sample(0, 3, 50), sample(0, 3, 0)
+    }
+    times: FunctionTimes = FunctionTimes.of(with_samples(samples, calls))
+
+    expect_equal(
+        summary(times),
+        "lib.dll+0x30 350 350; lib.dll+0x20 200 500; lib.dll+0x10 100 650; "
+    )
+    expect_equal(times.worked, 650)
+    expect_equal(times.samples, 4)
+    expect_equal(times.functions.get(0).caller, "lib.dll+0x20")
+    expect_equal(times.functions.get(0).own_for_caller, 300)
+}
+
+test "one that calls itself counts once a sample" {
+    // 0x10, which calls 0x20 again and again, and from its depth 0x10 once more.
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] {
+        call(-1, 16), call(0, 32), call(1, 32), call(2, 32), call(3, 16), call(-1, 32)
+    }
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample] {
+        sample(0, 4, 100), sample(0, 2, 10), sample(0, 5, 1)
+    }
+
+    expect_equal(
+        summary(FunctionTimes.of(with_samples(samples, calls))),
+        "lib.dll+0x10 100 110; lib.dll+0x20 11 111; "
+    )
+}
+
+test "a file that isn't here is named, with the reason" {
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] {
+        call(-1, 16), Profiling.SampledCall { caller = -1, file = -1, place = 4096 }
+    }
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample] {
+        sample(0, 0, 100), sample(0, 1, 30), sample(0, -1, 20)
+    }
+    times: FunctionTimes = FunctionTimes.of(with_samples(samples, calls))
+
+    expect_equal(summary(times), "lib.dll+0x10 100 100; 0x1000 30 30; ")
+    expect_equal(times.nowhere, 20)
+    expect_equal(times.files.get_count(), 1)
+    expect_equal(times.files.get(0).name(), "lib.dll")
+    text: String = $"{times}"
+    expect(text.contains("in `lib.dll`: it isn't on this computer."))
+    expect(text.contains("Nobody knows where 13.3%"))
+}
+
+test "another computer isn't asked for a file" {
+    profile: SavedProfile = with_samples(
+        List[Profiling.ThreadSample] { sample(0, 0, 100) },
+        List[Profiling.SampledCall] { call(-1, 16) }
+    )
+
+    paths: List[String] = List[String] {
+        "\\\\server\\share\\lib.dll", "//server/share/lib.dll", "\\\\.\\pipe\\lib.dll"
+    }
+
+    paths.view().for_each((path) {
+        profile.timeline.files.get(0).path = path
+        times: FunctionTimes = FunctionTimes.of(profile)
+        expect_text(
+            $"{times.files.get(0).problem.get_or(.OtherBuild)}",
+            "it isn't on this computer"
+        )
+    })
+}
+
+test "a share says how sure it is" {
+    // Known values of Wilson's interval, from its middle to the farther end.
+    expect_text($"{Share.of(50, 100, 100.0)}", "50.0% ±9.6")
+    expect_text($"{Share.of(5000, 10000, 10000.0)}", "50.0% ±1.0")
+    // Three samples that agree don't say that it is all.
+    expect(Share.of(3, 3, 3.0).margin > 0.5)
+    expect(Share.of(0, 3, 3.0).margin > 0.5)
+    expect_equal(Share.of(1, 0, 5.0).margin, 1.0)
+}
+
+test "threads that were looked at together say no more than one" {
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] { call(-1, 16), call(-1, 32) }
+    alone: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+    together: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+
+    look: Int = 0
+    loop if look < 100 {
+        alone.add(sample(0, look % 2, 10))
+        together.add(sample(0, look % 2, 10))
+        together.add(sample(1, look % 2, 10))
+        look += 1
+    }
+
+    one: FunctionTimes = FunctionTimes.of(with_samples(alone, calls))
+    two: FunctionTimes = FunctionTimes.of(with_samples(together, calls))
+    expect_equal(two.worked, one.worked * 2)
+    expect_equal(two.share(two.worked / 2).margin, one.share(one.worked / 2).margin)
+}
+
+test "a function that takes half of the work is worth a word, with how sure that is" {
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] {
+        call(-1, 16), call(0, 32), call(0, 48)
+    }
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+
+    count: Int = 0
+    loop if count < 1000 {
+        samples.add(sample(0, if count % 4 == 0 then 1 else 2, 1000))
+        count += 1
+    }
+
+    few: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+    few.add_view(samples.view_range(Range.of(0, 20)))
+
+    list: List[Advice] = Advice.about_functions(FunctionTimes.of(with_samples(samples, calls)))
+    expect_equal(list.get_count(), 2)
+    expect(list.get(0).kind == .MissingNames)
+    expect(list.get(1).kind == .LargeFunction)
+    expect_equal(list.get(1).subject, "lib.dll+0x30")
+    expect_equal(
+        list.get(1).text,
+        "`lib.dll+0x30` takes 75.0% of the work by itself, give or take 2.8: 750.00 µs, 100.0% of that for `lib.dll+0x10`. Twice as quick, it would save 37.5%."
+    )
+
+    list = Advice.about_functions(FunctionTimes.of(with_samples(few, calls)))
+    expect_equal(list.get_count(), 2)
+    expect(list.get(1).kind == .FewSamples)
+    expect_equal(Advice.about_functions(FunctionTimes.of(with_samples(
+        List[Profiling.ThreadSample].new(), calls
+    ))).get_count(), 0)
+}
+
+/// The file that this program is itself, in a profile of it.
+own_file: function (profile: readonly SavedProfile) index: Int {
+    index = 0
+    name: String = "profile-test"
+
+    loop if index < profile.timeline.files.get_count() {
+        if profile.timeline.files.read(index).path.contains(name) {
+            return
+        }
+
+        index += 1
+    }
+
+    @panic("the program has no samples of itself")
+}
+
+has_function: function (times: readonly FunctionTimes, name: String) found: Bool {
+    found = false
+
+    times.functions.view().for_each((function_time) {
+        if function_time.name == name {
+            found = true
+        }
+    })
+}
+
+test "a program's own functions have their names, and not those of another build" {
+    profile: SavedProfile = read_back(save(record_samples(30)))
+    times: FunctionTimes = FunctionTimes.of(profile)
+    own: Int = own_file(profile)
+    problem: Optional[NameProblem] = .None
+
+    times.files.view().for_each((file) {
+        if file.name().contains("profile-test") {
+            problem = file.problem
+        }
+    })
+
+    // A Release build has no names on Windows and macOS, unless somebody asks for them.
+    if @builtin.Build.mode == .Debug {
+        expect(problem.is_none())
+        expect(has_function(times, "Reading.record_samples"))
+    }
+
+    // One byte of its identity is another one.
+    profile.timeline.files.get(own).identity = "0123456789abcdef0123456789abcdef"
+    times = FunctionTimes.of(profile)
+    expect(not has_function(times, "Reading.record_samples"))
+    text: String = $"{times}"
+    expect(text.contains("another build of it is there now"))
+
+    // Where a program has no identity, a file that was changed since then isn't the one that ran.
+    profile.timeline.files.get(own).identity = ""
+    profile.program.written_at = 1000000000
+    times = FunctionTimes.of(profile)
+    text = $"{times}"
+    expect(text.contains("another build of it is there now"))
+}

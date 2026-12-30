@@ -1,0 +1,31 @@
+// Prints which functions a profile's threads worked in, for the test that knows the answer.
+//
+//     functions <profile>    each function on a line: of 100 the work by itself, with all that it
+//                            called, how far that may be off, and its name
+
+using Standard
+using Standard.Io
+using Standard.Process as Process
+using Profile
+
+main: function () nothing {
+    profile: SavedProfile = SavedProfile.load(Process.arguments().get(0))
+            else -> error: ProfileError {
+        @panic($"{error}")
+    }
+
+    times: FunctionTimes = FunctionTimes.of(profile)
+    print_error_line($"{times}")
+
+    Advice.about_functions(times).view().for_each((advice) {
+        print_error_line($"- {advice}")
+    })
+
+    times.functions.view().for_each((function_time) {
+        own: Share = times.share(function_time.own)
+        total: Share = times.share(function_time.total)
+        print_line(
+            $"{own.part * 100.0}\t{total.part * 100.0}\t{total.margin * 100.0}\t{function_time.name}"
+        )
+    })
+}

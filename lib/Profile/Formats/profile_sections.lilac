@@ -312,7 +312,8 @@ ProfileSections: structure {
                 address: Uint64 = input.uint64() else fail
                 place: Int = input.get_place()
                 size: Int = read_amount(ref input) else fail
-                identity: String = read_identity(ref input) else fail
+                low: Uint64 = input.uint64() else fail
+                high: Uint64 = input.uint64() else fail
                 first_seen: Uint64 = input.uint64() else fail
                 gone: Uint64 = input.uint64() else fail
 
@@ -331,7 +332,7 @@ ProfileSections: structure {
                     path = path
                     address = address.to_int_wrapping()
                     size = size
-                    identity = identity
+                    identity = identity_text(low, high)
                     first_seen = self.clock.nanos_at(first_seen)
                     unloaded = unloaded
                 })
@@ -381,30 +382,6 @@ private {
             error = ByteError { at = place, problem = .TooLarge }
             fail
         }
-    }
-
-    /// 16 bytes in hexadecimal, as `CodeFile.identity` has them, or nothing when they are 0.
-    read_identity: function (input: ref ByteReader) text: String else error: ByteError {
-        text = ""
-        is_known: Bool = false
-
-        left: Int = 16
-        loop if left > 0 {
-            byte: Byte = input.byte() else fail
-            is_known = is_known or byte != 0
-            text.add($"{hex_digit(byte / 16)}{hex_digit(byte % 16)}")
-            left -= 1
-        }
-
-        if not is_known {
-            text = ""
-        }
-    }
-
-    hex_digit: function (value: Byte) String => HEX_DIGITS.read(value as Int)
-
-    HEX_DIGITS: Array[String, 16] => Array[String, 16] {
-        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"
     }
 
     /// Bytes now and at most, and none where the system didn't say.

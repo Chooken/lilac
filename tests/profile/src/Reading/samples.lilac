@@ -7,6 +7,7 @@ using Standard.Collections
 using Standard.Profiling as Profiling
 using Standard.Testing
 using Profile
+using Profile.Formats
 
 /// What `work_until` works on, so that it can't be left out.
 value: thread_local Float = 1.5
@@ -178,6 +179,82 @@ test "a sample says when, how long and where" {
     expect_equal(file.identity, "a1000000000000000000000000000000")
     expect_equal(file.first_seen, 20)
     expect_equal(file.unloaded.get_or(0), 120)
+}
+
+test "a damaged one gives functions or an error" {
+    bytes: List[Byte] = make_samples(1, 1, 2, true)
+    read: Int = 0
+
+    index: Int = 0
+    loop if index < bytes.get_count() {
+        kept: Byte = bytes.get(index)
+
+        List[Byte] { 0, 1, 127, 255 }.view().for_each((byte) {
+            bytes.get(index) = byte
+
+            if SavedProfile.of_bytes(bytes) -> profile: SavedProfile {
+                text: String = $"{FunctionTimes.of(profile)}"
+                expect(text.contains("\n"))
+                read += 1
+            }
+        })
+
+        bytes.get(index) = kept
+        index += 1
+    }
+
+    expect(read > 100)
+}
+
+/// This program's own file.
+own_program: function () bytes: List[Byte] {
+    files: List[Profiling.CodeFile] = record_samples(10).timeline().files
+
+    index: Int = 0
+    loop if index < files.get_count() {
+        if files.get(index).path.contains("profile-test") {
+            bytes = read_whole_file(files.get(index).path) else {
+                @panic("the program can't be read")
+            }
+
+            return
+        }
+
+        index += 1
+    }
+
+    @panic("the program has no samples")
+}
+
+test "a damaged program has another identity or none" {
+    bytes: List[Byte] = own_program()
+    bytes.remove_range(Range.of(8192, bytes.get_count()))
+    whole: String = identity_of(bytes)
+    changed: Int = 0
+
+    index: Int = 0
+    loop if index < 2048 {
+        kept: Byte = bytes.get(index)
+        bytes.get(index) = 255 - kept
+
+        if identity_of(bytes) != whole {
+            changed += 1
+        }
+
+        bytes.get(index) = kept
+        index += 1
+    }
+
+    // Linux programs have none unless the linker is asked for one.
+    expect(whole.is_empty() or changed > 8)
+
+    size: Int = 0
+    loop if size < 2048 {
+        short: List[Byte] = List[Byte].new()
+        short.add_view(bytes.view_range(Range.of(0, size)))
+        expect(identity_of(short).is_empty() or identity_of(short) == whole)
+        size += 1
+    }
 }
 
 test "a call from itself or a later one is damage" {

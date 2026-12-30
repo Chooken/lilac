@@ -25,7 +25,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 
 - **What.** With `samples_per_second` in the `RecordingOptions`, somebody looks where every thread is, those of C libraries too, and at who
   called whom. The `Timeline` has the samples, the calls and the files, `docs/profile-format.md` says how they are written, and the report
-  says how long the threads worked in the program and in each library. Names of functions come with step 5: until then they are places in a file.
+  says how long the threads worked in the program and in each library. The library `Profile` gives them the names of functions.
 - **Off unless asked for**, and then there is nothing of it.
 - **A library that was loaded records with its program** now. What it measures is in the program's recording, and it can't start one of its own.
 - **`Threads.set_name` tells the system**, so debuggers show the name too. Linux keeps 15 bytes of it.

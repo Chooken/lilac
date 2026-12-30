@@ -126,12 +126,24 @@ main: function () nothing {
     is_over.set(true)
     group.join()
     timeline: Profiling.Timeline = recording.timeline()
+    save(recording)
 
     if not is_right(timeline) {
         Process.exit(1)
     }
 
     print_line("right")
+}
+
+/// Writes it to the second argument, for a reader that finds the names of the functions.
+save: function (recording: readonly Profiling.Recording) nothing {
+    arguments: List[String] = Process.arguments()
+
+    if arguments.get_count() > 1 {
+        recording.save(arguments.read(1)) else -> error: Error {
+            @panic($"{error}")
+        }
+    }
 }
 
 /// The first argument, or enough for a test.

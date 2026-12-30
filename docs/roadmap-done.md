@@ -3531,8 +3531,8 @@ given back. Both print as tables, and the profile file has them too. An allocato
 ### 33.3 Which function each thread is in
 
 With `samples_per_second = 1000` in the `RecordingOptions`, a thread looks a thousand times a second where all others are, those of C libraries too, and
-who called whom. The timeline has the samples, the profile file too, and the report says how long the threads worked in the program and in each library. The names of functions
-come with the reader (step 5).
+who called whom. The timeline has the samples, the profile file too, and the report says how long the threads worked in the program and in each library. The library `Profile` has the names of
+the functions (33.5).
 
 - **It holds no lock and takes no memory while a thread is stopped.** The stack is copied, the thread goes on, and only then are the calls followed, on the copy.
 - **It is right.** A program whose four functions take 10, 20, 30 and 40 of 100 is measured within 2 of them in Debug and Release: 8.5, 21.0, 31.1 and 39.3 in Debug, 9.6, 18.7, 31.2 and 40.5 in Release, while the computer was busy with much else.
@@ -3564,7 +3564,14 @@ its parts up by where they ran, and `Advice` says in sentences what is worth a l
   `lilac` itself takes about 0.5 s for 74,000. A profile of 1.8 million parts (58 MB) takes 0.9 s to read.
 - **A damaged file is an error.** 48,000 damaged files in one long run, and 1,000 in each run of the test: no panic, and never more memory than 40 times the file and 4 MiB. A
   profile is read with each of its bytes changed, and cut off at every seventh.
-- **What isn't there:** samples, and so how sure a share is, come with 33.3. Comparing two profiles comes with `lilac profile` (33.6). Debug information in
+- **Samples have names.** `FunctionTimes.of(profile)` says how long the threads worked in each function, by itself and with all it called, and how far
+  that may be off: `38.2% ±2.9`. The program whose four functions take 10, 20, 30 and 40 of 100 has them by name: 9.8, 20.0, 29.9 and 40.2 in Release, where the compiler had put the
+  loop they share into each, and 10.4, 20.1, 30.5 and 38.8 in Debug. In 50 short runs with about 600 samples all 200 shares were as near as was said (95 of 100 would do), so it says rather too much than
+  too little. A profile of 12,000 samples took about 0.1 s with its names.
+- **No wrong names.** A program or library of another build is said to be one, and its functions are named by file and place, like those of a library without names. Nothing is
+  asked of another computer that a profile names. A native Linux program has no build number, so there only the time says it: a file changed after the profile was written.
+- **What isn't there:** Comparing two profiles comes with `lilac profile` (33.6). A share says how sure it is for this run, not whether the next one is the same. Where Windows'
+  libraries have no names here, a function of theirs is one row for each place in it. Debug information in
   files of its own (`-gsplit-dwarf`) isn't read, and `scripts/package.sh` doesn't copy the library yet.
 
 **Overloads and closures that were inlined** had each other's lines in a PDB, for debuggers too. CodeView knows an inlined function by its name and its type alone, and

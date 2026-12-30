@@ -1,0 +1,156 @@
+// The files that a profile's samples are in, and the names in them.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+/// A program or library that threads worked in, and whether its functions have names.
+NamedFile: structure {
+    /// Where it was when the program ran.
+    path: String
+    /// How many nanoseconds the threads worked in it.
+    worked: Int
+    /// Why its functions have no names, or nothing when they have.
+    problem: Optional[NameProblem]
+
+    /// Its name without its folders.
+    name: function (self: readonly NamedFile) String => file_name(self.path)
+}
+
+/// Why functions of a file have no names. Printed, it is a sentence.
+NameProblem: either {
+    /// Another build of it is there now, whose names would be wrong.
+    OtherBuild
+
+    /// There is no such file here, or only on another computer.
+    NotHere
+
+    /// It has no names, or can't be read.
+    Unreadable: SymbolError
+
+    @format: function (self: readonly NameProblem, out: ref Formatter) nothing {
+        match self {
+            .OtherBuild => out.write("another build of it is there now")
+            .NotHere => out.write("it isn't on this computer")
+            .Unreadable -> error: readonly SymbolError => out.write($"{error}")
+        }
+    }
+}
+
+private {
+    /// A file while names are looked for in it.
+    OpenFile: structure {
+        path: String
+        identity: String
+        /// When the profile was written, in nanoseconds since 1970 began.
+        written_at: Int64
+        symbols: Optional[Symbols]
+        problem: Optional[NameProblem]
+        /// The functions that were found, by the number of their name.
+        functions: Map[Int, Int]
+
+        of: function (file: readonly Profiling.CodeFile, written_at: Int64) OpenFile => OpenFile {
+            path = file.path
+            identity = file.identity
+            written_at = written_at
+            symbols = .None
+            problem = .None
+            functions = Map[Int, Int].new()
+        }
+
+        /// What is at `place` in the file's memory, the deepest first. None when nobody knows. The file
+        /// is read when the first place is asked for.
+        find: function (self, place: Int) places: List[CodePlace] {
+            places = List[CodePlace].new()
+
+            if self.problem.is_some() {
+                return
+            }
+
+            if self.symbols.is_none() {
+                self.open() else -> problem: NameProblem {
+                    self.problem = .Some(problem)
+                    return
+                }
+            }
+
+            if self.symbols.get_ref() -> symbols: ref Symbols {
+                places = symbols.find(place) else -> error: SymbolError {
+                    self.problem = .Some(.Unreadable(error))
+                    return
+                }
+            }
+        }
+
+        private {
+            open: function (self) nothing else problem: NameProblem {
+                // Whoever made the profile chose this path. To ask another computer for a file would tell
+                // it who asks, and to open a device can wait forever.
+                if is_elsewhere(self.path) {
+                    problem = .NotHere
+                    fail
+                }
+
+                info: Io.PathInfo = Io.path_info(self.path) else {
+                    problem = .NotHere
+                    fail
+                }
+
+                if info.kind != .File {
+                    problem = .NotHere
+                    fail
+                }
+
+                if not self.is_same_build(info) {
+                    problem = .OtherBuild
+                    fail
+                }
+
+                symbols: Symbols = Symbols.load(self.path) else -> error: SymbolError {
+                    problem = .Unreadable(error)
+                    fail
+                }
+
+                self.symbols = .Some(@move(symbols))
+            }
+
+            /// By the identity, or by the time where a program has none: a file that was changed after
+            /// the profile was written isn't the one that ran.
+            is_same_build: function (self: readonly OpenFile, info: Io.PathInfo) is_same: Bool {
+                if self.identity.is_empty() {
+                    is_same = self.written_at == 0 or info.modified <= self.written_at
+                    return
+                }
+
+                is_same = has_identity(self.path, self.identity)
+
+                // Names that were put beside a program for macOS are read in place of its own.
+                bundle: String = names_beside(self.path)
+
+                if is_same and Io.exists(bundle) {
+                    is_same = has_identity(bundle, self.identity)
+                }
+            }
+        }
+    }
+
+    has_identity: function (path: readonly String, wanted: readonly String) is_same: Bool {
+        is_same = false
+
+        if read_file_identity(path) -> identity: String {
+            is_same = identity == wanted
+        }
+    }
+
+    /// Whether a path leads to another computer, or to a device: `\\server\...` and `\\.\...`.
+    is_elsewhere: function (path: readonly String) is_elsewhere: Bool {
+        bytes: StringByteView = path.bytes()
+
+        is_elsewhere = bytes.get_count() < 2
+            or is_slash(bytes.get(0)) and is_slash(bytes.get(1))
+    }
+
+    is_slash: function (byte: Byte) Bool => byte == 0x2F or byte == 0x5C
+}

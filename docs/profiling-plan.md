@@ -357,6 +357,26 @@ count of things that take no bytes, or many small entries that all point at one 
 **So nothing is made larger than the file.** A stream of a PDB can't be larger than the file is, nor all together. Each list of
 addresses belongs to one entry, so all of them together have a limit, and names have one too.
 
+## From samples to functions (looked up on 2026-12-30, for step 5)
+
+**Needed:** for each function how long it worked itself and with all it called, how sure that is, and never a wrong name.
+
+| | How | Known faults | What we take |
+|---|---|---|---|
+| [pprof](https://github.com/google/pprof/blob/main/internal/graph/graph.go) (source read) | Walks each sample from the outermost call inwards. A set for each sample has a function that calls itself count once. An inlined function is one of its own. What has no name is the file's name in brackets | Its table says nothing of how sure a number is | The counting, the inlined ones too. The adding goes over the tree of calls once, not over each sample's calls: a file made up to be long can't make it slow |
+| [Visual Studio](https://learn.microsoft.com/en-us/visualstudio/profiling/cpu-usage) (read) | "Self" and "total". What isn't one's own code is one node | It needs to know what one's own code is | Both numbers. Instead of the node, a function says for whom it worked: "93% in `Float64.@add`" helps nobody without "for `work`" |
+| [samply](https://docs.rs/samply-symbols/0.24.1/src/samply_symbols/lib.rs.html) (source read) | Asks for names by the build's identity. A file with another one is passed over, and the error says so | A build without an identity gets no names | The same. Without an identity a file has to be older than the profile |
+| [`gprof`](https://sourceware.org/binutils/docs/gprof/Sampling-Error.html) (read) | *n* samples are off by the root of *n* | Only for samples that don't hang together, and it says so in its manual, not beside the numbers | It stands beside each number |
+| [NIST's note 1826](https://nvlpubs.nist.gov/nistpubs/TechnicalNotes/NIST.TN.1826.pdf) (conclusions read), 2014 | Measured how far profiles really are off | The formulas in use didn't fit: mostly the true error is far smaller. Where a program does its work in many small pieces it comes nearer. How it is can't be seen in the samples | So ours is rather too wide than too narrow, and doesn't claim more than it is |
+| [Blink](https://www.usenix.org/system/files/osdi26-devsot.pdf), 2026 (partly read) | Shows that samples by the processor's counters can be wrong each time in the same way: a slow instruction gets those of its neighbours | More samples don't cure it | Ours are by time and for functions, so it is about a few instructions. It is a reason to say nothing about single lines yet |
+
+**How sure.** A share is a part of the samples, so it has Wilson's interval, which is right with few samples and near 0 and 100 too. Two things make samples
+say less than their number: they are of different length, and threads that are looked at together often do the same. So all of one look count as one, and
+[Kish's formula](https://en.wikipedia.org/wiki/Design_effect#Effective_sample_size) (read) says how many equal ones they are worth. It is about this one run. Whether the next one is the same is another question, which
+`--compare` answers by running several times.
+
+**Never a wrong name.** A path in a profile is somebody else's choice. One that leads to another computer isn't opened, since asking tells that computer who asks, and neither is a device.
+
 ## What a reader says in sentences (looked up on 2026-12-30, for step 5)
 
 | | How | Known faults | What we take |
@@ -370,3 +390,6 @@ So a rule speaks about something that is so, and has the numbers in it. **The li
 frame ten times as long as the middle one, of ten at least, with the part that took most of what it was longer; measuring that took a twentieth of the time;
 an allocator that holds twice what is used and 16 MiB more; 64 MiB and half of the process that are no allocator's; 16 MiB more of a type than when the
 recording began, with less than a tenth given back. A Debug build, a file without its end and missing records are said first, since they are about whether to believe the rest.
+
+**By samples:** a function that takes half of the work by itself, with how sure that is and for whom it worked. With so few samples that a half may be off by 10 of 100, it says that instead. A
+tenth of the work in a file without names is said too, with the reason.
