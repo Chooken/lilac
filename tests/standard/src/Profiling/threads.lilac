@@ -186,6 +186,76 @@ test "recordings come and go while threads are at it" {
     group.join()
 }
 
+/// Whether `Hasty` threads record. They rest while a recording is read, or that would take long.
+are_hasty: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+/// Has a log for one short part after the other, so it takes one again and again.
+Hasty: structure {
+    is_over: Shared[Sync.AtomicBool]
+
+    run: function (self) nothing {
+        loop if not self.is_over.read().get() {
+            if are_hasty.get() {
+                Profiling.measure("hasty").end()
+            } else {
+                sleep(0)
+            }
+        }
+    }
+}
+
+// A thread that was about to take a log when a recording ended took one that the next recording
+// already had for an old one, and gave its block back: what others had written was gone, and whoever
+// read it met memory that wasn't there. More threads than processors, so that some lose theirs then.
+test "a log that has records of this recording is not begun again" {
+    is_over: Shared[Sync.AtomicBool] = Shared[Sync.AtomicBool].new(Sync.AtomicBool.new(false))
+    group: ThreadGroup[Hasty] = ThreadGroup[Hasty].new()
+
+    index: Int = 0
+    loop if index < 24 {
+        group.start(Hasty { is_over = is_over })
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < 200 {
+        recording: Profiling.Recording =
+            Profiling.start_with(Profiling.RecordingOptions {
+                most_memory = 0x4000000
+                watches_memory = false
+                samples_per_second = 0
+            })
+
+        are_hasty.set(false)
+
+        written: Int = 0
+        loop if written < 20 {
+            Profiling.measure("mine").end()
+            written += 1
+        }
+
+        // The others go on where they were.
+        sleep(1)
+        timeline: Profiling.Timeline = recording.timeline()
+        found: Int = 0
+
+        timeline.parts.view().for_each((part) {
+            if timeline.names.read(part.name).name == "mine" {
+                found += 1
+            }
+        })
+
+        expect_with(found == written, $"{found} of {written} parts in recording {index}")
+        are_hasty.set(true)
+        sleep(1)
+        index += 1
+    }
+
+    is_over.read().set(true)
+    group.join()
+}
+
 /// How often `Watching` has looked.
 times_watched: Sync.AtomicInt = Sync.AtomicInt.new(0)
 

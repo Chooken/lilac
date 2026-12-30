@@ -76,8 +76,11 @@ private {
     /// A part may be open since an earlier recording. Its log is started again, and it isn't in
     /// this one.
     prepare_log: function () is_ready: Bool {
-        current: @bit32 = current_recording()
         is_ready = state.log != 0x0 or claim_log()
+
+        // Only now: another thread may have begun the log again for a recording that began meanwhile,
+        // and with the number of the one before, its block would be given back while it is read.
+        current: @bit32 = current_recording()
 
         if not is_ready {
             return
