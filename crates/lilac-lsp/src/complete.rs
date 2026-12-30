@@ -91,12 +91,29 @@ impl<'a> Scope<'a> {
         })
     }
 
+    /// At a place in the compile's own text.
+    fn at(retained: &'a Retained, file: FileId, at: u32) -> Option<Self> {
+        let analysis = retained.session.analysis()?;
+        let ns = analysis.resolved.files.get(&file)?.ns;
+        Some(Self {
+            retained,
+            analysis,
+            file,
+            ns,
+            at,
+        })
+    }
+
     /// The locals and parameters in scope at the cursor, by name (an inner
     /// declaration shadows an outer one).
     fn locals(&self) -> HashMap<&'a str, LocalSite> {
         let mut found: HashMap<&str, LocalSite> = HashMap::default();
         let source = self.retained.session.source_map.file(self.file);
-        for site in &self.retained.index.locals {
+        // They are in the order of the files.
+        let all = &self.retained.index.locals;
+        let first = all.partition_point(|site| site.span.file.0 < self.file.0);
+        let end = all.partition_point(|site| site.span.file.0 <= self.file.0);
+        for site in &all[first..end] {
             if site.span != site.decl
                 || site.span.file != self.file
                 || site.decl.hi.0 > self.at
@@ -567,6 +584,17 @@ impl<'a> Scope<'a> {
             })
             .collect()
     }
+}
+
+/// The locals and parameters in scope at `at` in `file`, by name.
+pub(crate) fn locals_at(retained: &Retained, file: FileId, at: u32) -> Vec<(&str, LocalSite)> {
+    Scope::at(retained, file, at)
+        .map_or_else(Vec::new, |scope| scope.locals().into_iter().collect())
+}
+
+/// The type whose body is around `at` in `file`.
+pub(crate) fn own_type_at(retained: &Retained, file: FileId, at: u32) -> Option<DefId> {
+    Scope::at(retained, file, at)?.own_type()
 }
 
 /// What an item is; none for a hook, which nobody names.

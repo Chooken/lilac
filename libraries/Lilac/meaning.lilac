@@ -1,0 +1,915 @@
+using Standard
+using Standard.Collections
+using Standard.Json
+using Standard.Memory
+
+/// An answer about code, and which code it is about.
+///
+/// The compiler answers from its last check. While somebody types, that one is a little older than
+/// the text: then `is_current` is false, and the answer is what was true a moment ago. Asking
+/// again after the next [News] gives the one of now.
+Reply[T]: structure {
+    /// Whether nothing changed since the check that it comes from.
+    is_current: Bool
+    /// Why there is no answer, in plain words. Empty when there is one.
+    missing: String
+    /// The answer. Without one, there is nothing in it.
+    value: T
+}
+
+/// What all of a file's code means, as the last check saw it: the type of each value, and
+/// what each name stands for ([CodeFile.ask_meaning]).
+///
+/// It has the tree of the text that was checked. A [Node] of another tree of the same file can
+/// be asked about too: it is found in this one, and when it was written after the check, the
+/// answer is that nobody knows yet.
+///
+/// It never changes. Copies are the same one.
+Meaning: structure {
+    private {
+        data: Shared[MeaningData]
+    }
+
+    /// Whether nothing changed since the check that it comes from.
+    is_current: function (self: readonly Meaning) Bool => self.data.read().is_current
+
+    /// The code that it is about.
+    get_tree: function (self: readonly Meaning) CodeTree => self.data.read().tree
+
+    /// The type of the value that `node` is. Fails with why it isn't known, in plain words: the
+    /// mistake there, or that the node is no value.
+    type_of: function (
+        self: readonly Meaning,
+        node: readonly Node
+    ) type: KnownType else why: String {
+        data: readonly MeaningData = ref self.data.read()
+
+        row: NodeMeaning = data.row_of(node) else {
+            why = data.why_not(node)
+            fail
+        }
+
+        if row.type >= 0 {
+            type = data.types.read(row.type)
+            return
+        }
+
+        why = if row.reason >= 0 then data.reasons.read(row.reason) else NO_VALUE
+        fail
+    }
+
+    /// The type of value that `node`'s place asks for: a parameter's, a field's, that of the
+    /// variable it is given to. Fails when the place asks for none.
+    wanted_at: function (self: readonly Meaning, node: readonly Node) type: KnownType else nothing {
+        data: readonly MeaningData = ref self.data.read()
+        row: NodeMeaning = data.row_of(node) else fail
+
+        if row.wanted < 0 {
+            fail
+        }
+
+        type = data.types.read(row.wanted)
+    }
+
+    /// What `node` stands for: what a name, a call or a variant is declared as, also in another
+    /// file. Of a declaration it is that itself. Fails when it stands for nothing with a name.
+    target_of: function (
+        self: readonly Meaning,
+        node: readonly Node
+    ) declaration: Declaration else nothing {
+        data: readonly MeaningData = ref self.data.read()
+        row: NodeMeaning = data.row_of(node) else fail
+
+        if row.target < 0 {
+            fail
+        }
+
+        declaration = data.declarations.read(row.target)
+    }
+}
+
+/// What kind of type a [KnownType] is.
+TypeKind: either {
+    /// One of the language itself, such as `@bit8`.
+    Builtin
+    /// A structure.
+    Structure
+    /// An `either`.
+    Either
+    /// A function's.
+    Function
+    /// A name that stands for a type, as `T` in `List[T]`.
+    Parameter
+    /// A value given in place of a type, as the 4 of `Array[Int, 4]`.
+    Value
+}
+
+/// The type of something in the code.
+KnownType: structure {
+    /// How it is written, without the namespaces: `List[Int]`.
+    text: String
+    /// Its own name: `List`.
+    name: String
+    /// Where it is declared, such as `Standard.Collections`. Empty for one of the language.
+    namespace: String
+    /// What it is.
+    kind: TypeKind
+    /// What it was given: the `Int` of `List[Int]`.
+    arguments: List[KnownType]
+    /// Whether it is that of a reference, whose value belongs to someone else.
+    is_reference: Bool
+    /// Whether what it refers to may only be looked at.
+    is_readonly: Bool
+
+    /// Whether both are one type. Whether one of them is a reference doesn't count.
+    is_same: function (self: readonly KnownType, other: readonly KnownType) Bool =>
+        self.full == other.full
+
+    @format: function (self: readonly KnownType, out: ref Formatter) nothing {
+        if self.is_readonly {
+            out.write($"readonly ")
+        } else if self.is_reference {
+            out.write($"ref ")
+        }
+
+        out.write($"{self.text}")
+    }
+
+    private {
+        // With all namespaces: what the compiler knows it by.
+        full: String
+
+        from_json: function (json: readonly JsonValue, known: readonly List[KnownType]) KnownType =>
+            KnownType {
+                text = text_in(json, "text")
+                name = text_in(json, "name")
+                namespace = text_in(json, "namespace")
+                kind = KnownType.kind_of(text_in(json, "kind"))
+                arguments = picked(json, "arguments", known)
+                is_reference = bool_in(json, "reference")
+                is_readonly = bool_in(json, "readonly")
+                full = text_in(json, "full")
+            }
+
+        kind_of: function (name: String) kind: TypeKind {
+            kind = if name == "structure"
+                    then .Structure
+                else if name == "either"
+                    then .Either
+                else if name == "function"
+                    then .Function
+                else if name == "parameter"
+                    then .Parameter
+                else if name == "value"
+                    then .Value
+                else .Builtin
+        }
+    }
+}
+
+/// What kind of thing a [Declaration] declares.
+DeclarationKind: either {
+    /// A function, whether it belongs to a type or not.
+    Function
+    /// A structure, an `either` or an alias.
+    Type
+    /// A field of a structure.
+    Field
+    /// A variant of an `either`.
+    Variant
+    /// A constant.
+    Constant
+    /// A value that the whole program shares.
+    Global
+    /// A variable of a function.
+    Variable
+    /// What a function is given, or gives.
+    Parameter
+}
+
+/// Something that has a name in the code, wherever it is declared.
+Declaration: structure {
+    /// Its name.
+    name: String
+    /// What it is.
+    kind: DeclarationKind
+    /// The type that it belongs to. Empty without one.
+    owner: String
+    /// The namespace that it is in. Empty for what is in none, such as a variable.
+    namespace: String
+    /// Its type, for what is a value: a variable, a parameter, a field, a global or a constant.
+    /// None for the field of a generic type, whose type depends on what that is given.
+    type: Optional[KnownType]
+    /// How it is declared, in one line.
+    declaration: String
+    /// Its documentation.
+    documentation: Documentation
+    /// What a function takes, a method's `self` too. Empty for all else.
+    parameters: List[DeclaredSlot]
+    /// What a function gives.
+    outs: List[DeclaredSlot]
+    /// What a function says when it fails. None for one that can't.
+    failure: Optional[List[DeclaredSlot]]
+    /// Whether a function never comes back, as one that ends the program.
+    never_returns: Bool
+    /// Whether a function starts a thread, itself or through another one.
+    starts_thread: Bool
+    /// The names of the globals that a function changes. Known only while the project has no
+    /// errors.
+    changed_globals: List[String]
+    /// Where it is, from its name to its end. None for what is part of the language.
+    place: Optional[Definition]
+
+    /// Whether whoever calls it has to say what happens when it fails.
+    can_fail: function (self: readonly Declaration) Bool => self.failure.is_some()
+
+    private {
+        from_json: function (
+            json: readonly JsonValue,
+            types: readonly List[KnownType]
+        ) declaration: Declaration {
+            declaration = Declaration {
+                name = text_in(json, "name")
+                kind = Declaration.kind_of(text_in(json, "kind"))
+                owner = text_in(json, "owner")
+                namespace = text_in(json, "namespace")
+                type = type_in(json, "type", types)
+                declaration = text_in(json, "declaration")
+                documentation = Documentation { text = text_in(json, "documentation") }
+                parameters = DeclaredSlot.all_in(json, "parameters", types)
+                outs = DeclaredSlot.all_in(json, "outs", types)
+                failure = .None
+                never_returns = bool_in(json, "never")
+                starts_thread = bool_in(json, "startsThread")
+                changed_globals = List[String].new()
+                place = .None
+            }
+
+            if json.find_array("failure") -> _slots: readonly List[JsonValue] {
+                declaration.failure = .Some(DeclaredSlot.all_in(json, "failure", types))
+            }
+
+            if Definition.from_json(json) -> place: Definition {
+                declaration.place = .Some(place)
+            }
+
+            if json.find_array("changesGlobals") -> names: readonly List[JsonValue] {
+                row: Int = 0
+                loop if row < names.get_count() {
+                    if names.read(row).as_text() -> name: String {
+                        declaration.changed_globals.add(name)
+                    }
+
+                    row += 1
+                }
+            }
+        }
+
+        kind_of: function (name: String) kind: DeclarationKind {
+            kind = if name == "function"
+                    then .Function
+                else if name == "type"
+                    then .Type
+                else if name == "field"
+                    then .Field
+                else if name == "variant"
+                    then .Variant
+                else if name == "constant"
+                    then .Constant
+                else if name == "global"
+                    then .Global
+                else if name == "local"
+                    then .Variable
+                else .Parameter
+        }
+    }
+}
+
+/// Whether something changes.
+Certainty: either {
+    /// It never does.
+    No
+    /// It does, or can.
+    Yes
+    /// Nobody can tell, since the project has errors.
+    Unknown
+}
+
+/// What a function takes or gives, as it is declared.
+DeclaredSlot: structure {
+    /// Its name. Empty without one.
+    name: String
+    /// Its type, as it is written there.
+    written_type: String
+    /// Its type. None in a declaration with a mistake.
+    type: Optional[KnownType]
+    /// Whether it is what a method is called on.
+    is_self: Bool
+    /// Whether the function changes what the caller gave it.
+    changes: Certainty
+
+    private {
+        all_in: function (
+            json: readonly JsonValue,
+            name: readonly String,
+            types: readonly List[KnownType]
+        ) slots: List[DeclaredSlot] {
+            slots = List[DeclaredSlot].new()
+            rows: readonly List[JsonValue] = json.find_array(name) else {
+                return
+            }
+
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+
+                slots.add(DeclaredSlot {
+                    name = text_in(own, "name")
+                    written_type = text_in(own, "text")
+                    type = type_in(own, "type", types)
+                    is_self = bool_in(own, "self")
+                    changes = DeclaredSlot.changes_of(own)
+                })
+
+                row += 1
+            }
+        }
+
+        changes_of: function (json: readonly JsonValue) changes: Certainty {
+            changes = if bool_in(json, "changes") then .Yes else .No
+
+            if json.find("changes") -> known: readonly JsonValue {
+                match known {
+                    .Null => changes = .Unknown
+                } else {}
+            }
+        }
+    }
+}
+
+/// A value that has a name at some place in the code.
+KnownValue: structure {
+    /// Its name.
+    name: String
+    /// Its type.
+    type: KnownType
+    /// Whether it can be given another value there.
+    can_change: Bool
+    /// What it is: a variable, a parameter, a global or a constant.
+    declaration: Declaration
+}
+
+/// Something that a type has: a field or a function of its values, or a function, a constant or a
+/// variant of its own.
+TypeMember: structure {
+    /// Its name.
+    name: String
+    /// A field's own type, and of a function that of what it gives first. None for one that
+    /// gives nothing.
+    type: Optional[KnownType]
+    /// Whether the type itself has it, as `List[Int].new`, and not each value.
+    is_static: Bool
+    /// How it is declared.
+    declaration: Declaration
+}
+
+/// How a value goes where another type may be wanted.
+FitKind: either {
+    /// It has the type.
+    Same
+    /// It becomes the type by itself.
+    Converted
+    /// It is made by a generic function, which can give the type.
+    Generic
+    /// `as` changes it, and it may lose something.
+    Cast
+}
+
+/// Something that could stand at a place.
+Fit: structure {
+    /// What to write there. Each `{}` in it is a value that is still missing, as in
+    /// `lamp.glow_at({})`.
+    code: String
+    /// How it fits.
+    kind: FitKind
+    /// Its own type.
+    type: KnownType
+    /// What it is.
+    declaration: Declaration
+}
+
+/// What could stand at a place.
+Fits: structure {
+    /// The types that the place takes. None when it takes every value, as in a text.
+    wanted: List[KnownType]
+    /// What could stand there, the likeliest first.
+    all: List[Fit]
+    /// How many there are, also when they aren't all in `all`.
+    count: Int
+}
+
+/// The places in a file where a value of some type can go, for one that is being dragged.
+FittingPlaces: structure {
+    private {
+        kinds: Map[Int, FitKind]
+    }
+
+    /// How the value fits in place of `node`. Fails when it doesn't.
+    fit_at: function (
+        self: readonly FittingPlaces,
+        node: readonly Node
+    ) kind: FitKind else nothing {
+        kind = self.kinds.read(node.get_id()) else fail
+    }
+}
+
+/// What happens to something where it is used.
+UseKind: either {
+    /// It is declared here.
+    Declared
+    /// Its value is looked at.
+    Read
+    /// It, or a part of it, is something else afterwards.
+    Changed
+    /// It is given to something that may change it. Nobody can tell whether it does.
+    MayChange
+}
+
+/// A place where something is used.
+Use: structure {
+    /// Where it is.
+    place: Definition
+    /// What happens to it there.
+    kind: UseKind
+    /// The function that changes it, when no assignment does.
+    changed_by: Optional[Declaration]
+    /// Whether another name stands there: a reference to it.
+    is_through_reference: Bool
+
+    /// The node there. Fails for a place in another file than `tree`'s, or when it isn't in that
+    /// text any more.
+    node_in: function (self: readonly Use, tree: readonly CodeTree) node: Node else nothing {
+        node = tree.with_id(self.node) else fail
+    }
+
+    private {
+        // The node's number, when it is in the file that was asked about.
+        node: Int
+    }
+}
+
+/// Everywhere that something is used.
+Uses: structure {
+    /// Each place, with the files in no order, and those through a reference last.
+    all: List[Use]
+    /// Whether the compiler knows what each function changes. It doesn't while the project has
+    /// errors.
+    is_sure: Bool
+
+    /// Those that change it.
+    changes: function (self: readonly Uses) changes: List[Use] {
+        changes = List[Use].new()
+
+        view: MemoryView[Use] = self.all.view()
+        loop if view.next() -> use: readonly Use {
+            if use.kind == .Changed or use.kind == .MayChange {
+                changes.add(use)
+            }
+        }
+    }
+}
+
+/// A variable from around some statements that they use.
+Taken: structure {
+    /// Its name.
+    name: String
+    /// Its type.
+    type: KnownType
+    /// Whether they look at the value that it has before them.
+    is_read: Bool
+    /// Whether they change it.
+    is_changed: Bool
+    /// Whether they give it to something that may change it.
+    may_change: Bool
+    /// Whether it is still used after them, so that a change is not lost.
+    is_used_after: Bool
+}
+
+/// What some statements need and what they do, such as to make a function of them.
+CodeFlow: structure {
+    /// The variables from around them that they use: what a function of them would take.
+    takes: List[Taken]
+    /// The variables that they make and that are used after them: what it would give.
+    gives: List[KnownVariable]
+    /// Whether a `return` in them ends the function around them.
+    returns: Bool
+    /// Whether a `fail` in them does.
+    fails: Bool
+    /// Whether a `break` in them ends a loop around them.
+    breaks: Bool
+    /// Whether a `continue` in them goes on with a loop around them.
+    continues: Bool
+    /// Whether what is behind them is ever reached.
+    goes_on: Bool
+    /// Whether the compiler knows what each function changes. It doesn't while the project has
+    /// errors.
+    is_sure: Bool
+}
+
+/// A variable and its type.
+KnownVariable: structure {
+    /// Its name.
+    name: String
+    /// Its type.
+    type: KnownType
+}
+
+private {
+    NO_VALUE: String => "It is no value"
+    NOT_SEEN: String => "The last check was before this was written"
+
+    // What is known of one node: rows of the tables, or -1.
+    NodeMeaning: structure {
+        type: Int
+        wanted: Int
+        target: Int
+        reason: Int
+    }
+
+    MeaningData: structure {
+        is_current: Bool
+        // Why there is nothing at all.
+        missing: String
+        tree: CodeTree
+        types: List[KnownType]
+        declarations: List[Declaration]
+        reasons: List[String]
+        // By the node's number.
+        rows: Map[Int, NodeMeaning]
+
+        from_json: function (json: readonly JsonValue) data: MeaningData {
+            types: List[KnownType] = types_in(json)
+
+            data = MeaningData {
+                is_current = bool_in(json, "current")
+                missing = text_in(json, "why")
+                tree = CodeTree.empty()
+                types = types
+                declarations = declarations_in(json, types)
+                reasons = List[String].new()
+                rows = Map[Int, NodeMeaning].new()
+            }
+
+            if json.find("tree") -> tree: readonly JsonValue {
+                data.tree = CodeTree.from_json(tree)
+            }
+
+            if json.find_array("reasons") -> reasons: readonly List[JsonValue] {
+                row: Int = 0
+                loop if row < reasons.get_count() {
+                    data.reasons.add(text_of(reasons.read(row)))
+                    row += 1
+                }
+            }
+
+            data.read_rows(numbers_in(text_in(json, "nodes")))
+        }
+
+        read_rows: function (self, numbers: readonly List[Int]) nothing {
+            tree: readonly TreeData = ref self.tree.data.read()
+            node: Int = 0
+
+            at: Int = 0
+            loop if at + 4 < numbers.get_count() {
+                node += numbers.read(at)
+
+                if node >= tree.ids.get_count() {
+                    return
+                }
+
+                self.rows.add(
+                    tree.ids.read(node),
+                    NodeMeaning {
+                        type = numbers.read(at + 1) - 1
+                        wanted = numbers.read(at + 2) - 1
+                        target = numbers.read(at + 3) - 1
+                        reason = numbers.read(at + 4) - 1
+                    }
+                )
+
+                at += 5
+            }
+        }
+
+        row_of: function (
+            self: readonly MeaningData,
+            node: readonly Node
+        ) row: NodeMeaning else nothing {
+            if not node.tree.is_of_same_workspace(self.tree) {
+                fail
+            }
+
+            row = self.rows.read(node.get_id()) else fail
+        }
+
+        // Why nothing is known of `node`.
+        why_not: function (self: readonly MeaningData, node: readonly Node) why: String {
+            if self.missing != "" {
+                why = self.missing
+                return
+            }
+
+            why = if self.tree.has(node) then NO_VALUE else NOT_SEEN
+        }
+    }
+
+    meaning_in: function (answer: readonly JsonValue) Meaning =>
+        Meaning { data = Shared[MeaningData].new(MeaningData.from_json(answer)) }
+
+    reply_of[T]: function (answer: readonly JsonValue, value: T) Reply[T] => Reply[T] {
+        is_current = bool_in(answer, "current")
+        missing = text_in(answer, "why")
+        value = value
+    }
+
+    values_in: function (answer: readonly JsonValue) reply: Reply[List[KnownValue]] {
+        types: List[KnownType] = types_in(answer)
+        declarations: List[Declaration] = declarations_in(answer, types)
+        values: List[KnownValue] = List[KnownValue].new()
+
+        if answer.find_array("values") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+
+                values.add(KnownValue {
+                    name = text_in(own, "name")
+                    type = types.read(int_in(own, "type"))
+                    can_change = bool_in(own, "changeable")
+                    declaration = declarations.read(int_in(own, "declaration"))
+                })
+
+                row += 1
+            }
+        }
+
+        reply = reply_of[List[KnownValue]](answer, values)
+    }
+
+    type_members_in: function (answer: readonly JsonValue) reply: Reply[List[TypeMember]] {
+        types: List[KnownType] = types_in(answer)
+        declarations: List[Declaration] = declarations_in(answer, types)
+        members: List[TypeMember] = List[TypeMember].new()
+
+        if answer.find_array("members") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+
+                members.add(TypeMember {
+                    name = text_in(own, "name")
+                    type = type_in(own, "type", types)
+                    is_static = bool_in(own, "static")
+                    declaration = declarations.read(int_in(own, "declaration"))
+                })
+
+                row += 1
+            }
+        }
+
+        reply = reply_of[List[TypeMember]](answer, members)
+    }
+
+    fits_in: function (answer: readonly JsonValue) reply: Reply[Fits] {
+        types: List[KnownType] = types_in(answer)
+        declarations: List[Declaration] = declarations_in(answer, types)
+
+        fits: Fits = Fits {
+            wanted = picked(answer, "wanted", types)
+            all = List[Fit].new()
+            count = int_in(answer, "count")
+        }
+
+        if answer.find_array("fits") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+
+                fits.all.add(Fit {
+                    code = text_in(own, "code")
+                    kind = fit_of(text_in(own, "fit"))
+                    type = types.read(int_in(own, "type"))
+                    declaration = declarations.read(int_in(own, "declaration"))
+                })
+
+                row += 1
+            }
+        }
+
+        reply = reply_of[Fits](answer, fits)
+    }
+
+    fit_of: function (name: String) FitKind =>
+        if name == "same"
+            then .Same
+        else if name == "converted"
+            then .Converted
+        else if name == "generic"
+            then .Generic
+        else .Cast
+
+    places_in: function (answer: readonly JsonValue) reply: Reply[FittingPlaces] {
+        kinds: Map[Int, FitKind] = Map[Int, FitKind].new()
+
+        if answer.find_array("slots") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                if rows.read(row).as_array() -> own: readonly List[JsonValue] {
+                    node: Int = number_of(own.read(0))
+
+                    kinds.add(
+                        node,
+                        match number_of(own.read(1)) {
+                            0 => .Same
+                            1 => .Converted
+                            2 => .Generic
+                        } else .Cast
+                    )
+                }
+
+                row += 1
+            }
+        }
+
+        reply = reply_of[FittingPlaces](answer, FittingPlaces { kinds = kinds })
+    }
+
+    uses_in: function (answer: readonly JsonValue) reply: Reply[Uses] {
+        types: List[KnownType] = types_in(answer)
+        declarations: List[Declaration] = declarations_in(answer, types)
+        uses: Uses = Uses { all = List[Use].new(), is_sure = bool_in(answer, "sure") }
+
+        if answer.find_array("uses") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+                row += 1
+
+                if Definition.from_json(own) -> place: Definition {
+                    by: Optional[Declaration] = .None
+
+                    if own.find_int("by") -> number: Int {
+                        by = .Some(declarations.read(number))
+                    }
+
+                    // One in another file has none.
+                    node: Int = -1
+
+                    if own.find_int("node") -> number: Int {
+                        node = number
+                    }
+
+                    uses.all.add(Use {
+                        place = place
+                        kind = use_of(text_in(own, "how"))
+                        changed_by = by
+                        is_through_reference = bool_in(own, "indirect")
+                        node = node
+                    })
+                }
+            }
+        }
+
+        reply = reply_of[Uses](answer, uses)
+    }
+
+    use_of: function (name: String) UseKind =>
+        if name == "declared"
+            then .Declared
+        else if name == "changed"
+            then .Changed
+        else if name == "lent"
+            then .MayChange
+        else .Read
+
+    flow_in: function (answer: readonly JsonValue) reply: Reply[CodeFlow] {
+        types: List[KnownType] = types_in(answer)
+
+        flow: CodeFlow = CodeFlow {
+            takes = List[Taken].new()
+            gives = List[KnownVariable].new()
+            returns = bool_in(answer, "returns")
+            fails = bool_in(answer, "fails")
+            breaks = bool_in(answer, "breaks")
+            continues = bool_in(answer, "continues")
+            goes_on = bool_in(answer, "goesOn")
+            is_sure = bool_in(answer, "sure")
+        }
+
+        if answer.find_array("takes") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+
+                flow.takes.add(Taken {
+                    name = text_in(own, "name")
+                    type = types.read(int_in(own, "type"))
+                    is_read = bool_in(own, "read")
+                    is_changed = bool_in(own, "changed")
+                    may_change = bool_in(own, "lent")
+                    is_used_after = bool_in(own, "after")
+                })
+
+                row += 1
+            }
+        }
+
+        if answer.find_array("gives") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+                type: KnownType = types.read(int_in(own, "type"))
+                flow.gives.add(KnownVariable { name = text_in(own, "name"), type = type })
+                row += 1
+            }
+        }
+
+        reply = reply_of[CodeFlow](answer, flow)
+    }
+
+    // Each only names those before it.
+    types_in: function (answer: readonly JsonValue) types: List[KnownType] {
+        types = List[KnownType].new()
+        rows: readonly List[JsonValue] = answer.find_array("types") else {
+            return
+        }
+
+        row: Int = 0
+        loop if row < rows.get_count() {
+            type: KnownType = KnownType.from_json(rows.read(row), types)
+            types.add(type)
+            row += 1
+        }
+    }
+
+    declarations_in: function (
+        answer: readonly JsonValue,
+        types: readonly List[KnownType]
+    ) declarations: List[Declaration] {
+        declarations = List[Declaration].new()
+        rows: readonly List[JsonValue] = answer.find_array("declarations") else {
+            return
+        }
+
+        row: Int = 0
+        loop if row < rows.get_count() {
+            declarations.add(Declaration.from_json(rows.read(row), types))
+            row += 1
+        }
+    }
+
+    // The text or the number that a value in a list is.
+    text_of: function (json: readonly JsonValue) text: String {
+        text = json.as_text() else {
+            text = ""
+            return
+        }
+    }
+
+    number_of: function (json: readonly JsonValue) number: Int {
+        number = json.as_int() else {
+            number = 0
+            return
+        }
+    }
+
+    // The types whose rows field `name` has.
+    picked: function (
+        json: readonly JsonValue,
+        name: readonly String,
+        types: readonly List[KnownType]
+    ) found: List[KnownType] {
+        found = List[KnownType].new()
+        rows: readonly List[JsonValue] = json.find_array(name) else {
+            return
+        }
+
+        row: Int = 0
+        loop if row < rows.get_count() {
+            found.add(types.read(number_of(rows.read(row))))
+            row += 1
+        }
+    }
+
+    type_in: function (
+        json: readonly JsonValue,
+        name: readonly String,
+        types: readonly List[KnownType]
+    ) type: Optional[KnownType] {
+        type = .None
+
+        if json.find_int(name) -> row: Int {
+            type = .Some(types.read(row))
+        }
+    }
+}

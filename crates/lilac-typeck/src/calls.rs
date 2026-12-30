@@ -1250,6 +1250,7 @@ impl Checker<'_> {
         let mut checked = Vec::with_capacity(values.len());
         let mut failed = false;
         for (value, param) in values.into_iter().zip(params) {
+            self.note_slot(value.span, *param, true);
             if value.ty.is_error() {
                 failed = true;
                 continue;
@@ -1293,6 +1294,7 @@ impl Checker<'_> {
         let mut failed = false;
         for (arg, param) in args.iter().zip(params) {
             let value = self.check_expr(fcx, arg, Some(param.id));
+            self.note_slot(value.span, *param, true);
             if value.ty.is_error() {
                 failed = true;
                 continue;

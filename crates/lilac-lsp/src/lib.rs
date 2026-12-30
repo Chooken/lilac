@@ -47,6 +47,7 @@ pub mod hints;
 pub mod index;
 pub mod lir;
 pub mod manifest;
+pub mod meaning;
 pub mod navigate;
 pub mod render;
 mod requirements;
@@ -162,7 +163,7 @@ pub fn start(connection: Connection) -> Result<server::Server, Box<dyn Error + S
     Ok(server)
 }
 
-/// `bundledLibraries` (a folder), `reportChecks`, and in a compiler with debug
+/// `bundledLibraries` (a folder), `reportChecks`, `keepMeaning`, and in a compiler with debug
 /// assertions `plantedPanic` or `plantedEndless` (a function's name). There the variable
 /// `LILAC_PLANTED_PANIC` is the same as the first, for trying it with a program as it is.
 fn options_from(given: &serde_json::Value) -> server::Options {
@@ -171,6 +172,10 @@ fn options_from(given: &serde_json::Value) -> server::Options {
     if let Some(folder) = text("bundledLibraries") {
         options.bundled = Some(folder.into());
     }
+    options.keep_meaning = given
+        .get("keepMeaning")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     options.report_checks = given
         .get("reportChecks")
         .and_then(serde_json::Value::as_bool)

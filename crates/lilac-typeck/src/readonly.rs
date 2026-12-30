@@ -142,6 +142,7 @@ impl Checker<'_> {
         want_span: Span,
         slot: Slot,
     ) -> HirExpr {
+        self.note_slot(value.span, want, true);
         if value.ty.is_error() || want.is_error() {
             return self.coerce(value, want, want_span);
         }

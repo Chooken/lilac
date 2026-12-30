@@ -298,6 +298,9 @@ pub struct Config {
     /// Whether the next compile may start from what this one knew
     /// ([`Session::last`]): that of a compiler that stays open.
     pub keep_compile: bool,
+    /// Whether to keep what each value is and what its place wants
+    /// ([`lilac_hir::Meaning`]).
+    pub keep_meaning: bool,
     /// Mounted libraries (`--lib Name=dir`): `using Name.X` loads `dir/X`.
     pub libraries: Vec<(String, PathBuf)>,
     /// The project's own `[imports]` (`lilac.toml`), its namespaces
@@ -391,6 +394,7 @@ impl Default for Config {
             drop_unused_assembly: false,
             tried: None,
             keep_compile: false,
+            keep_meaning: false,
             libraries: Vec::new(),
             imports: Vec::new(),
             test: None,
@@ -724,6 +728,7 @@ impl Session {
             notes: self.noted_files(&project),
             tried: None,
             retain: self.config.keep_compile,
+            meaning: self.config.keep_meaning,
             cancel: self.config.cancel.clone(),
         };
         let again = self.compile_again(&project, facts, options.clone(), on_stage);

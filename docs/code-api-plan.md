@@ -1,6 +1,6 @@
 # Code as data: an API for tools that read and change Lilac
 
-> **Agreed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). The tree, the formatter and the notes are built (steps 1, 3 and 6). It stands
+> **Agreed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). All of it is built but the changes (step 4). It stands
 > on stage 31, the compiler as a library. The names in the parts that aren't built are a first try.
 
 Waffle's visual editor shows Lilac code as cards. To do that it reads Lilac by itself, with a lexer, a parser, a guess at
@@ -146,20 +146,122 @@ The program waits for none of it, but for the 3 to 5 ms of making the tree out o
 
 ## Meaning
 
+Built (step 2), but for `would_accept`:
+
 | Ask | Answer | For |
 |---|---|---|
-| `node.type()` | The type, or that it isn't known, and why | The shape of a block |
-| `node.target()` | What a call or a name means: its declaration, parameters, doc, whether it can fail, whether it starts a thread | A card's words, going to its page |
-| `file.values_at(place)` | Every value there: its name, type, and whether it can be changed | The tree at the left |
-| `code.members_of(type)` | Fields and functions, also those of other files | The menu |
-| **`file.fits(node)`** | What could stand here: values, functions, variants, conversions, the closest first | What glows while one drags |
-| **`file.would_accept(change)`** | The problems the project would have with it. Nothing is changed | Whether a block may be dropped |
-| `file.uses(node)` | Everywhere it is used, and which of those change it | Lighting a value up |
-| `file.reads_and_changes(nodes)` | What some statements take, what they give, and how they leave | Several cards as one function |
+| `meaning.type_of(node)` | The type, or why it isn't known | The shape of a block |
+| `meaning.target_of(node)` | What a call or a name means: its declaration, parameters, doc, whether it can fail, whether it starts a thread | A card's words, going to its page |
+| `file.ask_values(node)` | Every value there: its name, type, and whether it can be changed | The tree at the left |
+| `file.ask_type_members(type)` | Fields and functions, also those of other files | The menu |
+| **`file.ask_fits(node, most)`** | What could stand here: values, functions, variants, conversions, the likeliest first | The menu of a slot |
+| **`file.ask_fitting_places(type)`** | All places in the file where such a value can go | What glows while one drags |
+| **`file.would_accept(change)`** | The problems the project would have with it. Nothing is changed. It comes with step 4 | Whether a block may be dropped |
+| `file.ask_uses(node)` | Everywhere it is used, and who changes it | Lighting a value up |
+| `file.ask_flow(first, last)` | What some statements take, what they give, and how they leave | Several cards as one function |
 
-The two in bold are what no list of names can do. `would_accept` is a real check of the edited function. It is quick
-enough while dragging once a check costs what an edit touched. Before that, `fits` answers from types alone, and
-`would_accept` runs when the pointer lets go.
+The first two are asked of a `Meaning`, which `file.ask_meaning()` gives for a whole file. The others give a `Reply`.
+`would_accept` is a real check of the edited function, for when the pointer lets go. Until then the types alone answer.
+
+### How others do it
+
+Looked up on 2026-12-29 and 30, before it was built.
+
+| Who | What it does | What was taken |
+|---|---|---|
+| [Roslyn's `SemanticModel`](https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-semantics) (read) | A model of one file in one compile, which never changes. It is asked about nodes of that file's tree | The same: a `Meaning` is of one text, and has its tree |
+| [Its data flow](https://source.dot.net/Microsoft.CodeAnalysis/Compilation/DataFlowAnalysis.cs.html) (read) | For some statements: what is declared in them, flows in, flows out, is read and written | `ask_flow` |
+| rust-analyzer: [what fits](https://raw.githubusercontent.com/rust-lang/rust-analyzer/master/crates/ide-completion/src/item.rs) (read), [building a value of a type](https://raw.githubusercontent.com/rust-lang/rust-analyzer/master/crates/hir/src/term_search.rs) (read) | Points: the wanted name +40, the exact type +35, a type that can become it +15, a local +2, something to import −12. The search goes step by step, with a limit | Name and type first, points added up, members two steps deep. But measured, not chosen |
+| [GHC's typed holes](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/typed_holes.html) (read) | Six that fit, by how little the types have to be bent. The more exact order is "a lot slower" | Same, converted, generic, `as`. What fits everywhere is left out |
+| [Perelman and others, 2012](https://aweirdimagination.net/~perelman//publications/pldi12-partial-expressions-camera-ready.pdf) (summary) | Hides values that real code has, and looks where in the list they are | How the order is measured here |
+| [TreeRanker, 2025](https://arxiv.org/abs/2508.02455v1) (summary) | A language model orders what the compiler lists | Not this: it is no small dependency, and slow while dragging |
+| [Zig and rust-analyzer on old answers](https://matklad.github.io/2023/05/06/zig-language-server-and-cancellation.html) (summary) | The tree is of now, and what it means may be a little older | The same, but every answer says so |
+
+Nothing was found on editors with blocks, where one drags a value and looks for its place. So `ask_fitting_places` turns the question around: asked once, it
+is enough for the whole drag.
+
+### Which text an answer is about
+
+The tree is of now, and a check takes a while. So an answer has a text of its own: the one that the last check read. The compiler makes that
+text's tree too, in which each node has the number that it has in the file's own. Three things follow.
+
+- What was there already is known, wherever it has moved to.
+- What is new has a reason in place of an answer: "The last check was before this was written".
+- `is_current` says whether anything was changed since. Asking again after the next news gives today's.
+
+A node of today is never matched with a place of yesterday by counting bytes.
+
+### How what fits is ordered
+
+Points are added up, and the fewest come first. The numbers were found by trying each one up and down on half of Waffle's files,
+and the simplest set that was as good on the other half was kept.
+
+| | Points |
+|---|---:|
+| Has the name of the parameter, field or variable that wants it | −20 |
+| A variable that nothing uses yet | −20 |
+| The function names it already, alone; with what leads to it | −10; −6 |
+| Each time that twice as many places in the project name it | −1 |
+| Each variable declared closer to the place | +1 |
+| Stands on the other side already, or in the same call | +16 |
+| A constant of the own type; a global or another constant | +6; +14 |
+| A field of a variable; a field of that; what a method gives | +14; +6 more; +10 more |
+| A function; one that makes the wanted type | +18; +22 |
+| In another file; in a library | +8; +10 |
+| Becomes the type by itself; by `as` | +20; +40 |
+
+Why these: people name a variable after what it is for, and make it to use it. That a value has the type
+exactly matters less than one would think, since most of what is there does.
+
+How often what stands there is found, when it is asked for as if it weren't. The Lost Grammar wasn't looked at while finding the numbers:
+
+| | Asked | First | In the first five | In the first ten |
+|---|---:|---:|---:|---:|
+| Waffle: a name | 3,960 | 72% | 94% | 97% |
+| a member | 1,734 | 33% | 71% | 84% |
+| a variant | 223 | 30% | 88% | 98% |
+| a call | 2,711 | 22% | 60% | 73% |
+| The Lost Grammar: a name | 1,542 | 69% | 92% | 97% |
+| a member | 592 | 29% | 73% | 90% |
+| a variant | 74 | 20% | 77% | 92% |
+| a call | 934 | 23% | 62% | 76% |
+
+These are parts of those that are in the list at all. 16% of calls, and of members 12% in Waffle and 21% in The Lost Grammar, aren't: what comes after a call (`list.read(0).size`), what is more than two
+steps away, and names that need their namespace before them.
+A function that can fail isn't offered either, since it can't stand there without saying what happens then.
+
+| On all of Waffle | |
+|---|---:|
+| `ask_fits`, the middle one; 99 of 100 are quicker than | 1.2 ms; 8.6 ms |
+| All places in a file for a dragged value, the slowest file | 8 ms |
+| `ask_meaning` in the compiler, the slowest file | 38 ms |
+| A check, with what it keeps for this; without | 4.8 s; 4.3 s |
+| Memory at its highest, with; without | 1,394 MB; 1,353 MB |
+
+The times are from a computer that did other things as well. The very first questions after a check took up to 107 ms.
+
+### Who changes it
+
+The checker works out what each function does to what it is given, to find references that would break. It noted only changes that can break
+one, and `self.oil += 1` can't. Now it notes the others too, for who asks. So `ask_uses` knows that `lamp.pour(3)` changes `lamp`, and that `first = 5` changes
+`light` when `first` is a reference to it.
+
+While the project has errors, that isn't worked out. Then `is_sure` is false, and a call that gets a `ref` may change it.
+
+### From a note to its card
+
+A note has a file, a line and a column, of the text that the program was built from. The editor keeps that text, and:
+
+```lilac
+built: Question[CodeTree] = file.ask_tree_of(text_at_build)
+
+// Later:
+statement: Node = built_tree.statement_at(line, column)
+now: Node = tree.same(statement) else {
+    // Somebody has taken it out since.
+    return
+}
+```
 
 ## Changing
 
@@ -302,8 +404,7 @@ can be given.
 ## Steps
 
 1. **The tree** (M). Done: `roadmap-done.md`, 32.1.
-2. **Meaning** (M). Everything in the table but `would_accept`. *Done when* the flow tool takes every type from here,
-   and a card of a function in another file has its real words.
+2. **Meaning** (M). Done but for `would_accept`, which needs step 4: `roadmap-done.md`, 32.2.
 3. **The formatter** (M). Done: `roadmap-done.md`, 32.3. Waffle's `format.py` can go once Waffle uses it.
 4. **Changes** (L), `would_accept` among them. *Done when* a thousand random changes from each function here to real files compile, or say
    why not, and nothing but the chosen words differs.

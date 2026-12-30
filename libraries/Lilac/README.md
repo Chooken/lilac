@@ -57,6 +57,37 @@ endless loop ends.
 
 Code in no file, such as what somebody types into a slot, is read at once by a `CodeReader`.
 
+What the code means is asked for too: `file.ask_meaning()` has the type of each value and what each name stands for, wherever that
+is declared, and there are questions about one place.
+
+```lilac
+asked: Question[Reply[Fits]] = file.ask_fits(argument, 20)
+
+// Later, when `asked` has its answer:
+if reply.is_current {
+    fits.all.for_each((fit) {
+        menu.add(fit.code)
+    })
+}
+```
+
+| Ask | For |
+|---|---|
+| `ask_meaning()` | `type_of(node)`, `wanted_at(node)` and `target_of(node)` for all of the file |
+| `ask_values(node)` | Every value with a name there |
+| `ask_fits(node, most)` | What could stand there, the likeliest first |
+| `ask_fitting_places(type)` | Where a value of a type can go, for one that is being dragged |
+| `ask_type_members(type)` | What a value has |
+| `ask_uses(node)` | Everywhere it is used, and who changes it |
+| `ask_flow(first, last)` | What some statements take, make and change, and how they leave |
+
+They are answered at once, from the last check. An answer says whether something was changed since (`is_current`), and one about
+what was written after the check says that nobody knows yet.
+
+A place that a running program names, in a stack trace or a note (`build.notes`), leads to its node: `file.ask_tree_of(text)`
+has the tree of the text it was built from, `built.statement_at(line, column)` the statement there, and `tree.same(statement)` finds
+that in the text of now.
+
 `examples/workspace` is a whole program. Its README says where the compiler's shared library is looked for.
 
 - **It closes itself** with the last copy of a `Workspace`, and unloads the compiler with it.

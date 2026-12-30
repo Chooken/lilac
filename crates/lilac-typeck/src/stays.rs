@@ -40,7 +40,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use lilac_error::Diagnostic;
-use lilac_hir::{Effects, FuncKey, HirCallee, HirExprKind, HirFunc, Intrinsic, Layout, LocalId};
+use lilac_hir::{
+    ChangeSite, Changed, Effects, FuncKey, HirCallee, HirExprKind, HirFunc, Intrinsic, Layout,
+    LocalId,
+};
 use lilac_resolve::DefId;
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::parallel;
@@ -185,6 +188,9 @@ struct Summary {
     keeps_globals: BTreeSet<(usize, Point)>,
     /// What it does to globals, by their roots. The change's `param` is 0.
     globals: BTreeSet<(u32, Change)>,
+    /// Everything of the caller's or everyone's that it writes to: parameters by their index,
+    /// globals by their roots. Empty but for who asks ([`crate::Options::meaning`]).
+    writes: BTreeSet<u32>,
     /// The types of the function values it calls.
     values: BTreeSet<TypeId>,
     /// What it does to values behind access hooks (`Shared`), whoever
@@ -492,6 +498,7 @@ type Found = (
     HashMap<DefId, Effects>,
     Vec<(usize, Accesses)>,
     Vec<(usize, in_place::Taken)>,
+    Vec<ChangeSite>,
 );
 
 impl Checker<'_> {
@@ -501,7 +508,7 @@ impl Checker<'_> {
     pub(crate) fn check_stays(&mut self) {
         let mut funcs = std::mem::take(&mut self.out.funcs);
         let accessing = self.number_accessing(&mut funcs);
-        let (found, effects, accesses, taken) = self.find_stays(&funcs, &accessing);
+        let (found, effects, accesses, taken, sites) = self.find_stays(&funcs, &accessing);
         if found.is_empty() {
             if self.options.retain {
                 let changed = taken.iter().map(|(index, _)| *index);
@@ -522,6 +529,7 @@ impl Checker<'_> {
         }
         self.out.funcs = funcs;
         self.out.effects = effects;
+        self.out.meaning.changes = sites;
         for diagnostic in found {
             self.diags.emit(diagnostic);
         }
@@ -590,7 +598,9 @@ impl Checker<'_> {
         if self.cancelled() {
             return Found::default();
         }
-        for (index, (errors, made)) in checked.into_iter().enumerate() {
+        let mut changes = Vec::new();
+        for (index, (errors, made, changed)) in checked.into_iter().enumerate() {
+            changes.extend(changed);
             if made.needs_calls() {
                 accesses.push((index, made));
             }
@@ -605,7 +615,17 @@ impl Checker<'_> {
         let taken = funcs.iter().enumerate();
         let taken = taken.map(|(index, func)| (index, search.find(func)));
         let taken = taken.filter(|(_, taken)| !taken.is_empty()).collect();
-        (found, effects(&facts, &summaries), accesses, taken)
+        let place = |span: Span| (span.file.0, span.lo.0, span.hi.0);
+        changes.sort_by_key(|change| {
+            let of = match change.of {
+                Changed::Local(span) => (place(span), 0),
+                Changed::Global(def) => ((0, 0, 0), def.0),
+            };
+            (place(change.at), of)
+        });
+        changes.dedup();
+        let effects = effects(&facts, &summaries);
+        (found, effects, accesses, taken, changes)
     }
 }
 
@@ -697,6 +717,10 @@ fn effects(facts: &Facts, summaries: &[Summary]) -> HashMap<DefId, Effects> {
         effects
             .replaces
             .extend(globals.filter_map(|(root, _)| global(*root)));
+        for write in &summary.writes {
+            let written = global(*write).unwrap_or_else(|| name(*write as usize));
+            effects.writes.insert(written);
+        }
         for (out, local) in summary.outs.iter().zip(&func.returns) {
             if !facts.is_checked(func.locals[local.0 as usize].ty) {
                 continue;

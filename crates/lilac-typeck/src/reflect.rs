@@ -26,7 +26,7 @@
 use lilac_ast::{BinOp, Expr, FuncBody, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::Intrinsic;
-use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind};
+use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind, ValueSite};
 use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef};
@@ -375,6 +375,20 @@ impl Checker<'_> {
         cond: &Expr,
         what: &str,
     ) -> (HirExpr, Facts) {
+        let is_logic = matches!(
+            cond,
+            Expr::Not { .. }
+                | Expr::BinOp {
+                    op: BinOp::And | BinOp::Or,
+                    ..
+                }
+        );
+        if self.options.meaning && is_logic {
+            // These two aren't checked as values, whose type they have all the same.
+            let ty = self.condition_type().unwrap_or(Builtin::Bit8.id());
+            let (span, ty) = (cond.span(), TypeRef::value(ty));
+            self.out.meaning.values.push(ValueSite { span, ty });
+        }
         match cond {
             Expr::Not { value, span } => {
                 let (inner, facts) = self.check_condition(fcx, value, "not");

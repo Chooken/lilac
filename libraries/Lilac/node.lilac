@@ -304,6 +304,17 @@ Node: structure {
 
         at: function (self: readonly Node, row: Int) Node => Node { tree = self.tree, row = row }
 
+        // Whether it is one of the things that a body has one after the other, or the value
+        // behind a `=>` that stands for them.
+        is_step: function (self: readonly Node) is: Bool {
+            around: Node = self.parent() else {
+                is = true
+                return
+            }
+
+            is = around.is_body() or self.get_part() == .Body and not self.is_body()
+        }
+
         is_body: function (self: readonly Node) Bool => match self.get_kind() {
             .Block => true
             .Items => true

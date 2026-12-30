@@ -57,6 +57,8 @@ pub struct Job {
     pub capture_lir: bool,
     /// Where `{ bundled = true }` libraries are ([`manifest::bundled_dir`]).
     pub bundled: Option<PathBuf>,
+    /// Whether to keep what values are ([`lilac_hir::Meaning`]).
+    pub keep_meaning: bool,
     /// For tests ([`lilac_driver::Config::planted`]).
     pub planted: Option<(Planted, String)>,
 }
@@ -428,6 +430,7 @@ impl Job {
         session.config.cancel = Some(Arc::clone(&self.cancel));
         session.config.keep_analysis = Keep::Partial;
         session.config.check_arms = true;
+        session.config.keep_meaning = self.keep_meaning;
         session.config.planted.clone_from(&self.planted);
         session
     }

@@ -52,6 +52,13 @@ impl Hooks {
         })
     }
 
+    /// Every hook with its name, in no order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &Hook)> {
+        self.by_name
+            .iter()
+            .flat_map(|(name, hooks)| hooks.all.iter().map(move |hook| (name.as_str(), hook)))
+    }
+
     pub(crate) fn add(&mut self, name: String, hook: Hook) {
         let overloads = self.by_name.entry(name).or_default();
         let index = overloads.all.len();

@@ -30,8 +30,11 @@
  *                                         workspace has seen more since.
  *                                         `failed` is there when the compiler made a
  *                                         mistake, and says what happened
+ *     "keepMeaning": true                 every check keeps what the questions about
+ *                                         meaning below are answered from. It takes
+ *                                         about a tenth longer
  *
- * Three requests are Lilac's own:
+ * These requests are Lilac's own:
  *
  *     "lilac/tree"     { "textDocument": { "uri": … } }: all of the file's code as a tree, from
  *                      its text alone. `text` is that text. `pieces` has three numbers for
@@ -43,7 +46,9 @@
  *                      written as in source maps (Base64 VLQ), and the kinds are in
  *                      `libraries/Lilac/node_kind.lilac`. A node keeps its number while the
  *                      text changes. `workspace` is the same in all trees whose numbers
- *                      can be compared. Null when the file can't be read
+ *                      can be compared. Null when the file can't be read. With a `text`
+ *                      beside `textDocument` it is the tree of that text, in which a node of
+ *                      the file has its number
  *     "lilac/items"    { "namespace": "A.B" }: what it has for everybody, each as a
  *                      completion's item with a `uri` and a `range`. Null when there is
  *                      no such namespace
@@ -56,6 +61,27 @@
  *                      the parameters say what is particular to the project's standard library:
  *                      `libraries/Lilac/reporter.txt` and `answers.json` are those for `Standard`.
  *                      Null for a file that is in no project
+ *     "lilac/meaning"  { "textDocument" }: the type of each value in the file, and what each
+ *                      name stands for. `tree` is that of the text it is about. `nodes` has
+ *                      five numbers for each node that something is known of: how many nodes
+ *                      it is past the one before, and four rows, each 1 more than it is and 0
+ *                      for none: its type and the one wanted there, in `types`, what it stands
+ *                      for, in `declarations`, and why its type isn't known, in `reasons`
+ *     "lilac/values"   { "textDocument", "nodes": [node] }: every value with a name there
+ *     "lilac/fits"     { "textDocument", "nodes": [node], "most": 50 }: what could stand there,
+ *                      the likeliest first
+ *     "lilac/uses"     { "textDocument", "nodes": [node] }: everywhere it is used, and how
+ *     "lilac/flow"     { "textDocument", "nodes": [first, last] }: what these statements take,
+ *                      make and change, and how they leave
+ *     "lilac/slots"    { "textDocument", "type": "Int" }: the nodes where a value of the type can
+ *                      go, each with 0 when it has the type wanted there, 1 when it becomes it by
+ *                      itself, and 3 when `as` has to
+ *     "lilac/membersOf"  { "textDocument", "type": "List[Int]" }: what such a value has
+ *
+ * Those from `lilac/meaning` on are about the text that the last check read, and answered at
+ * once. `current` is false when something changed since. `why` says why there is no answer, for
+ * a node that was written after the check too. A type is named by its `text`, or by its `full`
+ * text with its namespaces when several are called the same.
  *
  * A mistake in the compiler ends nothing: what was known before stays, and the workspace goes
  * on with the next change. It is a `window/showMessage` of type 1 (an error), or with
@@ -85,7 +111,7 @@ extern "C" {
 #endif
 
 /* What `lilac_compiler_version` returns for this header. */
-#define LILAC_COMPILER_VERSION 2
+#define LILAC_COMPILER_VERSION 3
 
 /* The version of the library's interface. Use it only when it is the header's. */
 uint32_t lilac_compiler_version(void);

@@ -3323,6 +3323,27 @@ code that is broken. The compiler's own parser makes it, so there is no second o
 
 It has run on Windows only.
 
+### 32.2 What code means (M)
+
+**Done** (2026-12-30). A program can ask what each part of a file is: its type, what a name stands for, what could stand in its
+place, where it is used and who changes it. All of it is what the compiler knows anyway.
+
+- **`libraries/Lilac` has it**: `file.ask_meaning()` for all of a file, and `ask_values`, `ask_fits`, `ask_fitting_places`,
+  `ask_type_members`, `ask_uses` and `ask_flow` for one place. The door is at version 3.
+- **An answer says which text it is about.** It comes at once, from the last check. What was written after that isn't known yet,
+  and that is said.
+- **99.7% of the 246,911 values in Waffle have a type.** The rest are generic code, and what is no value: file names to embed and
+  the numbers of variants. A type that isn't known has a reason in plain words.
+- **What fits is in an order that was measured.** For 8,628 values of Waffle and 3,142 of The Lost Grammar, the list was asked for
+  as if they weren't there. The Lost Grammar had no part in finding the order: a variable there comes first in 69% and
+  among the first five in 92%, a member in 29% and 73%, a call in 23% and 62%.
+- **It takes 1 ms, and 99 of 100 questions less than 9 ms**, each project measured whole. All places for a dragged value in a file are there in 8 ms at most.
+- **A check takes about 9% longer with it** (0.4 s of 4.5 for all of Waffle) and 41 MB more, of 1,353. A build keeps nothing.
+- **A note leads to its card**: `file.ask_tree_of(text)`, `built.statement_at(line, column)`, `tree.same(node)`.
+- **Waffle's flow tool has all types from it**, on a copy so far, and a card of a function in another file says that function's own words.
+
+It has run on Windows only.
+
 ### 32.3 `lilac fmt` (M)
 
 **Done** (2026-12-29). `lilac fmt` lays out a project's code in one style, with no settings. The

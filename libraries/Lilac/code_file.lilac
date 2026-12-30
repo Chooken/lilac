@@ -76,6 +76,91 @@ CodeFile: structure {
         question = Question[CodeTree] { state = self.state, id = id, reader = ref tree_in }
     }
 
+    /// The same of another text, such as the one that a running program was built from. A node that
+    /// both texts have is the same one, so [CodeTree.same] leads from it to the text of now.
+    ask_tree_of: function (self, text: String) question: Question[CodeTree] {
+        params: JsonObject = self.params()
+        params.set("text", .Text(text))
+        id: Int = self.state.value().ask("lilac/tree", params)
+        question = Question[CodeTree] { state = self.state, id = id, reader = ref tree_in }
+    }
+
+    /// Asks what all of its code means: the type of each value and what each name stands for.
+    ///
+    /// This and the questions below are answered from the last check, at once and also while
+    /// the next one runs. The answer says whether it is about the text of now.
+    ask_meaning: function (self) question: Question[Meaning] {
+        id: Int = self.state.value().ask("lilac/meaning", self.params())
+        question = Question[Meaning] { state = self.state, id = id, reader = ref meaning_in }
+    }
+
+    /// Asks which values have a name where `node` is: the variables and parameters, the one
+    /// declared last first, and then the globals and constants, those of this file first.
+    ask_values: function (self, node: readonly Node) question: Question[Reply[List[KnownValue]]] {
+        id: Int = self.ask_about("lilac/values", node, node)
+        question = Question[Reply[List[KnownValue]]] {
+            state = self.state
+            id = id
+            reader = ref values_in
+        }
+    }
+
+    /// Asks what values of `type` have, and what the type has itself, as far as code in this file
+    /// may use it.
+    ask_type_members: function (
+        self,
+        type: readonly KnownType
+    ) question: Question[Reply[List[TypeMember]]] {
+        id: Int = self.ask_about_type("lilac/membersOf", type)
+        question = Question[Reply[List[TypeMember]]] {
+            state = self.state
+            id = id
+            reader = ref type_members_in
+        }
+    }
+
+    /// Asks what could stand in place of the value `node`, the likeliest first: variables and what
+    /// they have, constants, variants and functions, also when their values have to be changed to
+    /// the type wanted there. `most` is how many come at most.
+    ask_fits: function (self, node: readonly Node, most: Int) question: Question[Reply[Fits]] {
+        params: JsonObject = self.params_about(node, node)
+        params.set("most", .from_int(most.max(0)))
+        id: Int = self.state.value().ask("lilac/fits", params)
+        question = Question[Reply[Fits]] { state = self.state, id = id, reader = ref fits_in }
+    }
+
+    /// Asks where in the file a value of `type` could go. Asked once when somebody starts to drag
+    /// one, it says what to light up all the way.
+    ask_fitting_places: function (
+        self,
+        type: readonly KnownType
+    ) question: Question[Reply[FittingPlaces]] {
+        id: Int = self.ask_about_type("lilac/slots", type)
+        question = Question[Reply[FittingPlaces]] {
+            state = self.state
+            id = id
+            reader = ref places_in
+        }
+    }
+
+    /// Asks where what `node` names is used, in all files, and who changes it.
+    ask_uses: function (self, node: readonly Node) question: Question[Reply[Uses]] {
+        id: Int = self.ask_about("lilac/uses", node, node)
+        question = Question[Reply[Uses]] { state = self.state, id = id, reader = ref uses_in }
+    }
+
+    /// Asks what the statements from `first` to `last`, which are in one block, take from
+    /// around them, what they make for what comes after them, and how they leave. So a program
+    /// can make a function of them.
+    ask_flow: function (
+        self,
+        first: readonly Node,
+        last: readonly Node
+    ) question: Question[Reply[CodeFlow]] {
+        id: Int = self.ask_about("lilac/flow", first, last)
+        question = Question[Reply[CodeFlow]] { state = self.state, id = id, reader = ref flow_in }
+    }
+
     /// Asks what can stand at `place`: behind a point the fields and functions of what is before
     /// it, elsewhere all names that can be used there.
     ask_members: function (self, place: CodePlace) question: Question[List[Member]] {
@@ -133,6 +218,35 @@ CodeFile: structure {
             document.set("uri", .Text(address_of(self.path)))
             params = JsonObject.new()
             params.set("textDocument", .Object(document))
+        }
+
+        ask_about: function (
+            self,
+            method: String,
+            first: readonly Node,
+            last: readonly Node
+        ) Int => self.state.value().ask(method, self.params_about(first, last))
+
+        ask_about_type: function (self, method: String, type: readonly KnownType) id: Int {
+            params: JsonObject = self.params()
+            params.set("type", .Text(type.full))
+            id = self.state.value().ask(method, params)
+        }
+
+        params_about: function (
+            self: readonly CodeFile,
+            first: readonly Node,
+            last: readonly Node
+        ) params: JsonObject {
+            nodes: List[JsonValue] = List[JsonValue].new()
+            nodes.add(.from_int(first.get_id()))
+
+            if last.get_id() != first.get_id() {
+                nodes.add(.from_int(last.get_id()))
+            }
+
+            params = self.params()
+            params.set("nodes", .Array(nodes))
         }
 
         params_at: function (self: readonly CodeFile, place: CodePlace) params: JsonObject {

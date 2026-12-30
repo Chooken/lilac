@@ -27,7 +27,7 @@ static OPEN: Mutex<BTreeMap<u64, Arc<Workspace>>> = Mutex::new(BTreeMap::new());
 static LAST: AtomicU64 = AtomicU64::new(0);
 
 /// Raised when what is in the header changes.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 // SAFETY, of every `no_mangle` here: no other library has names that begin with
 // `lilac_compiler_`.

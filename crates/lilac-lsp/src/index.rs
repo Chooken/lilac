@@ -71,6 +71,8 @@ pub struct Retained {
     /// IR modules captured at each pipeline boundary.
     pub stages: LirStages,
     /// Only an editor asking for hints pays for the report, once per compile.
+    /// Only a program that works on code asks for this ([`crate::meaning`]).
+    pub(crate) meaning: std::sync::OnceLock<crate::meaning::Index>,
     pub(crate) copies: std::sync::OnceLock<HashMap<FileId, Vec<lilac_driver::Finding>>>,
 }
 
@@ -96,14 +98,23 @@ impl Retained {
         let index = session
             .analysis()
             .map_or_else(AnalysisIndex::default, build_index);
-        Self {
+        let retained = Self {
             session,
             index,
             file_uris,
             uri_files,
             stages,
+            meaning: std::sync::OnceLock::new(),
             copies: std::sync::OnceLock::new(),
+        };
+        // Here, on the thread that checks, nobody waits for it.
+        if retained.session.config.keep_meaning {
+            if let Some(analysis) = retained.session.analysis() {
+                let index = crate::meaning::Index::new(&retained, analysis);
+                let _ = retained.meaning.set(index);
+            }
         }
+        retained
     }
 }
 

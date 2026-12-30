@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{
-    ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirOld, HirPath, HirStmt,
-    HirValueArm, Intrinsic, LocalId,
+    ChangeSite, Changed, ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirOld,
+    HirPath, HirStmt, HirValueArm, Intrinsic, LocalId,
 };
 use lilac_resolve::DefId;
-use lilac_span::hash::HashMap;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
@@ -20,6 +20,7 @@ use super::{
     UNKNOWN,
 };
 use crate::accesses::{address, Access, Accesses};
+use crate::sigs::leading;
 
 /// Two spans that name a mistake: the change, and the use after it.
 type Site = (Span, Span);
@@ -138,6 +139,8 @@ impl Event {
 }
 
 struct Walk<'w, 'c, 'a> {
+    /// The changes to locals and globals, by their roots, for who asks.
+    changes: HashSet<(Span, u32)>,
     facts: &'w Facts<'c, 'a>,
     summaries: &'w dyn Summaries,
     func: &'w HirFunc,
@@ -209,9 +212,19 @@ pub(super) fn check(
     summaries: &dyn Summaries,
     func: &HirFunc,
     accesses: bool,
-) -> (Vec<(Site, Diagnostic)>, Accesses) {
+) -> (Vec<(Site, Diagnostic)>, Accesses, Vec<ChangeSite>) {
     let walk = Walk::run(facts, summaries, func, true, accesses);
-    (walk.found, walk.accesses.into_inner())
+    let named = |(at, root): (Span, u32)| {
+        let of = if let Some(global) = super::global_of(root) {
+            Changed::Global(global)
+        } else {
+            let local = func.locals.get(root as usize)?;
+            Changed::Local(leading(local.span, &local.name))
+        };
+        Some(ChangeSite { at, of })
+    };
+    let changes = walk.changes.into_iter().filter_map(named).collect();
+    (walk.found, walk.accesses.into_inner(), changes)
 }
 
 impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
@@ -239,6 +252,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             }
         }
         let mut walk = Walk {
+            changes: HashSet::default(),
             facts,
             summaries,
             func,
@@ -788,6 +802,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             String::new()
         };
         self.call_globals(expr, callee, summary, &name);
+        self.call_writes(expr, summary, first);
         let keeps_none = summary.keeps.is_empty() && summary.keeps_globals.is_empty();
         if summary.changes.is_empty() && keeps_none && summary.overlaps.is_empty() {
             return;
@@ -1668,6 +1683,43 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         }
     }
 
+    /// What `root` stands for is something else after `at`, whatever it is: also a number,
+    /// which breaks no reference. Only for who asks.
+    fn note_write(&mut self, root: u32, at: Span) {
+        if !self.facts.c.options.meaning || root == UNKNOWN.0 {
+            return;
+        }
+        if self.reports {
+            self.changes.insert((at, root));
+        }
+        if global_of(root).is_some() {
+            self.summary.writes.insert(root);
+        } else if let Some(param) = self.is_given(root) {
+            if !self.ty(root).is_readonly {
+                self.summary
+                    .writes
+                    .insert(u32::try_from(param).unwrap_or(0));
+            }
+        }
+    }
+
+    /// What the callee `summary` tells of writes to what this call gives it.
+    fn call_writes(&mut self, expr: &HirExpr, summary: &Summary, first: usize) {
+        for write in &summary.writes {
+            if global_of(*write).is_some() {
+                // Who calls this is no place where the global changes.
+                self.summary.writes.insert(*write);
+                continue;
+            }
+            let given = self.waiting.get(first + *write as usize);
+            let roots = given.into_iter().flat_map(|given| given.points.keys());
+            let roots: BTreeSet<u32> = roots.map(|point| point.root).collect();
+            for root in roots.into_iter().filter(|root| access_of(*root).is_none()) {
+                self.note_write(root, expr.span);
+            }
+        }
+    }
+
     /// `event` happens, reached through the locals `through`; `from` is
     /// the waiting argument it comes through.
     fn change(&mut self, mut event: Event, through: &BTreeSet<u32>, from: Option<usize>) {
@@ -1689,6 +1741,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             return;
         }
         if event.what != What::Moved {
+            self.note_write(event.point.root, event.at);
             if !event.point.inside {
                 let root = self.root_ty(event.point.root);
                 let fields = &event.point.fields;

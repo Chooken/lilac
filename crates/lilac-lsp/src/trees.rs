@@ -5,6 +5,7 @@
 //! kept once somebody asked for it, so that a node has the same number in the next one.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilac_span::hash::HashMap;
@@ -45,9 +46,44 @@ impl Default for Trees {
 /// How many servers this program has had.
 static SERVERS: AtomicU64 = AtomicU64::new(0);
 
+/// How many other texts of one file have a tree.
+const MOST_VIEWS: usize = 2;
+
 struct Kept {
     known: Known,
     asked: u64,
+    /// Other texts of the file that were asked about, the newest last: that of the last check,
+    /// and one that a program was built from.
+    views: Vec<Arc<View>>,
+}
+
+/// A text of a file, and its tree with the numbers of the nodes.
+#[derive(Debug)]
+pub struct View {
+    /// The text.
+    pub text: String,
+    /// Its tree.
+    pub tree: Tree,
+    /// The number of each node.
+    pub ids: Vec<u32>,
+    workspace: String,
+}
+
+impl View {
+    fn new(known: &Known, workspace: &str) -> Self {
+        Self {
+            text: known.text().to_owned(),
+            tree: known.tree().clone(),
+            ids: known.ids().to_vec(),
+            workspace: workspace.to_owned(),
+        }
+    }
+
+    /// It as `lilac/tree` gives it.
+    #[must_use]
+    pub fn written(&self) -> serde_json::Value {
+        written(&self.workspace, &self.text, &self.tree, &self.ids)
+    }
 }
 
 impl Trees {
@@ -66,11 +102,56 @@ impl Trees {
             kept.known.update(text, &mut self.next_id);
         } else {
             let known = Known::new(text.to_owned(), &mut self.next_id);
-            self.by_file.insert(uri.clone(), Kept { known, asked });
+            let kept = Kept {
+                known,
+                asked,
+                views: Vec::new(),
+            };
+            self.by_file.insert(uri.clone(), kept);
         }
         let known = &self.by_file[uri].known;
         let answer = written(&self.workspace, known.text(), known.tree(), known.ids());
+        self.forget(is_open);
+        answer
+    }
 
+    /// The tree of `text`, which the file held a little earlier or later than what its
+    /// tree was last asked for: a node that is in both has one number. The file's own tree
+    /// stays as it is. `now` is what it holds, for one that nobody asked about before.
+    pub fn view(
+        &mut self,
+        uri: &Url,
+        now: &str,
+        text: &str,
+        is_open: impl Fn(&Url) -> bool,
+    ) -> Arc<View> {
+        self.asked += 1;
+        let asked = self.asked;
+        let next_id = &mut self.next_id;
+        let kept = self.by_file.entry(uri.clone()).or_insert_with(|| Kept {
+            known: Known::new(now.to_owned(), next_id),
+            asked,
+            views: Vec::new(),
+        });
+        kept.asked = asked;
+        let known = kept.views.iter().position(|view| view.text == text);
+        let view = if let Some(at) = known {
+            kept.views.remove(at)
+        } else {
+            let mut other = kept.known.clone();
+            other.update(text, &mut self.next_id);
+            Arc::new(View::new(&other, &self.workspace))
+        };
+        kept.views.push(Arc::clone(&view));
+        if kept.views.len() > MOST_VIEWS {
+            kept.views.remove(0);
+        }
+        self.forget(is_open);
+        view
+    }
+
+    /// Forgets the files that aren't open and were asked about longest ago.
+    fn forget(&mut self, is_open: impl Fn(&Url) -> bool) {
         let closed = self.by_file.iter().filter(|(file, _)| !is_open(file));
         let mut closed: Vec<(u64, Url)> = closed
             .map(|(file, kept)| (kept.asked, file.clone()))
@@ -79,7 +160,6 @@ impl Trees {
         for (_, file) in closed.iter().rev().skip(MOST_CLOSED) {
             self.by_file.remove(file);
         }
-        answer
     }
 }
 
@@ -176,7 +256,7 @@ const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 
 /// Writes `number` as source maps do (Base64 VLQ): five bits to a letter, the lowest ones
 /// first, with the sixth where more follow. The lowest bit of all is the sign.
-fn put(out: &mut String, number: i64) {
+pub(crate) fn put(out: &mut String, number: i64) {
     let mut rest = number.unsigned_abs() << 1 | u64::from(number < 0);
     loop {
         let more = rest > 31;

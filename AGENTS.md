@@ -2316,6 +2316,20 @@
 - It names nothing of `Standard`: `libraries/Lilac/answers.json` says which functions aren't run and what comes of them, and `reporter.txt` has the
   `@note`s. **A change to `Os.map_pages`, `Os.write` or another one named there has to fit what `Answer` says it gives.**
 
+## What code means (`lilac-lsp/src/meaning.rs`)
+
+- What tools ask beside the tree (stage 32, `docs/code-api-plan.md`, "Meaning"): `lilac/meaning`, `values`, `membersOf`, `fits`, `slots`, `uses`
+  and `flow`. All is read from the last check. **Nothing here works anything out that the checker knows**: under
+  `Options::meaning` (`Config::keep_meaning`, which only `keepMeaning` turns on) it notes `lilac_hir::Meaning`: the type of each value
+  (`check_expr`), what a place wants (`note_slot`), the conversions and operators, and what each statement changes (`stays/walk.rs`).
+  `Effects::writes` is everything a function changes, `replaces` only what can break a reference. **A new way to check a value
+  or to fit one to a place notes it**; `tests/meaning_on_projects.rs` counts the values without a type.
+- **An answer is about the text that was checked, and says so** (`current`). Nodes are named by their numbers: `Trees::view` makes the tree of that text
+  beside the file's own, and a node that isn't in it gets a reason, never a guess.
+- What fits (`meaning/fits.rs`) is ordered by the numbers in `far`, found by asking for each value of real files as if it weren't there.
+  To change one, run that test in Release with `LILAC_MEANING_PROJECT` on a large project before and after, and on another one that you didn't look at.
+- A column in a trace or a note counts whole letters, one of the editor's protocol UTF-16. `statement_at` takes the first.
+
 ## Pipeline
 
 `lilac-module` load, which lexes and parses each file once

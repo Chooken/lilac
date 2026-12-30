@@ -101,5 +101,5 @@ private {
         }
     }
 
-    VERSION: CUint => 2
+    VERSION: CUint => 3
 }

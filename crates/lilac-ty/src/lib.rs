@@ -606,6 +606,67 @@ impl Types {
         }
     }
 
+    /// The type of the declaration `def` without generic parameters, when something named it.
+    #[must_use]
+    pub fn object(&self, def: DefId) -> Option<TypeId> {
+        self.objects.get(&def).copied()
+    }
+
+    /// Every type there is, in the order they came up.
+    pub fn ids(&self) -> impl Iterator<Item = TypeId> {
+        (0..u32::try_from(self.kinds.len()).unwrap_or(u32::MAX)).map(TypeId)
+    }
+
+    /// The type that [`Types::substitute`] gives, when something had it already. For who
+    /// only asks, and no program names a type that this doesn't find.
+    #[must_use]
+    pub fn find_substituted(&self, ty: TypeRef, args: &[TypeRef]) -> Option<TypeRef> {
+        if !self.contains_param(ty.id) {
+            return Some(ty);
+        }
+        let id = match self.kind(ty.id) {
+            TypeKind::Param { index, .. } => args.get(*index as usize)?.id,
+            TypeKind::Instance { base, args: own } => {
+                let own = own.iter().map(|arg| self.find_substituted(*arg, args));
+                *self.instances.get(&(*base, own.collect::<Option<_>>()?))?
+            }
+            TypeKind::Array { elem, len } => {
+                let elem = self.find_substituted(TypeRef::value(*elem), args)?;
+                let Length::Param(param) = *len else {
+                    return self
+                        .arrays
+                        .get(&(elem.id, *len))
+                        .map(|id| TypeRef { id: *id, ..ty });
+                };
+                let len = match self.kind(self.find_substituted(TypeRef::value(param), args)?.id) {
+                    TypeKind::Value { value, .. } => value.integer()?,
+                    _ => return None,
+                };
+                *self.arrays.get(&(elem.id, Length::Known(len)))?
+            }
+            TypeKind::Func {
+                params,
+                returns,
+                failures,
+                c_abi,
+            } => {
+                let slots = |slots: &[TypeRef]| -> Option<Vec<TypeRef>> {
+                    let slots = slots.iter().map(|slot| self.find_substituted(*slot, args));
+                    slots.collect()
+                };
+                let failures = match failures {
+                    Some(failures) => Some(slots(failures)?),
+                    None => None,
+                };
+                *self
+                    .funcs
+                    .get(&(slots(params)?, slots(returns)?, failures, *c_abi))?
+            }
+            _ => return None,
+        };
+        Some(TypeRef { id, ..ty })
+    }
+
     /// Whether `id` mentions an unsubstituted generic parameter anywhere
     /// (`false` for poison).
     pub fn contains_param(&self, id: TypeId) -> bool {

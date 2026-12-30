@@ -153,6 +153,8 @@ pub struct Options {
     pub bundled: Option<PathBuf>,
     /// Whether to send `lilac/checked` after each compile.
     pub report_checks: bool,
+    /// Whether checks keep what `lilac/meaning` and its questions are answered from.
+    pub keep_meaning: bool,
     /// For tests ([`lilac_driver::Config::planted`]).
     pub planted: Option<(Planted, String)>,
 }
@@ -162,6 +164,7 @@ impl Default for Options {
         Self {
             bundled: manifest::bundled_dir(),
             report_checks: false,
+            keep_meaning: false,
             planted: None,
         }
     }
@@ -179,6 +182,17 @@ enum IrView {
     /// The compile held kept its stages.
     Held,
 }
+
+/// The questions of [`crate::meaning`].
+const MEANING: [&str; 7] = [
+    "lilac/meaning",
+    "lilac/values",
+    "lilac/membersOf",
+    "lilac/fits",
+    "lilac/slots",
+    "lilac/uses",
+    "lilac/flow",
+];
 
 impl Server {
     /// New server over `connection` for `workspace` (project mode) or `None`,
@@ -426,6 +440,10 @@ impl Server {
         if request.method == "lilac/try" {
             self.start_try(request);
             return Ok(());
+        }
+        if MEANING.contains(&request.method.as_str()) {
+            let result = compile::guarded(|| self.meaning_response(&request));
+            return self.answer(request, result.map(|found| Some(Ok(found))));
         }
         let wait = self
             .dot_completion(&request)
@@ -870,8 +888,49 @@ impl Server {
             &saved
         };
         let documents = &self.documents;
-        self.trees
-            .answer(&uri, text, |file| documents.get(file).is_some())
+        let is_open = |file: &Url| documents.get(file).is_some();
+        // Of another text of the file, such as what a program was built from.
+        match request.params["text"].as_str() {
+            Some(other) => self.trees.view(&uri, text, other, is_open).written(),
+            None => self.trees.answer(&uri, text, is_open),
+        }
+    }
+
+    /// The replies of [`crate::meaning`], about the text that the last check read.
+    fn meaning_response(&mut self, request: &Request) -> serde_json::Value {
+        let unknown = |why: &str| serde_json::json!({ "why": why, "current": false });
+        let uri = request.params["textDocument"]["uri"].as_str();
+        let Some(uri) = uri.and_then(|uri| Url::parse(uri).ok()) else {
+            return unknown("It names no file");
+        };
+        if !self.options.keep_meaning {
+            return unknown("`keepMeaning` was not asked for");
+        }
+        // Not through a function: the trees are lent to change at once.
+        let retained = self.per_file.get(&canonical_file_uri(&uri));
+        let retained = retained
+            .map(|retained| &**retained)
+            .or(self.project.as_ref());
+        let file = retained
+            .and_then(|retained| Some((retained, crate::handlers::file_for(retained, &uri)?)));
+        let source = file.and_then(|(retained, file)| {
+            Some((retained, file, &retained.session.source_map.file(file)?.src))
+        });
+        let Some((retained, file, checked)) = source else {
+            return unknown(crate::meaning::NOT_CHECKED);
+        };
+        let now = self
+            .documents
+            .get(&uri)
+            .map_or(&**checked, |document| &document.text);
+        let documents = &self.documents;
+        let is_open = |file: &Url| documents.get(file).is_some();
+        let view = self.trees.view(&uri, now, checked, is_open);
+        let is_current = self.compiled == Some(self.generation);
+        crate::meaning::Asked::new(retained, file, &view, is_current).map_or_else(
+            || unknown(crate::meaning::NOT_CHECKED),
+            |asked| asked.answer(&request.method, &request.params),
+        )
     }
 
     /// The `lilac/lir` reply: a stage payload, or `null`.
@@ -1063,6 +1122,7 @@ impl Server {
             cancel: Arc::clone(&cancel),
             capture_lir: self.ir_view != IrView::Unused,
             bundled: self.options.bundled.clone(),
+            keep_meaning: self.options.keep_meaning,
             planted: self.options.planted.clone(),
         };
         if self.worker.jobs.send(job).is_ok() {
@@ -1249,6 +1309,7 @@ mod tests {
             cancel: Arc::new(AtomicBool::new(false)),
             capture_lir: server.ir_view != IrView::Unused,
             bundled: None,
+            keep_meaning: false,
             planted: None,
         }
     }

@@ -171,6 +171,75 @@ pub struct HirProgram {
     /// What each function does to its parameters, over all its instances;
     /// empty for a program with errors.
     pub effects: HashMap<DefId, Effects>,
+    /// What only programs that work on code ask for (`lilac/meaning`).
+    pub meaning: Meaning,
+}
+
+/// What the checker knows about values and their places, by where they are
+/// written. It is only kept for who asks (`lilac_typeck::Options::meaning`). Code in a
+/// generic function is listed once per instance.
+#[derive(Clone, Debug, Default)]
+pub struct Meaning {
+    /// The type of every value, as it is before it is changed to what its place
+    /// wants.
+    pub values: Vec<ValueSite>,
+    /// What the place of a value wants.
+    pub slots: Vec<SlotSite>,
+    /// The conversions, casts and operators there are.
+    pub rules: Vec<HookRule>,
+    /// Every change to a variable or a global, also one that is made through a
+    /// reference to it. Empty for a program with errors.
+    pub changes: Vec<ChangeSite>,
+}
+
+/// One value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ValueSite {
+    /// Where it is written.
+    pub span: Span,
+    /// Its type; the error type when it has a mistake.
+    pub ty: TypeRef,
+}
+
+/// What is wanted where a value is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct SlotSite {
+    /// The value that is there now.
+    pub span: Span,
+    /// The type a value there has to have, or can be changed to.
+    pub want: TypeRef,
+    /// Whether this is what a parameter, a field or a variable says. Else it is only
+    /// what helps to read the value.
+    pub is_declared: bool,
+}
+
+/// A `@conversion`, a `@cast` or an operator.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct HookRule {
+    /// Its name, such as `@add`.
+    pub name: String,
+    /// What it takes.
+    pub params: Vec<TypeRef>,
+    /// What it gives.
+    pub out: TypeRef,
+}
+
+/// A change to a variable.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ChangeSite {
+    /// The place that is set, or the call that changes it.
+    pub at: Span,
+    /// The variable.
+    pub of: Changed,
+}
+
+/// What a [`ChangeSite`] is about.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Changed {
+    /// A local, by its declaration.
+    Local(Span),
+    /// A global.
+    Global(DefId),
 }
 
 impl HirProgram {
@@ -415,6 +484,8 @@ pub struct LocalSite {
     pub scope: Span,
     /// What declares it.
     pub kind: LocalKind,
+    /// Whether nothing changes it once it is set (`limit: Int => 5`).
+    pub is_fixed: bool,
 }
 
 /// What declares a local name.
@@ -501,6 +572,9 @@ pub struct HirLocal {
 pub struct Effects {
     /// Those whose value it may replace or take out.
     pub replaces: BTreeSet<String>,
+    /// Those that are something else afterwards, a number too: more than `replaces`, which is
+    /// about references. Empty but for who asks for [`Meaning`].
+    pub writes: BTreeSet<String>,
     /// Those a reference it hands back may point into.
     pub hands_back: BTreeSet<String>,
 }

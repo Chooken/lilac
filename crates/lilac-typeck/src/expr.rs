@@ -97,11 +97,24 @@ impl Checker<'_> {
         if value.ty.is_error() {
             self.diags.note_poison();
         }
-        if let Expr::RefOf { .. } = expr {
-            // `ref r` is the reference itself.
-            return value;
+        // `ref r` is the reference itself.
+        let value = if let Expr::RefOf { .. } = expr {
+            value
+        } else {
+            self.implicit_deref(value)
+        };
+        if self.options.meaning {
+            let span = expr.span();
+            if let Some(want) = expected {
+                self.note_slot(span, TypeRef::value(want), false);
+            }
+            let ty = value.ty;
+            self.out
+                .meaning
+                .values
+                .push(lilac_hir::ValueSite { span, ty });
         }
-        self.implicit_deref(value)
+        value
     }
 
     /// [`Checker::check_expr`] before a reference it names is read
@@ -262,6 +275,9 @@ impl Checker<'_> {
         want_span: Span,
         cast: Option<Cast>,
     ) -> HirExpr {
+        if cast.is_none() {
+            self.note_slot(expr.span, want, true);
+        }
         if expr.ty.is_error() || want.is_error() {
             return expr;
         }

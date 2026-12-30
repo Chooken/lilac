@@ -1,0 +1,301 @@
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+private {
+    // `LAMP`, with something to choose from.
+    LAMPS: String => "using Standard\nusing Standard.Collections\n\n/// How bright it is.\nlight: Int = 0\n\nLamp: structure {\n    /// What it burns.\n    oil: Int\n    color: Color\n\n    /// As much as it holds.\n    fill: function (self, oil: Int) nothing {\n        self.oil = oil\n    }\n}\n\nColor: either {\n    Red\n    Green\n}\n\nmain: function () nothing {\n    lamp: Lamp { oil = light, color = .Red }\n    count: Int = 3\n    lamp.fill(count)\n\n    if count > 2 {\n        light = lamp.oil\n        return\n    }\n\n    lights: List[Int] = List[Int].new()\n    first: ref Int = ref light\n    first = 5\n}\n"
+
+    meaning_of: function (file: ref CodeFile) meaning: Meaning {
+        question: Question[Meaning] = file.ask_meaning()
+        meaning = question.wait(LONG) else {
+            @panic("there is no answer")
+        }
+    }
+
+    // The value behind an answer, which has to be there.
+    answer_to[T]: function (question: Question[Reply[T]]) value: T {
+        reply: Reply[T] = question.wait(LONG) else {
+            @panic("there is no answer")
+        }
+
+        expect_text($"{reply.missing}", "")
+        value = reply.value
+    }
+
+    type_of: function (meaning: readonly Meaning, words: String) text: String {
+        type: KnownType = meaning.type_of(node_of(meaning.get_tree(), words)) else -> why: String {
+            text = why
+            return
+        }
+
+        text = $"{type}"
+    }
+
+    code_of: function (fits: readonly Fits, kind: FitKind) found: List[String] {
+        found = List[String].new()
+
+        view: MemoryView[Fit] = fits.all.view()
+        loop if view.next() -> fit: readonly Fit {
+            if fit.kind == kind {
+                found.add(fit.code)
+            }
+        }
+    }
+}
+
+test "values have types and names have declarations" {
+    folder: String = make_project("meaning-types", LAMPS)
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 0)
+    file: CodeFile = lamp_file(ref code)
+    meaning: Meaning = meaning_of(ref file)
+
+    expect(meaning.is_current())
+    expect_equal(type_of(meaning, "List[Int].new()"), "List[Int]")
+    expect_equal(type_of(meaning, "count > 2"), "Bool")
+    expect_equal(type_of(meaning, "lamp.oil"), "Int")
+    expect_equal(type_of(meaning, "ref light"), "ref Int")
+    expect_equal(type_of(meaning, "return"), "It is no value")
+
+    tree: CodeTree = meaning.get_tree()
+    numbers: KnownType = meaning.type_of(node_of(tree, "List[Int].new()")) else {
+        @panic("it has no type")
+    }
+
+    expect_equal(numbers.name, "List")
+    expect_equal(numbers.namespace, "Standard.Collections")
+    expect(numbers.kind == .Structure)
+    expect_equal(numbers.arguments.read(0).text, "Int")
+
+    fill: Declaration = meaning.target_of(node_of(tree, "lamp.fill(count)")) else {
+        @panic("it means nothing")
+    }
+
+    expect_equal(fill.name, "fill")
+    expect_equal(fill.owner, "Lamp")
+    expect(fill.kind == .Function)
+    expect_equal(fill.documentation.text, "As much as it holds.")
+    expect(not fill.can_fail())
+    expect(not fill.never_returns)
+    expect(not fill.starts_thread)
+    expect_equal(fill.parameters.get_count(), 2)
+    expect(fill.parameters.read(0).is_self)
+    expect(fill.parameters.read(0).changes == .Yes)
+    expect_equal(fill.parameters.read(1).name, "oil")
+    expect_equal(fill.parameters.read(1).written_type, "Int")
+    expect(fill.parameters.read(1).changes == .No)
+
+    // What is given to it is wanted there.
+    count: Node = node_of(tree, "lamp.fill(count)").arguments().read(0)
+    wanted: KnownType = meaning.wanted_at(count) else {
+        @panic("it is wanted")
+    }
+
+    expect_equal(wanted.text, "Int")
+
+    oil: Declaration = meaning.target_of(node_of(tree, "lamp.oil")) else {
+        @panic("it means nothing")
+    }
+
+    if oil.type.get() -> type: KnownType {
+        expect_equal(type.text, "Int")
+    } else {
+        @panic("a field has a type")
+    }
+
+    // Of a declaration in another file, it is that one's.
+    list: Declaration = meaning.target_of(node_of(tree, "List[Int].new()")) else {
+        @panic("it means nothing")
+    }
+
+    expect_equal(list.name, "new")
+    expect_equal(list.namespace, "Standard.Collections")
+
+    if list.place.get() -> place: Definition {
+        expect(place.path.ends_with("list.lilac"))
+    } else {
+        @panic("it is in a file")
+    }
+
+    remove_project(folder)
+}
+
+test "an answer says when it is about an older text" {
+    folder: String = make_project("meaning-older", LAMPS)
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 0)
+    file: CodeFile = lamp_file(ref code)
+
+    tree: CodeTree = tree_of(
+        ref file,
+        LAMPS.replacing("    lamp.fill(count)", "    more: Int = count + 1\n    lamp.fill(count)")
+    )
+    meaning: Meaning = meaning_of(ref file)
+    expect(not meaning.is_current())
+
+    // What was there already is known, wherever it is now.
+    known: KnownType = meaning.type_of(node_of(tree, "count > 2")) else -> why: String {
+        @panic(why)
+    }
+
+    expect_equal(known.text, "Bool")
+
+    if meaning.type_of(node_of(tree, "count + 1")) -> _type: KnownType {
+        @panic("nobody checked it yet")
+    } else -> why: String {
+        expect_equal(why, "The last check was before this was written")
+    }
+
+    expect_equal(next_problems(ref code).get_count(), 0)
+    meaning = meaning_of(ref file)
+    expect(meaning.is_current())
+    expect_equal(type_of(meaning, "count + 1"), "Int")
+    remove_project(folder)
+}
+
+test "a mistake is why a type isn't known" {
+    folder: String = make_project("meaning-mistake", LAMPS.replacing("lamp.oil", "lamp.oyl"))
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 1)
+    file: CodeFile = lamp_file(ref code)
+    expect_equal(type_of(meaning_of(ref file), "lamp.oyl"), "no field `oyl` on `Lamp`")
+    remove_project(folder)
+}
+
+test "a place knows its values and what fits" {
+    folder: String = make_project("meaning-fits", LAMPS)
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 0)
+    file: CodeFile = lamp_file(ref code)
+    meaning: Meaning = meaning_of(ref file)
+    tree: CodeTree = meaning.get_tree()
+    argument: Node = node_of(tree, "lamp.fill(count)").arguments().read(0)
+
+    values: List[KnownValue] = answer_to[List[KnownValue]](file.ask_values(argument))
+    expect_equal(values.read(0).name, "count")
+    expect_equal(values.read(1).name, "lamp")
+    expect_equal(values.read(1).type.text, "Lamp")
+    expect(values.read(1).can_change)
+    expect(values.read(1).declaration.kind == .Variable)
+
+    fits: Fits = answer_to[Fits](file.ask_fits(argument, 100))
+    expect_equal(fits.wanted.read(0).text, "Int")
+    same: List[String] = code_of(fits, .Same)
+
+    // The parameter is called `oil` too.
+    expect_equal(same.read(0), "lamp.oil")
+    expect(same.contains("count"))
+    expect(same.contains("light"))
+    expect(not same.contains("lamp"))
+    expect(fits.count >= fits.all.get_count())
+
+    few: Fits = answer_to[Fits](file.ask_fits(argument, 1))
+    expect_equal(few.all.get_count(), 1)
+    expect_equal(few.count, fits.count)
+
+    // The same from the other side.
+    whole: KnownType = values.read(0).type
+    places: FittingPlaces = answer_to[FittingPlaces](file.ask_fitting_places(whole))
+    kind: FitKind = places.fit_at(argument) else {
+        @panic("a whole number fits there")
+    }
+
+    expect(kind == .Same)
+
+    if places.fit_at(node_of(tree, ".Red")) -> _kind: FitKind {
+        @panic("no number is a color")
+    }
+
+    lamp: KnownType = values.read(1).type
+    members: List[TypeMember] = answer_to[List[TypeMember]](file.ask_type_members(lamp))
+    expect_equal(members.get_count(), 3)
+    expect_equal(members.read(0).name, "oil")
+    expect(members.read(0).declaration.kind == .Field)
+    expect_equal(members.read(2).name, "fill")
+    expect(not members.read(2).is_static)
+    remove_project(folder)
+}
+
+test "uses say what changes it, and statements what they need" {
+    folder: String = make_project("meaning-uses", LAMPS)
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 0)
+    file: CodeFile = lamp_file(ref code)
+    tree: CodeTree = meaning_of(ref file).get_tree()
+
+    uses: Uses = answer_to[Uses](file.ask_uses(node_of(tree, "lamp.fill").children().read(0)))
+    expect(uses.is_sure)
+    expect_equal(uses.all.get_count(), 3)
+    expect(uses.all.read(0).kind == .Declared)
+    changes: List[Use] = uses.changes()
+    expect_equal(changes.get_count(), 1)
+
+    if changes.read(0).changed_by.get() -> by: Declaration {
+        expect_equal(by.name, "fill")
+    } else {
+        @panic("a function does it")
+    }
+
+    // `first = 5` changes `light`, which it doesn't name.
+    uses = answer_to[Uses](file.ask_uses(node_of(tree, "light: Int = 0")))
+    last: Use = uses.all.read(uses.all.get_count() - 1)
+    expect(last.is_through_reference)
+    expect_equal(last.place.start.line, 35)
+    where: Node = last.node_in(tree) else {
+        @panic("it is in this file")
+    }
+
+    expect_equal(where.get_text(), "first")
+
+    split: Node = node_of(tree, "light = lamp.oil")
+    flow: CodeFlow = answer_to[CodeFlow](file.ask_flow(split, node_of(tree, "return")))
+    expect(flow.returns)
+    expect(not flow.goes_on)
+    expect_equal(flow.takes.get_count(), 1)
+    expect_equal(flow.takes.read(0).name, "lamp")
+    expect(flow.takes.read(0).is_read)
+    expect(not flow.takes.read(0).is_changed)
+
+    first: Node = node_of(tree, "count: Int = 3")
+    flow = answer_to[CodeFlow](file.ask_flow(first, node_of(tree, "lamp.fill(count)")))
+    expect_equal(flow.gives.read(0).name, "count")
+    expect(flow.takes.read(0).is_changed)
+    expect(flow.takes.read(0).is_used_after)
+    remove_project(folder)
+}
+
+test "a place in the text a program was built from leads to the node of now" {
+    folder: String = make_project("meaning-notes", LAMPS)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+
+    // Something new above it, and in it.
+    now: CodeTree = tree_of(
+        ref file,
+        LAMPS.replacing("light: Int = 0", "light: Int = 0\nmore: Int = 1").replacing(
+            "count > 2",
+            "count > 3"
+        )
+    )
+
+    question: Question[CodeTree] = file.ask_tree_of(LAMPS)
+    built: CodeTree = question.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    expect_equal(built.get_text(), LAMPS)
+    split: Node = built.statement_at(28, 5)
+    expect(split.get_kind() == .If)
+    expect_equal(split.get_start().line, 28)
+    found: Node = now.same(split) else {
+        @panic("it is still there")
+    }
+
+    expect_equal(found.get_start().line, 29)
+    expect(found.get_text().starts_with("if count > 3"))
+
+    // Inside of a statement, it is that one.
+    expect_equal(built.statement_at(26, 15).get_text(), "lamp.fill(count)")
+    remove_project(folder)
+}

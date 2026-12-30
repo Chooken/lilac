@@ -39,9 +39,26 @@ CodeTree: structure {
             fail
         }
 
-        id: Int = other.nodes.read(node.row).id
-        row: Int = data.ids.index_of(id) else fail
-        found = Node { tree = self, row = row }
+        found = self.with_id(other.nodes.read(node.row).id) else fail
+    }
+
+    /// The statement, member or declaration that begins at `line` and `column`, both from 1 on and
+    /// the column in whole letters: the place that a panic's trace or a note names
+    /// (`build.notes`). When none begins there, it is the smallest one around it.
+    ///
+    /// The place is one in the text that the program was built from. [CodeFile.ask_tree_of] has
+    /// that text's tree, and [CodeTree.same] finds the statement in the one of now.
+    statement_at: function (self: readonly CodeTree, line: Int, column: Int) statement: Node {
+        offset: Int = self.data.read().offset_of(line, column)
+        statement = self.node_around(Range.of(offset, offset + 1))
+
+        loop if statement.parent() -> around: Node {
+            if statement.is_step() {
+                return
+            }
+
+            statement = around
+        }
     }
 
     /// The smallest node at the byte `offset`: around it, or just before or behind it.
@@ -88,6 +105,23 @@ CodeTree: structure {
     }
 
     private {
+        // The node with a number. Fails when it isn't there.
+        with_id: function (self: readonly CodeTree, id: Int) node: Node else nothing {
+            row: Int = self.data.read().ids.index_of(id) else fail
+            node = Node { tree = self, row = row }
+        }
+
+        has: function (self: readonly CodeTree, node: readonly Node) is_there: Bool {
+            is_there = false
+
+            if self.same(node) -> _own: Node {
+                is_there = true
+            }
+        }
+
+        is_of_same_workspace: function (self: readonly CodeTree, other: readonly CodeTree) Bool =>
+            self.data.read().workspace == other.data.read().workspace
+
         // Of a file that can't be read it is empty.
         from_json: function (json: readonly JsonValue) CodeTree =>
             CodeTree { data = Shared[TreeData].new(TreeData.from_json(json)) }
@@ -284,6 +318,26 @@ private {
                 } else {
                     end = middle
                 }
+            }
+        }
+
+        // The byte at a line and a column of whole letters.
+        offset_of: function (self: readonly TreeData, line: Int, column: Int) offset: Int {
+            row: Int = (line - 1).clamp(0, self.lines.get_count() - 1)
+            start: Int = self.lines.read(row)
+            offset = start
+
+            rest: String = self.text_in(Range.of(start, self.text.bytes().get_count()))
+            letters: StringScalarView = rest.scalars()
+            left: Int = column - 1
+
+            loop if letters.next() -> letter: Scalar {
+                if left <= 0 {
+                    return
+                }
+
+                offset += letter.utf8_length()
+                left -= 1
             }
         }
 

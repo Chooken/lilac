@@ -25,6 +25,7 @@ fn lowered_on(src: &str, target: lilac_target::Target) -> (Lowered, Diags) {
     let options = lilac_typeck::Options {
         retain: false,
         tried: None,
+        meaning: false,
         target,
         require_entry: false,
         check_unused: true,

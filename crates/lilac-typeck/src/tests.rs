@@ -14,6 +14,15 @@ fn run_native(
     src: &str,
     native_bits: u32,
 ) -> (Diags, HirProgram, Types, SourceMap, lilac_resolve::Resolved) {
+    run_noting(src, native_bits, false)
+}
+
+/// With `meaning`, the check notes what tools ask for ([`lilac_hir::Meaning`]).
+fn run_noting(
+    src: &str,
+    native_bits: u32,
+    meaning: bool,
+) -> (Diags, HirProgram, Types, SourceMap, lilac_resolve::Resolved) {
     let mut sm = SourceMap::new();
     let mut diags = Diags::new();
     let mut project = lilac_module::single_file("test.lilac", src, &mut sm);
@@ -23,6 +32,7 @@ fn run_native(
     let options = crate::Options {
         retain: false,
         tried: None,
+        meaning,
         target: target_of_width(native_bits),
         require_entry: false,
         check_unused: true,
@@ -3318,6 +3328,7 @@ fn a_cancelled_check_stops() {
     let options = crate::Options {
         retain: false,
         tried: None,
+        meaning: false,
         target: lilac_target::Target::default(),
         require_entry: false,
         check_unused: true,
@@ -4205,6 +4216,7 @@ fn bad_constants(src: &str) -> Vec<(String, BadKind)> {
     let options = crate::Options {
         retain: false,
         tried: None,
+        meaning: false,
         target: target_of_width(64),
         require_entry: false,
         check_unused: true,
@@ -4569,4 +4581,29 @@ fn values_without_names() {
         ));
         assert!(has_code(&diags, "E022"), "{maker}: {:?}", messages(&diags));
     }
+}
+
+/// What tools ask for costs a build nothing, and changes nothing of what is made.
+#[test]
+fn meaning_is_noted_only_for_who_asks() {
+    let src = "main: function () nothing {\n    x: @bit8 = 1\n    set(ref x)\n}\n\nset: function (to: ref @bit8) nothing {\n    to = 2\n}\n";
+    let (diags, plain, ..) = run_noting(src, 64, false);
+    assert!(!diags.has_errors(), "{:?}", messages(&diags));
+    let kept = &plain.meaning;
+    assert!(kept.values.is_empty() && kept.slots.is_empty());
+    assert!(kept.rules.is_empty() && kept.changes.is_empty());
+    let writes = |hir: &HirProgram| -> Vec<String> {
+        let all = hir
+            .effects
+            .values()
+            .flat_map(|effects| effects.writes.clone());
+        all.collect()
+    };
+    assert_eq!(writes(&plain), [""; 0]);
+
+    let (_, noted, ..) = run_noting(src, 64, true);
+    assert!(!noted.meaning.values.is_empty() && !noted.meaning.slots.is_empty());
+    assert_eq!(writes(&noted), ["to"]);
+    let bodies = |hir: &HirProgram| format!("{:?}", hir.funcs);
+    assert_eq!(bodies(&plain), bodies(&noted));
 }

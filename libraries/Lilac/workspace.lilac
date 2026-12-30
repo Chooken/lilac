@@ -167,6 +167,7 @@ Workspace: structure {
 
             options: JsonObject = JsonObject.new()
             options.set("reportChecks", .Bool(true))
+            options.set("keepMeaning", .Bool(true))
             options.set("bundledLibraries", .Text(whole_path(place.bundled_libraries)))
 
             if planted != "" {

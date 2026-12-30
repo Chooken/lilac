@@ -1,92 +1,12 @@
 //! The server inside another program (`lilac_lsp::workspace`).
 
-use std::path::{Path, PathBuf};
+mod inside;
+
 use std::time::{Duration, Instant};
 
+use inside::{ask, errors, hear, is_checked, open, project, say, uri, LONG};
 use lilac_lsp::workspace::Workspace;
-use lsp_types::Url;
 use serde_json::{json, Value};
-
-/// How long a slow machine gets for an answer.
-const LONG: Duration = Duration::from_secs(120);
-
-/// A project of its own for the test `name`, with `Standard` mounted.
-fn project(name: &str, code: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("lilac-workspace-{name}"));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("creates");
-    let manifest = "[libraries]\nStandard = { bundled = true }\n";
-    std::fs::write(folder.join("lilac.toml"), manifest).expect("writes");
-    std::fs::write(folder.join("main.lilac"), code).expect("writes");
-    folder
-}
-
-fn uri(path: &Path) -> Url {
-    Url::from_file_path(path).expect("a uri")
-}
-
-fn say(workspace: &Workspace, method: &str, params: &Value) {
-    let text = json!({ "jsonrpc": "2.0", "method": method, "params": params }).to_string();
-    assert!(workspace.send(&text), "{text}");
-}
-
-/// Its messages until one that `is_wanted`, which is the last.
-fn hear(workspace: &Workspace, is_wanted: impl Fn(&Value) -> bool) -> Vec<Value> {
-    let until = Instant::now() + LONG;
-    let mut heard = Vec::new();
-    while Instant::now() < until {
-        let Some(text) = workspace.receive(Duration::from_secs(1)) else {
-            continue;
-        };
-        let message: Value = serde_json::from_str(&text).expect("JSON");
-        assert_eq!(message["jsonrpc"], "2.0");
-        heard.push(message);
-        if is_wanted(&heard[heard.len() - 1]) {
-            return heard;
-        }
-    }
-    panic!("it never came: {heard:?}");
-}
-
-fn ask(workspace: &Workspace, method: &str, params: &Value) -> Value {
-    let text = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string();
-    assert!(workspace.send(&text), "{text}");
-    let mut heard = hear(workspace, |message| message["id"] == 7);
-    heard.pop().expect("the answer")
-}
-
-fn is_checked(message: &Value) -> bool {
-    message["method"] == "lilac/checked" && message["params"]["current"] == true
-}
-
-fn open(folder: &Path, options: &Value) -> Workspace {
-    let workspace = Workspace::open().expect("a thread");
-    let mut options = options.clone();
-    options["reportChecks"] = json!(true);
-    let libraries = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib");
-    options["bundledLibraries"] = json!(libraries.display().to_string());
-    let params = json!({
-        "capabilities": {},
-        "rootUri": uri(folder),
-        "initializationOptions": options,
-    });
-    let answer = ask(&workspace, "initialize", &params);
-    assert!(answer["result"]["capabilities"].is_object(), "{answer}");
-    say(&workspace, "initialized", &json!({}));
-    workspace
-}
-
-/// The problems of each check: errors alone, as text.
-fn errors(heard: &[Value]) -> Vec<String> {
-    heard
-        .iter()
-        .filter(|message| message["method"] == "textDocument/publishDiagnostics")
-        .filter_map(|message| message["params"]["diagnostics"].as_array().cloned())
-        .flatten()
-        .filter(|found| found["severity"] == 1)
-        .map(|found| found["message"].as_str().expect("text").to_owned())
-        .collect()
-}
 
 #[test]
 fn a_project_is_checked_and_asked_about() {

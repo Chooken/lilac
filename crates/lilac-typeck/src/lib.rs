@@ -108,6 +108,7 @@ pub struct Checked {
 
 /// What a unit is checked for.
 #[derive(Clone, Debug)]
+#[allow(clippy::struct_excessive_bools)] // Settings, each by itself.
 pub struct Options {
     /// The target: `@bit_native`'s width (its literal range) and every
     /// type's layout, which must fit it (`E067`).
@@ -127,6 +128,9 @@ pub struct Options {
     pub tried: Option<Tried>,
     /// Whether to keep what is known for the next check ([`recheck()`]).
     pub retain: bool,
+    /// Whether to list what each value is and what its place wants
+    /// ([`lilac_hir::Meaning`]).
+    pub meaning: bool,
     /// Stops the check when set (a newer compile is due): the worklist
     /// checks it before each instance and the template pass before each
     /// template, and the output is then incomplete. `None`: never.
@@ -157,6 +161,7 @@ impl Options {
 pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Options) -> Checked {
     let mut checker = Checker::new(res, types, diags, options);
     checker.check_program();
+    checker.note_rules();
     let before = checker.before_templates();
     let templates = checker.check_templates();
     checker.emit_failures();
@@ -1285,6 +1290,45 @@ impl Checker<'_> {
         )
     }
 
+    /// Lists the conversions, casts and operators, now that all are known.
+    fn note_rules(&mut self) {
+        if !self.options.meaning {
+            return;
+        }
+        let is_rule = |name: &str| {
+            [sigs::CONVERSION_HOOK, sigs::CAST_HOOK].contains(&name) || sigs::is_operator_hook(name)
+        };
+        let mut rules: Vec<lilac_hir::HookRule> = Vec::new();
+        for (name, hook) in self.decls.hooks.iter().filter(|(name, _)| is_rule(name)) {
+            let Some(out) = hook.sig.returns.first() else {
+                continue;
+            };
+            rules.push(lilac_hir::HookRule {
+                name: name.to_owned(),
+                params: hook.sig.params.clone(),
+                out: *out,
+            });
+        }
+        let by = |ty: &TypeRef| (ty.id.0, ty.is_ref);
+        rules.sort_by_cached_key(|rule| {
+            let params: Vec<_> = rule.params.iter().map(by).collect();
+            (rule.name.clone(), params, by(&rule.out))
+        });
+        rules.dedup();
+        self.out.meaning.rules = rules;
+    }
+
+    /// Notes what the place of the value at `span` wants.
+    pub(crate) fn note_slot(&mut self, span: Span, want: TypeRef, is_declared: bool) {
+        if self.options.meaning && !span.is_dummy() && !want.is_error() {
+            self.out.meaning.slots.push(lilac_hir::SlotSite {
+                span,
+                want,
+                is_declared,
+            });
+        }
+    }
+
     /// Records an item use for the editor.
     pub(crate) fn record_use(&mut self, span: Span, def: DefId) {
         if def != DefId::ERROR && !span.is_dummy() {
@@ -1400,6 +1444,7 @@ impl Checker<'_> {
                 ty: fcx.captured.get(&local).copied().unwrap_or(fcx.ty(local)),
                 scope: fcx.scope_of(local),
                 kind: fcx.kind_of(local),
+                is_fixed: fcx.fixed.contains(&local),
             });
         }
     }
