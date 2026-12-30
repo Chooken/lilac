@@ -252,9 +252,11 @@ private {
             out.int(site.lived)
             out.int(site.lived_longest)
 
-            site.in_use_by_age.view().for_each((bytes) {
-                out.int(bytes)
-            })
+            quarter: Int = 0
+            loop if quarter < 4 {
+                out.int(site.in_use_by_age.read(quarter))
+                quarter += 1
+            }
 
             index += 1
         }
