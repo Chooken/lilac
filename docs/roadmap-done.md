@@ -3504,6 +3504,20 @@ its parts up by where they ran, and `Advice` says in sentences what is worth a l
 - **What isn't there:** samples, and so how sure a share is, come with 33.3. Comparing two profiles comes with `lilac profile` (33.6). Debug information in
   files of its own (`-gsplit-dwarf`) isn't read, and `scripts/package.sh` doesn't copy the library yet.
 
+**Overloads and closures that were inlined** had each other's lines in a PDB, for debuggers too. CodeView knows an inlined function by its name and its type alone, and
+every type said "nothing". So `Int + Int` could be shown at the line of `Int + @bit_native`.
+
+- **What others do.** Clang [makes the number](https://github.com/llvm/llvm-project/blob/llvmorg-18.1.8/llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp)
+  of a function from its scope, its name and its type, and each C++ overload has its real type. rustc
+  [does the same](https://github.com/rust-lang/rust/blob/master/compiler/rustc_codegen_llvm/src/debuginfo/mod.rs), but an array there is a pointer, since
+  [Microsoft's reader ended with a crash](https://github.com/rust-lang/rust/issues/42800) on some.
+- **What is here.** Hooks and closures have their real types on Windows, since only those can share a name. A scope for each would have changed the names
+  that a debugger shows.
+  DWARF has an entry for each function, so it never had the mistake.
+- **What it changed**, in a Debug build of The Lost Grammar: 4,550 of 59,354 numbers stood for several functions, now none does. Windows' own reader
+  (`dbghelp.dll`) gives another line at 777 of 19,716 places, and the same name at all of them. The PDB is 0.28% larger (2.4% with the types of all
+  functions), and the processor time is the same: 46.8 s before and 46.4 s after, the middle of 16 builds each.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

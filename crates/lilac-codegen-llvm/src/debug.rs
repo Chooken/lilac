@@ -531,9 +531,10 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             })
             .find_map(|span| self.sources.locate(span))?;
         let file = self.file(at.file)?;
+        let slots = self.slots(func);
         let signature = self
             .builder
-            .create_subroutine_type(file, None, &[], DIFlags::ZERO);
+            .create_subroutine_type(file, None, &slots, DIFlags::ZERO);
         let local = matches!(function.get_linkage(), Linkage::Internal | Linkage::Private);
         let subprogram = self.builder.create_function(
             file.as_debug_info_scope(),
@@ -558,6 +559,36 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         };
         self.add_blocks(&mut scope, func, file);
         Some(scope)
+    }
+
+    /// The types that tell `func` from others of its name: `CodeView` knows an inlined function by
+    /// its name and its type alone, so two that have both would have one place in the source. DWARF
+    /// has an entry for each. Only hooks have overloads, and only closures have no name of their
+    /// own. The type of any other function would only make the PDB larger.
+    ///
+    /// The outs are addresses, as LIR passes them. As the result, a debugger would look for one
+    /// where C returns it.
+    fn slots(&self, func: &LirFunc) -> Vec<DIType<'ctx>> {
+        let symbol = func.name.as_str();
+        let shares_name = symbol.contains('@') || symbol.contains(".closure.");
+        if self.target.os != Os::Windows || !shares_name {
+            return Vec::new();
+        }
+        let ins = func.ins.iter().map(|(_, ty)| self.slot(ty));
+        let outs = func
+            .outs
+            .iter()
+            .map(|(_, ty)| self.ty(&LirTy::Ref(Box::new(ty.clone()))));
+        ins.chain(outs).collect()
+    }
+
+    /// The type of a parameter. An array is the address of its first element: Microsoft's reader
+    /// ends with a crash on some of those in a function's type (rust-lang/rust#42800).
+    fn slot(&self, ty: &LirTy) -> DIType<'ctx> {
+        match ty {
+            LirTy::Array(element, _) => self.ty(&LirTy::Ref(element.clone())),
+            _ => self.ty(ty),
+        }
     }
 
     /// Gives each block of `func` that holds variables a scope of its own,

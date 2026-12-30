@@ -4,7 +4,7 @@
 
 mod support;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -439,6 +439,132 @@ int other(int *p, int n) {
 }
 ";
 
+/// Two overloads of a hook have one name, and so have two closures. A PDB knows an inlined function by
+/// its name and its type, so without their types all would be in the place of the first, for debuggers
+/// too.
+#[test]
+fn overloads_that_are_inlined_keep_their_places() {
+    let Some(tools) = tools("overloads") else {
+        return;
+    };
+    let places = places(&tools);
+    let project = tools.dir.join("fruit");
+    std::fs::create_dir_all(&project).expect("creates a folder");
+    let pears = APPLES
+        .replace("Apples", "Pears")
+        .replace("apples", "pears")
+        .replace("n * n * 9", "n * 5 + 11");
+    let files = [
+        ("main.lilac", FRUIT.to_owned()),
+        ("apples.lilac", APPLES.to_owned()),
+        (
+            "pears.lilac",
+            format!("// The line of this one is another.\n\n{pears}"),
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(project.join(name), text).expect("writes the program");
+    }
+
+    for (target, start) in [
+        ("x86_64-pc-windows-msvc", None),
+        ("x86_64-unknown-linux", Some(0x20_0000)),
+        ("aarch64-apple-darwin", Some(0x1_0000_0000)),
+    ] {
+        for mode in ["debug", "release"] {
+            let program = tools.small_program(&project, target, mode);
+            let functions = run(Command::new(&places).arg("functions").arg(&program));
+            // The function that adds may be a part of another one.
+            let offsets: Vec<u64> = functions
+                .lines()
+                .filter(|line| !line.contains("Standard.") && !line.contains("\t.lilac."))
+                .flat_map(|line| {
+                    let mut numbers = line.split('\t').map(str::parse::<u64>);
+                    let mut number = || numbers.next().and_then(Result::ok).expect("a number");
+                    let begin = number();
+                    begin..begin + number()
+                })
+                .collect();
+            let ours = ours(&tools, &places, &program, &offsets);
+
+            for (name, expected) in [
+                ("@add", [("apples.lilac", 8), ("pears.lilac", 10)]),
+                ("closure", [("apples.lilac", 11), ("pears.lilac", 13)]),
+            ] {
+                let found: BTreeSet<(&str, u32)> = ours
+                    .iter()
+                    .flatten()
+                    // Code that LLVM made of two places has line 0.
+                    .filter(|place| place.name == name && place.line != 0)
+                    .map(|place| (place.path.rsplit('/').next().unwrap_or(""), place.line))
+                    .collect();
+                assert_eq!(found, BTreeSet::from(expected), "{target}, {mode}: {name}");
+            }
+
+            let (offsets, ours): (Vec<u64>, Vec<Vec<Place>>) = offsets
+                .into_iter()
+                .zip(ours)
+                .filter(|(_, places)| {
+                    places
+                        .iter()
+                        .any(|place| place.name == "@add" || place.name == "closure")
+                })
+                .unzip();
+            if let Some(start) = start {
+                let lines = if target.contains("apple") {
+                    let bundle = tools.dir.join("fruit.dSYM");
+                    run(tools.llvm("dsymutil").arg("-o").arg(&bundle).arg(&program));
+                    bundle.join("Contents/Resources/DWARF/small.exe")
+                } else {
+                    program
+                };
+                let theirs = theirs(&tools, &lines, Some(start), "--functions=short", &offsets);
+                expect_same(&format!("{target}, {mode}"), &offsets, &ours, &theirs);
+            } else {
+                let records = Records::read(&tools, &program.with_extension("pdb"));
+                for (offset, places) in offsets.iter().zip(&ours) {
+                    let lines: Vec<(String, u32)> = places
+                        .iter()
+                        .map(|place| (place.path.clone(), place.line))
+                        .collect();
+                    assert_eq!(lines, records.lines(*offset, places.len()), "{offset:#x}");
+                }
+            }
+        }
+    }
+}
+
+const FRUIT: &str = "
+using Standard
+using Standard.Io
+using Standard.Process as Process
+
+count_both: function (count: Int) nothing {
+    apples: Apples = Apples { count = count } + Apples { count = count * 3 }
+    pears: Pears = Pears { count = count * 5 } + Pears { count = count * 7 }
+    print_line($\"{apples.count} {pears.count} {changed_apples(count)} {changed_pears(count)}\")
+}
+
+change: function (count: Int, how: function (Int) Int) Int => how(count)
+
+main: function () nothing {
+    count_both(Process.arguments().get_count())
+}
+";
+
+const APPLES: &str = "using Standard
+
+Apples: structure {
+    count: Int
+}
+
+@add: function (a: Apples, b: Apples) Apples =>
+    Apples { count = a.count * b.count }
+
+changed_apples: function (count: Int) Int =>
+    change(count, (n) => n * n * 9)
+";
+
 /// The names are in another file, which can be gone, or be of another build.
 #[test]
 fn a_pdb_of_another_build_is_refused() {
@@ -778,8 +904,7 @@ fn read_runs(text: &str) -> Vec<(u64, u64, Vec<Row>)> {
     runs
 }
 
-/// Where the lines of each module's inlined functions count from. Several can have one number, and
-/// the first counts.
+/// Where the lines of each module's inlined functions count from. Each has a number of its own.
 fn read_sources(text: &str) -> HashMap<(String, String), (String, u32)> {
     let mut sources = HashMap::new();
     let mut module = String::new();
@@ -792,9 +917,11 @@ fn read_sources(text: &str) -> HashMap<(String, String), (String, u32)> {
             continue;
         };
         if id.starts_with("0x") {
-            sources
+            let place = (path_in(path), line.parse().expect("a line"));
+            let known = sources
                 .entry((module.clone(), (*id).to_owned()))
-                .or_insert((path_in(path), line.parse().expect("a line")));
+                .or_insert_with(|| place.clone());
+            assert_eq!(*known, place, "{module}: {id} is two functions");
         }
     }
     sources

@@ -1123,6 +1123,9 @@
   while a debugger keeps `name.pdb` open: `link::free_pdb`); DWARF 4
   elsewhere, left in the
   objects on macOS. Every part of a split module has its own unit.
+  CodeView knows an inlined function by its name and its type alone, so what may share its
+  name, a hook or a closure, has its real type there (`Debug::slots`), or they would have each
+  other's lines.
   A PDB also holds how debuggers show values (10.2): types are spelled as
   C++ on Windows (`lilac_ir::natvis::spelling`), the build writes
   `obj/<name>.natvis` for the eithers (`natvis::text`, from

@@ -262,6 +262,8 @@ mod tests {
         lir.layouts.insert("Outer".to_owned(), outer);
         let inner = layout(vec![field("number", LirTy::Bit(64))]);
         lir.layouts.insert("Inner".to_owned(), inner);
+        let slot = layout(vec![field("number", LirTy::Bit(64))]);
+        lir.layouts.insert("Slot".to_owned(), slot);
 
         lir.data = ["text", "elsewhere"]
             .iter()
@@ -286,7 +288,8 @@ mod tests {
             thread_local: false,
             span: Span::dummy(),
         });
-        let f = function("f", uses());
+        let mut f = function("f", uses());
+        f.outs.push(("out".into(), named("Slot")));
         lir.funcs = vec![f];
         for name in ["format", "called", "other"] {
             lir.funcs.push(function(name, Vec::new()));
@@ -382,7 +385,14 @@ mod tests {
     #[test]
     fn everything_a_part_reads_counts() {
         type Edit = fn(&mut LirModule);
-        let edits: [(&str, Edit); 12] = [
+        let edits: [(&str, Edit); 14] = [
+            // Debug information has the types of a function's slots.
+            ("its own signature", |lir| {
+                lir.funcs[0].ins.push(("in".into(), LirTy::Bit(8)));
+            }),
+            ("a layout of its signature", |lir| {
+                change_layout(lir, "Slot");
+            }),
             ("a constant", |lir| lir.data[0].bytes[0] = b'T'),
             ("a template", |lir| lir.formats[0].pieces[1] = Vec::new()),
             ("a formatter", |lir| lir.funcs[1].inline = true),
