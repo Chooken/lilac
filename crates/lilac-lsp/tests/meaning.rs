@@ -238,9 +238,9 @@ fn values_have_types_and_names_have_declarations() {
     assert_eq!(meaning.type_of(asked.node("T => value", "value")), "T");
     // A call that is all of a condition.
     let main = MAIN.replace("lamp.is_lit() and count < DAYS", "lamp.is_lit()");
-    let asked = start("condition", &main, 0);
-    let lit = asked.node("if lamp.is_lit() {", "lamp.is_lit()");
-    assert_eq!(Meaning::of(&asked).type_of(lit), "Bool");
+    let other = start("condition", &main, 0);
+    let lit = other.node("if lamp.is_lit() {", "lamp.is_lit()");
+    assert_eq!(Meaning::of(&other).type_of(lit), "Bool");
 
     let pour = meaning.target(asked.node("lamp.pour(count)", "lamp.pour(count)"));
     assert_eq!(pour["name"], "pour");
