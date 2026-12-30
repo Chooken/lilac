@@ -110,7 +110,8 @@ On this computer, the best of three runs (Waffle's drawing in Debug with the che
 - **A mistake in the checks themselves**: `multiply_add` refused a NaN that only passed through, beside an infinity. The test that compares every pair
   of twelve special numbers with the intrinsics found it.
 
-## For later
+## Decided
 
-Whether Release checks too, for the owner to say. A cheaper way would look at the result first and only then at what went in. It hasn't been tried: a constant
-would then need another way to be refused.
+The owner, on 2026-12-30: **Debug alone checks**, and the setting is called **`nan-checks`**. Who wants it in Release says `nan-checks = true`.
+
+A cheaper way would look at the result first and only then at what went in. It hasn't been tried: a constant would then need another way to be refused.
