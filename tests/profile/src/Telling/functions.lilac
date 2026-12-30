@@ -239,14 +239,14 @@ test "a program's own functions have their names, and not those of another build
     // One byte of its identity is another one.
     profile.timeline.files.get(own).identity = "0123456789abcdef0123456789abcdef"
     times = FunctionTimes.of(profile)
-    expect(not has_function(times, "Reading.record_samples"))
+    expect_with(not has_function(times, "Reading.record_samples"), $"{times}")
     text: String = $"{times}"
-    expect(text.contains("another build of it is there now"))
+    expect_with(text.contains("another build of it is there now"), $"{text}")
 
     // Where a program has no identity, a file that was changed since then isn't the one that ran.
     profile.timeline.files.get(own).identity = ""
     profile.program.written_at = 1000000000
     times = FunctionTimes.of(profile)
     text = $"{times}"
-    expect(text.contains("another build of it is there now"))
+    expect_with(text.contains("another build of it is there now"), $"{text}")
 }

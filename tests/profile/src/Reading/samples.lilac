@@ -12,6 +12,16 @@ using Profile.Formats
 /// What `work_until` works on, so that it can't be left out.
 value: thread_local Float = 1.5
 
+/// How many stand for some work. One of a thread that waits, or on Linux for a processor, stands for
+/// none.
+working_samples: function (timeline: readonly Profiling.Timeline) count: Int {
+    count = 0
+
+    timeline.samples.view().for_each((sample) {
+        count += if sample.length > 0 then 1 else 0
+    })
+}
+
 /// A recording with `count` samples of work, and parts beside them.
 record_samples: function (count: Int) recording: Profiling.Recording {
     options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
@@ -19,7 +29,7 @@ record_samples: function (count: Int) recording: Profiling.Recording {
     recording = Profiling.start_with(options)
 
     tries: Int = 0
-    loop if tries < 30000 and recording.timeline().samples.get_count() < count {
+    loop if tries < 30000 and working_samples(recording.timeline()) < count {
         part: Profiling.Part = Profiling.measure("working")
 
         // Nearly all of the time is spent here, and little on looking at the recording. So samples without
@@ -34,7 +44,7 @@ record_samples: function (count: Int) recording: Profiling.Recording {
         tries += 1
     }
 
-    expect(recording.timeline().samples.get_count() >= count)
+    expect(working_samples(recording.timeline()) >= count)
 }
 
 test "samples, calls and files are those of the recording" {
