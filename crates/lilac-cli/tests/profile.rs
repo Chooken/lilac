@@ -94,7 +94,11 @@ impl Tools {
                 &library("Standard"),
                 &library("Profile"),
             ])
-            .arg(format!("--build-dir={}", self.dir.join(name).display()))
+            .arg(format!(
+                "--build-dir={}",
+                // Without `.exe` the program itself has that name.
+                self.dir.join(format!("{name}-build")).display()
+            ))
             .arg("-o")
             .arg(&exe)
             .arg(repository().join(format!("tests/profile/programs/{name}.lilac"))));
