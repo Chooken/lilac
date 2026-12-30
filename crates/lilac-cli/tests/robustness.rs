@@ -340,6 +340,43 @@ main: function () nothing {}
     assert_eq!(error_codes(&out.stderr), ["E023"], "{}", out.stderr);
 }
 
+/// A closure that uses a variable of an unknown type is no closure, and adds no error. It
+/// was laid out with a field that has no size, which ended the compiler.
+#[test]
+fn unknown_type_of_a_captured_variable_is_the_only_error() {
+    let dir = scratch("unknown_captured_type");
+    for work in ["scoped function", "function"] {
+        write(
+            &dir,
+            "main.lilac",
+            format!(
+                "\
+run: function (work: {work} () nothing) nothing {{
+    work()
+}}
+
+take: function (value: @bit8) nothing {{}}
+
+main: function () nothing {{
+    other: Missing {{ a = 0x1 }}
+
+    run(() {{
+        take(if other.a then 0x1 else 0x0)
+    }})
+}}
+"
+            ),
+        );
+        let out = check(&dir, "main.lilac", Duration::from_secs(30));
+        assert_eq!(
+            error_codes(&out.stderr),
+            ["E023"],
+            "{work}:\n{}",
+            out.stderr
+        );
+    }
+}
+
 /// A field of an unknown type is one error, whatever is done with the structure: a
 /// function that uses it knows less, which is no mistake of its own.
 #[test]

@@ -868,6 +868,11 @@ impl Checker<'_> {
                 self.own_capture(outer, capture, closure)
             };
             match value {
+                // Its declaration has the error, and a field of no type has no size.
+                Some(value) if value.ty.is_error() => {
+                    self.diags.note_poison();
+                    failed = true;
+                }
                 Some(value) => fields.add(inner, id, value, closure.keyword),
                 None => failed = true,
             }
