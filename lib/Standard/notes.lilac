@@ -263,6 +263,9 @@ private {
     ticks_for: function (noted_with: @bit32) ticks: @bit64 {
         if @bit_and_32(noted_with, BY_CLOCK) == 0x0 {
             ticks = Os.processor_ticks()
+        } else if Os.PLATFORM == .None {
+            // No system, so no clock. Nobody records there.
+            ticks = 0x0
         } else {
             ticks = Os.monotonic_nanos()
         }
