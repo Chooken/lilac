@@ -448,9 +448,16 @@ impl Project {
     }
 
     fn test(&self, args: &[&str]) -> Run {
+        self.test_with(args, &[])
+    }
+
+    /// With these environment variables.
+    fn test_with(&self, args: &[&str], variables: &[(&str, &str)]) -> Run {
         let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
-            .args(["test", "-q"])
+            .arg("test")
+            .args((!args.contains(&"--timings")).then_some("-q"))
             .args(args)
+            .envs(variables.iter().copied())
             .current_dir(&self.dir)
             .env("LILAC_SYSROOT", &self.sysroot)
             .output()
@@ -575,6 +582,156 @@ fn a_record_is_of_what_passed() {
     }
 }
 
+const READERS: &str = r#"using Standard.Os as Os
+using Standard.Process as Process
+
+/// How long a variable is, `-1` for none. It asks the system, and tells nobody.
+length_of: function (name: @byte_buffer) length: Int {
+    room: @array(@bit8, 64) = @array(@bit8, 64) {}
+    found: Optional[@bit_native] = Os.environment_variable(name, ref @array_at(ref room, 0x0), 0x40)
+    length = -1
+
+    if found.get() -> bytes: @bit_native {
+        length = bytes as Int
+    }
+}
+
+sky: function () Int => length_of("LILAC_SKY")
+both: function () Int => sky() + length_of("LILAC_WIND")
+wrapped: function () Int => sky()
+unnamed: function () Int => 1
+
+standard: function (name: String) length: Int {
+    length = -1
+
+    if Process.environment_variable(name) -> value: String {
+        length = value.get_count()
+    }
+}
+
+main: function () nothing {}
+
+test "one that a library names" {
+    expect(sky() < 4)
+}
+
+test "one of two" {
+    expect(both() < 6)
+}
+
+test "one behind a function that is repeatable" {
+    expect(wrapped() < 9)
+}
+
+test "one that tells which it reads" {
+    expect(standard("LILAC_SEA") < 4)
+}
+
+test "none" {
+    expect(unnamed() == 1)
+}
+
+test "one that nobody named" {
+    expect(length_of("LILAC_OTHER") < 9)
+}
+
+test "its own number" {
+    expect(standard("LILAC_TEST") > 0)
+}
+"#;
+
+const VARIABLES: &str = "[test]
+repeatable = [\"wrapped\"]
+
+[test.variables]
+LILAC_SKY = [\"sky\", \"both\"]
+LILAC_WIND = [\"both\"]
+";
+
+/// What is set, and which tests then run.
+type Step<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a [&'a [&'a str]]);
+
+/// A test runs again when a variable that it reads has another value, and only then.
+#[test]
+fn a_variable_counts_for_the_tests_that_read_it() {
+    let Some(project) = Project::new("variables") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let manifest = MANIFEST.replace("[test]\nvarying = [\"mood\"]\n", VARIABLES);
+    project.write("lilac.toml", &manifest);
+    project.write(MAIN_FILE, READERS);
+    std::fs::remove_file(project.dir.join(PLACES_FILE)).expect("it was there");
+    let always = ["its own number", "one that nobody named"];
+    let sky = [
+        "one behind a function that is repeatable",
+        "one of two",
+        "one that a library names",
+    ];
+    let sea = ["one that tells which it reads"];
+
+    let first = project.test(&[]);
+    assert_eq!(
+        (first.ran.len(), first.failed.len()),
+        (7, 0),
+        "{}",
+        first.said
+    );
+
+    // Each from where the one before it left off.
+    let steps: [Step; 9] = [
+        ("nothing", &[], &[]),
+        ("one that nobody reads", &[("LILAC_SUN", "hot")], &[]),
+        ("a value", &[("LILAC_SKY", "red")], &[&sky]),
+        ("the same", &[("LILAC_SKY", "red")], &[]),
+        ("empty is not none", &[("LILAC_SKY", "")], &[&sky]),
+        ("none again", &[], &[&sky]),
+        (
+            "the other of two",
+            &[("LILAC_WIND", "x")],
+            &[&["one of two"]],
+        ),
+        (
+            "one that is told",
+            &[("LILAC_WIND", "x"), ("LILAC_SEA", "calm")],
+            &[&sea],
+        ),
+        (
+            "two at once",
+            &[("LILAC_SKY", "a long red one")],
+            &[&sky, &sea],
+        ),
+    ];
+    for (what, variables, runs) in steps {
+        let some = project.test_with(&[], variables);
+        assert_eq!(
+            some.ran,
+            sorted(&[&always[..], &runs.concat()].concat()),
+            "{what}: {}",
+            some.said
+        );
+        let record = std::fs::read(project.record()).expect("a record");
+        let all = project.test_with(&["--all"], variables);
+        assert_eq!(some.failed, all.failed, "{what}: {}", some.said);
+        std::fs::write(project.record(), record).expect("puts the record back");
+    }
+
+    // A name that is new in the manifest: what it was before is not known.
+    project.test(&[]);
+    let named = format!("{manifest}LILAC_OTHER = [\"unnamed\"]\n");
+    project.write("lilac.toml", &named);
+    assert_eq!(
+        project.test(&[]).ran,
+        sorted(&[&always[..], &["none"]].concat())
+    );
+
+    let said = project
+        .test_with(&["--timings"], &[("LILAC_OTHER", "x")])
+        .said;
+    let line = "1  the environment variable LILAC_OTHER";
+    assert!(said.contains(line), "{said}");
+}
+
 /// A name in `[test]` has to be a function there.
 #[test]
 fn a_wrong_name_in_the_manifest_is_an_error() {
@@ -582,7 +739,7 @@ fn a_wrong_name_in_the_manifest_is_an_error() {
         eprintln!("skipping: no lld");
         return;
     };
-    let names = "repeatable = [\"Rules.twise\", \"mood\"]\nvarying = [\"moot\"]";
+    let names = "repeatable = [\"Rules.twise\", \"mood\"]\nvarying = [\"moot\"]\nvariables = { TZ = [\"Rules.twide\"] }";
     project.write(
         "lilac.toml",
         &MANIFEST.replace("varying = [\"mood\"]", names),
@@ -597,6 +754,7 @@ fn a_wrong_name_in_the_manifest_is_an_error() {
         "error[E076]: there is no function `Rules.twise`",
         "did you mean `\"Rules.twice\"`?",
         "error[E076]: there is no function `mood`",
+        "error[E076]: there is no function `Rules.twide`",
         "error[E076]: there is no function or global variable `moot`",
         "did you mean `\"mood\"`?",
     ] {

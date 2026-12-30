@@ -121,10 +121,7 @@ other panic still ends the program.
 
 ## Stage 23: Tests that needn't run again
 
-Most of it [is done](roadmap-done.md). What is left:
-
-- **23.7, later (S):** a library's `lilac.toml` names the variables that its functions read (`[test] variables`), and they count as files do. For SDL's scaling and converting of
-  pictures and its sound files: about 20 of Waffle's tests.
+All of it [is done](roadmap-done.md).
 
 ## Stage 32: An API for tools that read and change code
 

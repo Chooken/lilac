@@ -4,7 +4,7 @@
 
 use lilac_error::{codes, Diagnostic};
 use lilac_module::is_identifier;
-use lilac_toml::{Value, ValueKind};
+use lilac_toml::{Entry, Value, ValueKind};
 
 use super::{Reader, Spanned};
 
@@ -16,25 +16,72 @@ pub struct TestCode {
     pub repeatable: Vec<Spanned<String>>,
     /// Functions and global variables that don't, though they call nothing.
     pub varying: Vec<Spanned<String>>,
+    /// Environment variables, each with the functions whose answer goes by it.
+    pub variables: Vec<(String, Vec<Spanned<String>>)>,
     /// The manifest's text, which the names' spans are in.
     pub source: String,
 }
 
+impl TestCode {
+    /// Every name in it.
+    pub fn names_mut(&mut self) -> impl Iterator<Item = &mut Spanned<String>> {
+        let read = self.variables.iter_mut().flat_map(|(_, names)| names);
+        self.repeatable
+            .iter_mut()
+            .chain(&mut self.varying)
+            .chain(read)
+    }
+}
+
 impl Reader<'_> {
     pub(super) fn test_setting(&mut self, key: &str, setting: &str, value: &Value) {
+        if key == "variables" {
+            self.variables(setting, value);
+            return;
+        }
         let Some(names) = self.names(setting, value) else {
             return;
         };
         if names.is_empty() {
             return;
         }
-        let test = self.manifest.test.get_or_insert_with(|| TestCode {
+        match key {
+            "repeatable" => self.test_code().repeatable = names,
+            _ => self.test_code().varying = names,
+        }
+    }
+
+    fn test_code(&mut self) -> &mut TestCode {
+        self.manifest.test.get_or_insert_with(|| TestCode {
             source: self.text.to_owned(),
             ..TestCode::default()
-        });
-        match key {
-            "repeatable" => test.repeatable = names,
-            _ => test.varying = names,
+        })
+    }
+
+    fn variables(&mut self, setting: &str, value: &Value) {
+        let ValueKind::Table(table) = &value.kind else {
+            self.wrong_type(setting, "a table of environment variables", value);
+            return;
+        };
+        for entry in &table.entries {
+            self.variable(setting, entry);
+        }
+    }
+
+    /// `NAME = ["Path.of_a_function"]`.
+    fn variable(&mut self, setting: &str, entry: &Entry) {
+        let name = &entry.key;
+        if name.is_empty() || name.contains(|c: char| c == '=' || c.is_control()) {
+            let message = format!("`{name}` is not an environment variable's name");
+            let diagnostic = Diagnostic::error(codes::E076, message);
+            self.diags.emit(diagnostic.label(entry.key_span, true, ""));
+            return;
+        }
+        let Some(names) = self.names(&format!("{setting}.{name}"), &entry.value) else {
+            return;
+        };
+        if !names.is_empty() {
+            self.test_code().variables.push((name.clone(), names));
         }
     }
 

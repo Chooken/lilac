@@ -14,8 +14,9 @@ frameworks = [
 # a function out**: then its tests run every time, which costs a little. What is wrong here hides a mistake.
 #
 # Not here: whatever has to do with time, events, devices, windows, sound and the graphics card, whatever starts a thread or a program, and
-# what SDL lets a variable change (`SDL_GetHint`): `SDL_LoadWAV`, `SDL_SaveBMP`, and by `SDL_CPU_FEATURE_MASK` the copying,
-# scaling and converting of pictures and sound.
+# what opens a file by its path, such as `SDL_LoadWAV` and `SDL_SavePNG`, since nobody hears which one. `SDL_LoadWAV_IO` and
+# `SDL_SavePNG_IO` are the way, over what `Filesystem.load_file` read. What SDL lets a variable change
+# (`SDL_GetHint`) is at the end.
 [test]
 repeatable = [
     # Files. These tell `lilac test` what they look at, so they are here and not the C functions they call. `path_info`
@@ -99,3 +100,25 @@ repeatable = [
     "Mixer.C.MIX_DestroyMixer",
     "Mixer.C.MIX_Quit",
 ]
+
+# What goes by an environment variable, and else gives the same every time. A function that asks `SDL_GetHint` for a name
+# reads the variable of that name.
+[test.variables]
+# Which ways of working SDL may choose from, by what the processor can do.
+SDL_CPU_FEATURE_MASK = [
+    "C.SDL_ConvertSurface",
+    "C.SDL_ConvertSurfaceAndColorspace",
+    "C.SDL_ScaleSurface",
+    "C.SDL_PremultiplyAlpha",
+    "C.SDL_PremultiplySurfaceAlpha",
+    "C.SDL_BlitSurface",
+    "C.SDL_BlitSurfaceScaled",
+    "C.SDL_SavePNG_IO",
+    "C.SDL_SaveBMP_IO",
+    "C.SDL_ConvertAudioSamples",
+]
+SDL_BMP_SAVE_LEGACY_FORMAT = ["C.SDL_SaveBMP_IO"]
+SDL_WAVE_CHUNK_LIMIT = ["C.SDL_LoadWAV_IO"]
+SDL_WAVE_FACT_CHUNK = ["C.SDL_LoadWAV_IO"]
+SDL_WAVE_RIFF_CHUNK_SIZE = ["C.SDL_LoadWAV_IO"]
+SDL_WAVE_TRUNCATION = ["C.SDL_LoadWAV_IO"]

@@ -135,7 +135,8 @@ expect_check_failed: function (message: Format) nothing {
 
 /// Tells `lilac test` what the code around it looks at outside the program, so that a test that
 /// passed is skipped while that is as it was. Any other time it does nothing. The functions of `Standard`
-/// say this themselves: this is for a library that has C or the system open its files.
+/// say this themselves: this is for a library that has C or the system open its files. With `.Variable`,
+/// `path` is an environment variable's name.
 ///
 /// Say it before looking, and `.Makes` after something was made, changed or removed there. Then
 /// name the function under `[test] repeatable` in the library's `lilac.toml`, since its calls to C would have the

@@ -1887,6 +1887,8 @@
   `repeatable` calls `tell_look`** before it looks, and after it changed something with `.Makes`; one that doesn't gives old answers.
   For another library it is `Testing.tell_look`, and its list in its own `lilac.toml` names the function that tells, **never the
   `extern` under it**, or a direct call would go unseen. `libraries/SDL/lilac.toml` is the one: each call there was looked up in SDL's docs, and one in doubt stays off.
+  Environment variables count too: `Process.environment_variable` tells which it reads, and `[test.variables]` names those that C reads
+  (`Outside::variables`, `TestInputs::Program`). What looks at one past both must not be `repeatable`.
   What is linked counts by contents (`linked.rs`), since a shared library changes with no build.
   Each mark for `lilac test` is one write (`write_look`, `Testing.write_mark`), or those of two threads mix.
   When something can't be told, the answer is that the test runs. `tests/files_tests_read.rs` has the edits: add new ones there.

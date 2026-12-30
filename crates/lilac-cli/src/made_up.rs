@@ -20,11 +20,11 @@ use std::time::Duration;
 use crate::looks::LOOK_MARK;
 
 /// The variable that names the test to run (`Standard.Testing.run`).
-const TEST_VAR: &str = "LILAC_TEST";
+pub const TEST_VAR: &str = "LILAC_TEST";
 
 /// The variable that says which made-up inputs to try, in words such as
 /// `seed=7` and `show=0:12`.
-const INPUTS_VAR: &str = "LILAC_TEST_INPUTS";
+pub const INPUTS_VAR: &str = "LILAC_TEST_INPUTS";
 
 /// What comes before an input that is tried next, or before nothing when a
 /// `for_any` is through. A NUL ends it.

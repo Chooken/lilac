@@ -1428,6 +1428,25 @@ fn test_code_is_named_by_its_path() {
     assert_eq!(names, ["Os.map_pages", "add"]);
     assert!(test.varying.is_empty());
 
+    let read = manifest("[test.variables]\nTZ = [\"local_hour\"]\n", &[]);
+    assert!(read.is_library());
+    let test = read.test.expect("a `[test]`");
+    let (name, functions) = &test.variables[0];
+    assert_eq!(
+        (name.as_str(), functions[0].value.as_str()),
+        ("TZ", "local_hour")
+    );
+    let (message, at) = error("[test.variables]\n\"A=B\" = [\"a\"]\n");
+    assert_eq!(message, "`A=B` is not an environment variable's name");
+    assert_eq!(at, "\"A=B\"");
+    let (message, _) = error("[test.variables]\nTZ = \"a\"\n");
+    assert_eq!(message, "`test.variables.TZ` takes an array of functions");
+    let (message, _) = error("[test]\nvariables = [\"TZ\"]\n");
+    assert_eq!(
+        message,
+        "`test.variables` takes a table of environment variables"
+    );
+
     let (message, at) = error("[test]\nrepeatable = [\"Os.\"]\n");
     assert_eq!(message, "`Os.` is not a function's name");
     assert_eq!(at, "\"Os.\"");

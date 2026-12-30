@@ -305,8 +305,17 @@ Then name `load_picture` in the list, not `picture_open`. Now the test is skippe
 that file changes. `.Kind` is for asking whether something is there, `.Names` for
 listing a folder, and `.Makes` for after you made, changed or removed something.
 
+When the answer depends on an environment variable that C reads, name the variable:
+
+```toml
+[test.variables]
+TZ = ["Clock.local_hour"]
+```
+
+Such a function needs no other entry, and the test runs again when `TZ` has another value.
+
 `Standard` says all this of its own functions, and `SDL` of those that load and
-save files.
+save files and pictures.
 
 ## Code that depends on the target
 

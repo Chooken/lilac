@@ -60,7 +60,8 @@ something, still counts.
 | A file read by a program the test started | The test always runs: starting one isn't on the list |
 | A file read through C | The same: an `extern` isn't on the list. A library can speak for it (below) |
 | A file that changed while the test ran | Before and after differ, so nothing is noted |
-| A variable or an argument | The test always runs, as before |
+| An environment variable that is read by name | Its value counts (roadmap 23.7, below) |
+| All of the environment, or an argument | The test always runs, as before |
 | When a file was last changed | Counts for a test that asks for it (`path_info`). One that asks that of a file it made itself always runs, since that is a clock |
 | A device, a pipe, or a file that can't be opened | The test always runs |
 | A renamed folder | All that is in it |
@@ -111,9 +112,39 @@ path, which can't say that something was made, nor only after that went well.
 |---|---|
 | `Filesystem.path_info` | It says when a file was last read, which is a clock |
 | `Filesystem.user_folder`, `SDL_GetBasePath` | Variables, and where the program is |
-| `SDL_LoadWAV`, `SDL_SaveBMP`, `SDL_SetHint` | SDL lets variables change what they do |
-| `SDL_ConvertSurface`, `SDL_ScaleSurface`, `SDL_PremultiplySurfaceAlpha`, `SDL_ConvertAudioSamples` | They go by what the processor can do, which `SDL_CPU_FEATURE_MASK` changes. Most likely all ways give the same, but nobody promises it |
+| `SDL_LoadWAV`, `SDL_SavePNG`, `SDL_SaveBMP`, `SDL_RenamePath`, `SDL_GlobDirectory` | They take a path and tell nobody. `SDL_LoadWAV_IO` and the others with `_IO` are on it |
+| `SDL_SetHint` | It changes what other functions do |
 | `SDL_Init`, `SDL_InitSubSystem` | They start devices, windows and threads |
 | Slang | It reads what its search paths and other DLLs give it. A compile that was asked for says itself which files it read, so a later step could tell those |
 
 **What isn't seen** beyond the list above: `SDL3_DYNAMIC_API`, a variable that puts another SDL in the place of the linked one, and libraries that came with the system.
+
+## Environment variables (roadmap 23.7)
+
+**What others do** (summaries, from a search or a reader):
+
+| Who | How | What we took |
+|---|---|---|
+| [Go's `testlog`](https://github.com/golang/go/blob/master/src/internal/testlog/log.go) | `os.Getenv` says which variable was read, and its value counts | The same, for a program that asks `Standard` |
+| [Go and `TZ`](https://github.com/golang/go/issues/84363) | The `time` package reads it in its own way, so a changed `TZ` isn't noticed | A variable that is read past `Standard` has to be named, or the test always runs |
+| Go and `GODEBUG` | Always counts, since the runtime reads it without telling | Naming, for what can't tell |
+
+**What a library does.** Where its own code reads a variable, `Process.environment_variable` tells `lilac test` already (`Testing.tell_look(.Variable, name)` for another way).
+Where C does, `lilac.toml` names the variable and the functions:
+
+```toml
+[test.variables]
+SDL_CPU_FEATURE_MASK = ["C.SDL_ConvertSurface", "C.SDL_ScaleSurface"]
+```
+
+Those functions are then like the ones in `repeatable`, and the variable counts for every test that can reach one, whether it does or not. The names are part of the test's number, so a name that is added
+later runs its tests once more.
+
+| Case | What happens |
+|---|---|
+| Empty, and not set | Two values |
+| `LILAC_TEST` and `LILAC_TEST_INPUTS` | The test always runs: `lilac test` sets them, to something else for each test |
+| A function under `repeatable` and here | The variable counts |
+| Another processor, by which SDL chooses its way | All tests run again |
+
+**SDL's**: `SDL_CPU_FEATURE_MASK` for copying, scaling and converting pictures and sound, `SDL_BMP_SAVE_LEGACY_FORMAT`, and the four of `SDL_LoadWAV_IO`, all found in SDL 3.4's code.

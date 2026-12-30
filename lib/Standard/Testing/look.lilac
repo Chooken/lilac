@@ -1,4 +1,4 @@
-/// What a function does at a path, for `tell_look`. All but `Makes` ask something that may
+/// What a function does at a path, or asks of the environment, for `tell_look`. All but `Makes` ask something that may
 /// have another answer next time.
 Look: either {
     /// Reads the file, or opens it to read.
@@ -13,6 +13,8 @@ Look: either {
     About
     /// Asks which folder the program works in. The path is empty.
     Here
+    /// Reads the environment variable whose name is given in place of a path.
+    Variable
     /// Asks nothing: it made, changed or removed what is there, so from now on that, and all in it, is the
     /// test's own doing. Said after that went well.
     Makes

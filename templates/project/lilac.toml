@@ -96,6 +96,11 @@ repeatable = []
 # Functions and global variables that read the outside world without
 # calling anything: a test that uses one always runs.
 varying = []
+# The environment variables that functions read, which are otherwise
+# like those in `repeatable`: a test that uses one runs again when it
+# changed.
+# variables = { TZ = ["Clock.local_hour"] }
+variables = {}
 
 [renamed]
 # For a library: what its names are called since a release, so that

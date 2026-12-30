@@ -72,6 +72,8 @@ pub enum Kind {
     Namespaces,
     /// An array of functions, by their paths in the manifest's code.
     Functions,
+    /// A table of environment variables, each an array of functions.
+    Variables,
     /// An array of the project's files, relative to its root.
     Files,
     /// A `[renamed]` entry: a table of old names and new ones.
@@ -375,6 +377,14 @@ pub const SETTINGS: &[Setting] = &[
         default: Some("[]"),
         flag: None,
         about: "Functions and global variables that read the outside world without calling anything: a test that uses one always runs.",
+    },
+    Setting {
+        section: "test",
+        key: "variables",
+        kind: Kind::Variables,
+        default: Some("{}"),
+        flag: None,
+        about: "NAME = [\"Path.of_a_function\"]: the environment variables that functions read, beside which they are `repeatable`. `lilac test` runs a test that uses one when its variable changed.",
     },
     Setting {
         section: "renamed",

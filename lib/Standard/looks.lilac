@@ -38,6 +38,7 @@ private {
             .Kind => "kind "
             .About => "about "
             .Here => "here "
+            .Variable => "variable "
             .Makes => "makes "
         }
 

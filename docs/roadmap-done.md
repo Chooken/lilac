@@ -3039,6 +3039,18 @@ yet. `lilac build` and what gets into a program stay as they were.
 - **Checked** on Windows, Linux, macOS and iOS over Waffle, its demo and match-3, The Lost Grammar, the examples, the libraries' tests and the tests of `Standard` and the language: nothing was found, and nothing wrongly reported.
 - **The cost** is under 1% of the processor time of a check of Waffle or The Lost Grammar, since the search for what is used now copies no names (`tests/uncalled.rs` has the cases).
 
+### 23.7 Environment variables that a test reads count
+
+A test that asked for an environment variable always ran, and so did one whose C code goes by one. Now the variable's value counts, as what is in a file does.
+The plan, with what others do: `docs/files-tests-read-plan.md`, "Environment variables".
+
+- **`Process.environment_variable` tells** `lilac test` which one it reads. Nothing has to be listed.
+- **`[test.variables]`** in a `lilac.toml` is for what C reads: `SDL_CPU_FEATURE_MASK = ["C.SDL_ConvertSurface"]`. `libraries/SDL` names six variables for eleven functions of pictures and sound in memory, each found in SDL's code.
+- **Waffle**, on a copy with 559 tests: 236 always ran, and 224 do now. With `SDL_CPU_FEATURE_MASK=-avx2` the 12 tests of pictures run again, and pass. The plan said about 20: the others
+  start SDL, a thread or a clock too, or call `SDL_LoadWAV` and `SDL_SavePNG`, which open a file and tell nobody.
+- **What would help next in Waffle** is on its side: `Io.rename`, `Io.list_folder` and SDL's functions with `_IO` for the 16 tests that call SDL's own. Only 4 of them would be skipped then: the others have another reason too.
+- **Another processor** has all tests run again, since SDL chooses its way by that.
+
 ## Stage 25: Less copying, and the rest of the review
 
 ### 25.1 The book and the spec

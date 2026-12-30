@@ -21,6 +21,13 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** Only `Standard` could say this, so every test that loaded a file through SDL ran each time.
 - **Tests.** `crates/lilac-cli/tests/files_tests_read.rs`, `a_library_says_what_it_looks_at`.
 
+## `Testing.Look.Variable`: which environment variable a test reads (23.7)
+
+- **What.** `Process.environment_variable` tells `lilac test` the variable's name, so a test that uses it is skipped while that has the same value. `Testing.tell_look(.Variable, name)`
+  is for a library that reads one in another way. A `match` over a `Look` with no `else` needs the new arm.
+- **Why.** Every test that read one ran each time.
+- **Tests.** `crates/lilac-cli/tests/skipped_tests.rs`, `a_variable_counts_for_the_tests_that_read_it`.
+
 ## Which function each thread is in: `Profiling.samples_per_second` (33.3)
 
 - **What.** With `samples_per_second` in the `RecordingOptions`, somebody looks where every thread is, those of C libraries too, and at who

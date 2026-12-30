@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use lilac_driver::TestInfo;
+use lilac_driver::{Cpu, TestInfo, TestInputs};
 use lilac_manifest::Settings;
 use lilac_span::hash::{Fingerprint, HashMap};
 
@@ -70,13 +70,13 @@ impl Passed {
         })
     }
 
-    /// The path that keeps `test` from being skipped, though its code is as it was.
-    pub fn changed_path(&self, test: &TestInfo) -> Option<&str> {
+    /// What keeps `test` from being skipped, though its code is as it was.
+    pub fn change(&self, test: &TestInfo) -> Option<String> {
         let pass = self.tests.get(&title(test))?;
         if inputs(test) != Some(pass.inputs) {
             return None;
         }
-        self.first_change(pass).map(|look| look.path.as_str())
+        self.first_change(pass).map(Look::subject)
     }
 
     fn first_change<'p>(&self, pass: &'p Pass) -> Option<&'p Look> {
@@ -89,10 +89,20 @@ impl Passed {
 
     /// Notes how the tests of this run ended: what each that passed looked at, `None` for one
     /// that failed or whose looks can't be told.
-    pub fn note(&mut self, ended: &[(&TestInfo, Option<Looked>)]) {
+    pub fn note(&mut self, mut ended: Vec<(&TestInfo, Option<Looked>)>) {
+        for (test, looked) in &mut ended {
+            if let Some(looked) = looked {
+                looked.extend(
+                    variables(test)
+                        .iter()
+                        .map(|name| (Look::at_variable(name), false)),
+                );
+            }
+        }
+
         let looked = ended.iter().filter_map(|(_, looked)| looked.as_ref());
         let after = looks::find(looked.flatten().map(|(look, _)| look));
-        for (test, looked) in ended {
+        for (test, looked) in &ended {
             let pass = inputs(test)
                 .zip(looked.as_ref())
                 .map(|(inputs, looked)| Pass {
@@ -138,13 +148,21 @@ fn title(test: &TestInfo) -> Title {
 
 fn inputs(test: &TestInfo) -> Option<u128> {
     match test.inputs {
-        Some(lilac_driver::TestInputs::Program(inputs)) => Some(inputs),
+        Some(TestInputs::Program { number, .. }) => Some(number),
         _ => None,
     }
 }
 
-/// Everything that made `built` but its code: the compiler, the settings, and what
-/// is in the files the linker was given.
+/// The environment variables that manifests say `test` goes by.
+fn variables(test: &TestInfo) -> &[String] {
+    match &test.inputs {
+        Some(TestInputs::Program { variables, .. }) => variables,
+        _ => &[],
+    }
+}
+
+/// Everything that made `built` but its code: the compiler, the settings, what
+/// is in the files the linker was given, and the processor, by which C libraries choose their way.
 pub fn key(built: &Built) -> u128 {
     let config = &built.session.config;
     let mut whole = Fingerprint::default();
@@ -160,7 +178,8 @@ pub fn key(built: &Built) -> u128 {
     };
     add(&format!("{settings:?}"));
     add(&format!(
-        "{:?} {:?} {:?} {:?} {} {} {} {} {}",
+        "{:?} {:?} {:?} {:?} {:?} {} {} {} {} {}",
+        Cpu::Native.features(config.host.arch),
         config.target,
         config.cpu.features(config.target.arch),
         config.optimize,

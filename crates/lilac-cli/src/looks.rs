@@ -13,6 +13,8 @@ use std::time::{Duration, SystemTime};
 use lilac_span::hash::{Fingerprint, HashMap, HashSet};
 use lilac_span::parallel;
 
+use crate::made_up::{INPUTS_VAR, TEST_VAR};
+
 /// What stands before what a test looks at on its standard error, which is a word,
 /// a space and the path, up to another NUL.
 pub const LOOK_MARK: &str = "lilac-test looks at\0";
@@ -36,17 +38,25 @@ pub enum How {
     About,
     /// It asks which folder it works in.
     Here,
+    /// It reads the environment variable of that name.
+    Variable,
 }
 
 impl How {
-    const ALL: [(Self, &'static str); 6] = [
+    const ALL: [(Self, &'static str); 7] = [
         (Self::Contents, "contents"),
         (Self::Names, "names"),
         (Self::Tree, "tree"),
         (Self::Kind, "kind"),
         (Self::About, "about"),
         (Self::Here, "here"),
+        (Self::Variable, "variable"),
     ];
+
+    /// Whether it looks at a file or folder, which the test may change.
+    fn is_at_a_path(self) -> bool {
+        !matches!(self, Self::Here | Self::Variable)
+    }
 
     fn word(self) -> &'static str {
         let found = Self::ALL.iter().find(|(how, _)| *how == self);
@@ -65,12 +75,30 @@ pub struct Look {
     pub how: How,
     /// As the test said it, so one from the current folder is looked for from the folder
     /// that tests run in now.
+    /// For [`How::Variable`], its name.
     pub path: String,
     /// For [`How::Names`], what the test had put there or taken away itself.
     pub but: Vec<String>,
 }
 
 impl Look {
+    /// The one at the environment variable `name`.
+    pub fn at_variable(name: &str) -> Self {
+        Self {
+            how: How::Variable,
+            path: name.to_owned(),
+            but: Vec::new(),
+        }
+    }
+
+    /// What it looks at, for people.
+    pub fn subject(&self) -> String {
+        match self.how {
+            How::Variable => format!("the environment variable {}", self.path),
+            _ => self.path.clone(),
+        }
+    }
+
     /// How it is written, on one line.
     pub fn text(&self) -> String {
         let mut text = self.how.word().to_owned();
@@ -143,7 +171,15 @@ pub fn looks_of(marks: &[Vec<u8>]) -> Option<Looked> {
         }
 
         let how = How::of_word(word)?;
-        let is_own = how != How::Here && own.iter().any(|made| whole.starts_with(made));
+        // `lilac test` itself says what is in these, another thing for each test.
+        if how == How::Variable
+            && [TEST_VAR, INPUTS_VAR]
+                .iter()
+                .any(|own| own.eq_ignore_ascii_case(path))
+        {
+            return None;
+        }
+        let is_own = how.is_at_a_path() && own.iter().any(|made| whole.starts_with(made));
         let within: Vec<&PathBuf> = own
             .iter()
             .filter(|made| made.starts_with(&whole) && **made != whole)
@@ -179,7 +215,7 @@ pub fn looks_of(marks: &[Vec<u8>]) -> Option<Looked> {
             .any(|made| made.starts_with(path) || path.starts_with(made))
     };
     let looked = looked.into_iter().map(|(look, whole)| {
-        let changed = look.how != How::Here && is_changed(&whole);
+        let changed = look.how.is_at_a_path() && is_changed(&whole);
         (look, changed)
     });
     Some(looked.collect())
@@ -205,8 +241,14 @@ pub fn find<'a>(looks: impl IntoIterator<Item = &'a Look>) -> Found {
 }
 
 fn look_at(look: &Look) -> Option<u128> {
-    let path = absolute(&look.path)?;
     let mut found = Fingerprint::default();
+    if look.how == How::Variable {
+        let value = std::env::var_os(&look.path);
+        found.add(if value.is_some() { b"value" } else { b"none" });
+        found.add(value.unwrap_or_default().as_encoded_bytes());
+        return Some(found.finish());
+    }
+    let path = absolute(&look.path)?;
     if look.how == How::Here {
         found.add(b"here");
         found.add(path.as_os_str().as_encoded_bytes());
@@ -232,7 +274,7 @@ fn look_at(look: &Look) -> Option<u128> {
                 found.add(format!("{time:?}").as_bytes());
             }
         }
-        How::Contents | How::Names | How::Kind | How::Here => {}
+        How::Contents | How::Names | How::Kind | How::Here | How::Variable => {}
     }
     Some(found.finish())
 }
@@ -318,7 +360,8 @@ impl Settled {
     /// another run.
     pub fn is(&mut self, look: &Look) -> bool {
         match look.how {
-            How::Here => return true,
+            // Nobody changes these for a program that runs.
+            How::Here | How::Variable => return true,
             // It would have to be asked of all that is in it.
             How::Tree => return false,
             _ => {}
@@ -406,6 +449,8 @@ mod tests {
         // Its own things in a folder that was there.
         same(&["makes d/x", "makes d/y/z", "names d"], &["*names d x"]);
         same(&["here ", "contents ../a"], &["here ", "contents ../a"]);
+        // A variable is no file, whatever a file is called.
+        same(&["makes TZ", "variable TZ"], &["variable TZ"]);
     }
 
     #[test]
@@ -418,6 +463,7 @@ mod tests {
             &["contents"],
             &["long "],
             &["contents lilac-test looks at"],
+            &["variable LILAC_TEST"],
         ] {
             assert_eq!(looked(marks), None, "{marks:?}");
         }
@@ -426,7 +472,12 @@ mod tests {
 
     #[test]
     fn a_look_reads_back() {
-        for text in ["names\ta b\tx\ty z", "contents\tc:\\\\x\\ty", "here\t"] {
+        for text in [
+            "names\ta b\tx\ty z",
+            "contents\tc:\\\\x\\ty",
+            "here\t",
+            "variable\tTZ",
+        ] {
             let look = Look::of_text(text).expect("it is one");
             assert_eq!(look.text(), text);
         }

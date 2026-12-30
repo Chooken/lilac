@@ -1,6 +1,6 @@
 //! What the manifests say of the world outside (`[test]`): which functions of a
 //! library that call the system answer a test the same every time, and
-//! which read the world though they call nothing. The compiler knows no library's
+//! which read the world though they call nothing, and which go by environment variables. The compiler knows no library's
 //! functions, so each library names its own.
 
 use lilac_error::{closest, codes, Diagnostic};
@@ -16,6 +16,20 @@ use crate::Session;
 enum List {
     Repeatable,
     Varying,
+    /// `variables`: `Repeatable` beside those.
+    Reading,
+}
+
+/// A name in a `[test]`.
+struct Named<'a> {
+    /// The whole path of what it names.
+    path: String,
+    /// How it is written.
+    name: &'a Spanned<String>,
+    list: List,
+    /// The environment variable it reads, for [`List::Reading`].
+    variable: Option<&'a str>,
+    found: Vec<DefId>,
 }
 
 impl List {
@@ -34,9 +48,9 @@ impl Session {
     pub(crate) fn check_test_code(&mut self, resolved: &Resolved) {
         let named = self.test_code(resolved);
         let mut wrong = Vec::new();
-        for (path, name, list, found) in &named {
-            if found.is_empty() {
-                wrong.push(missing(resolved, path, name, *list));
+        for named in &named {
+            if named.found.is_empty() {
+                wrong.push(missing(resolved, &named.path, named.name, named.list));
             }
         }
         for diagnostic in wrong {
@@ -52,21 +66,32 @@ impl Session {
         symbols: &HashMap<lilac_hir::FuncKey, Symbol>,
     ) -> Outside {
         let mut lists: HashMap<DefId, List> = HashMap::default();
+        let mut variables: HashMap<DefId, Vec<String>> = HashMap::default();
         let mut outside = Outside::default();
-        for (_, _, list, found) in self.test_code(resolved) {
-            for def in found {
+        for named in self.test_code(resolved) {
+            for def in named.found {
                 if matches!(resolved.def(def).kind, DefKind::Global { .. }) {
                     outside
                         .varying
                         .insert(lilac_lower::global_symbol(resolved, def));
                 } else {
-                    lists.insert(def, list);
+                    // One that varies does, whatever else is said of it.
+                    let list = lists.entry(def).or_insert(named.list);
+                    if named.list == List::Varying {
+                        *list = List::Varying;
+                    }
+                    let read = named.variable.map(str::to_owned);
+                    variables.entry(def).or_default().extend(read);
                 }
             }
         }
         for (key, symbol) in symbols {
             match lists.get(&key.def) {
-                Some(List::Repeatable) => outside.repeatable.insert(symbol.clone()),
+                Some(List::Repeatable | List::Reading) => {
+                    let read = variables.get(&key.def).cloned().unwrap_or_default();
+                    outside.variables.insert(symbol.clone(), read);
+                    outside.repeatable.insert(symbol.clone())
+                }
                 Some(List::Varying) => outside.varying.insert(symbol.clone()),
                 None => false,
             };
@@ -74,12 +99,8 @@ impl Session {
         outside
     }
 
-    /// Each name in a `[test]`: its whole path, how it is written, its list, and
-    /// what it names.
-    fn test_code<'a>(
-        &'a self,
-        resolved: &Resolved,
-    ) -> Vec<(String, &'a Spanned<String>, List, Vec<DefId>)> {
+    /// Each name in a `[test]`, with what it names.
+    fn test_code<'a>(&'a self, resolved: &Resolved) -> Vec<Named<'a>> {
         let own = self.config.test.iter().map(|test| ("", test));
         let libraries = self.output.libraries.test.iter();
         let libraries = libraries.map(|(name, test)| (name.as_str(), test));
@@ -90,20 +111,27 @@ impl Session {
         };
         let mut named = Vec::new();
         for (library, test) in own.chain(libraries).filter(|(name, _)| is_loaded(name)) {
-            let lists = [
-                (List::Repeatable, &test.repeatable),
-                (List::Varying, &test.varying),
+            let mut lists = vec![
+                (List::Repeatable, None, &test.repeatable),
+                (List::Varying, None, &test.varying),
             ];
-            for (list, name) in lists
-                .into_iter()
-                .flat_map(|(list, names)| names.iter().map(move |name| (list, name)))
-            {
+            let read = test.variables.iter();
+            lists.extend(read.map(|(name, names)| (List::Reading, Some(name.as_str()), names)));
+            for (list, variable, name) in lists.into_iter().flat_map(|(list, variable, names)| {
+                names.iter().map(move |name| (list, variable, name))
+            }) {
                 let path = if library.is_empty() {
                     name.value.clone()
                 } else {
                     format!("{library}.{}", name.value)
                 };
-                named.push((path, name, list, Vec::new()));
+                named.push(Named {
+                    path,
+                    name,
+                    list,
+                    variable,
+                    found: Vec::new(),
+                });
             }
         }
         if named.is_empty() {
@@ -112,7 +140,7 @@ impl Session {
 
         let lasts: HashSet<String> = named
             .iter()
-            .map(|(path, ..)| last(path).to_owned())
+            .map(|named| last(&named.path).to_owned())
             .collect();
         for index in 0..resolved.defs.len() {
             let id = DefId(u32::try_from(index).unwrap_or(u32::MAX));
@@ -121,9 +149,9 @@ impl Session {
                 continue;
             }
             let path = resolved.qualified_name(id);
-            for (name, _, list, found) in &mut named {
-                if *name == path && list.takes(&def.kind) {
-                    found.push(id);
+            for named in &mut named {
+                if named.path == path && named.list.takes(&def.kind) {
+                    named.found.push(id);
                 }
             }
         }
@@ -137,7 +165,7 @@ fn last(path: &str) -> &str {
 
 fn missing(resolved: &Resolved, path: &str, name: &Spanned<String>, list: List) -> Diagnostic {
     let message = match list {
-        List::Repeatable => format!("there is no function `{}`", name.value),
+        List::Repeatable | List::Reading => format!("there is no function `{}`", name.value),
         List::Varying => format!("there is no function or global variable `{}`", name.value),
     };
     let diagnostic = Diagnostic::error(codes::E076, message).label(name.span, true, "");

@@ -31,13 +31,20 @@ pub struct Outside {
     pub repeatable: HashSet<Symbol>,
     /// Functions and global variables that don't, though nothing shows it.
     pub varying: HashSet<Symbol>,
+    /// Of `repeatable`, those whose answer goes by environment variables, and which.
+    pub variables: HashMap<Symbol, Vec<String>>,
 }
 
 /// What a test's answer depends on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TestInputs {
-    /// The program alone: the number of all that it reaches.
-    Program(u128),
+    /// The program, and the environment variables that a manifest says its functions read.
+    Program {
+        /// The number of all that it reaches.
+        number: u128,
+        /// Those variables, in the order of their names.
+        variables: Vec<String>,
+    },
     /// The world outside, which it reaches through `through`.
     World {
         /// The function or global variable that reads it.
@@ -167,6 +174,8 @@ impl Node {
 struct Common {
     /// All that runs beside a test.
     contents: Fingerprint,
+    /// The environment variables it reads.
+    variables: HashSet<String>,
     /// The files it is in, whose text counts for a test that sees places.
     files: HashSet<u32>,
     reads_places: bool,
@@ -450,6 +459,7 @@ impl<'a> Program<'a> {
             .collect();
         Common {
             contents,
+            variables: self.variables(&reached),
             files: files(nodes, &reached),
             reads_places: self.reads_places(&reached),
             world: self.world(nodes, &handed),
@@ -475,7 +485,25 @@ impl<'a> Program<'a> {
                 self.file(file).hash(&mut whole);
             }
         }
-        TestInputs::Program(whole.finish())
+
+        // A name that is new in a manifest counts as a change: nobody knows what it was.
+        let mut variables = self.variables(&reached);
+        variables.extend(common.variables.iter().cloned());
+        let mut variables: Vec<String> = variables.into_iter().collect();
+        variables.sort_unstable();
+        variables.hash(&mut whole);
+        TestInputs::Program {
+            number: whole.finish(),
+            variables,
+        }
+    }
+
+    /// The environment variables that functions among `reached` read, those behind a
+    /// `repeatable` one too.
+    fn variables(&self, reached: &[usize]) -> HashSet<String> {
+        let names = reached.iter().filter_map(|node| self.name(*node));
+        let read = names.filter_map(|name| self.outside.variables.get(name));
+        read.flatten().cloned().collect()
     }
 
     fn reads_places(&self, reached: &[usize]) -> bool {
@@ -705,7 +733,7 @@ mod tests {
 
     fn number(lir: &LirModule) -> u128 {
         match inputs(lir, &Outside::default()) {
-            TestInputs::Program(number) => number,
+            TestInputs::Program { number, .. } => number,
             world @ TestInputs::World { .. } => panic!("{world:?}"),
         }
     }
@@ -754,7 +782,36 @@ mod tests {
         let tests = [Symbol::new(TEST), lir.funcs[1].name.clone()];
         let (outside, sources) = (Outside::default(), SourceMap::new());
         let all = test_inputs(&lir, &tests, &["start"], &outside, &sources);
-        assert_eq!(all[1], TestInputs::Program(number(&program())));
+        let alone = inputs(&program(), &Outside::default());
+        assert_eq!(all[1], alone);
+    }
+
+    #[test]
+    fn variables_count_wherever_they_are_read() {
+        let outside = |read: &[(&str, &str)]| Outside {
+            repeatable: std::iter::once(Symbol::new("helper")).collect(),
+            variables: read
+                .iter()
+                .map(|(func, name)| (Symbol::new(*func), vec![(*name).to_owned()]))
+                .collect(),
+            ..Outside::default()
+        };
+        let read = |lir: &LirModule, outside: &Outside| match inputs(lir, outside) {
+            TestInputs::Program { number, variables } => (number, variables),
+            world @ TestInputs::World { .. } => panic!("{world:?}"),
+        };
+
+        // Behind a function that is `repeatable`, and by what runs before the test.
+        let mut lir = program();
+        lir.funcs[2].blocks[0].insts.push(call("system"));
+        let (plain, none) = read(&lir, &outside(&[]));
+        assert_eq!(none, [""; 0]);
+        let (number, both) = read(&lir, &outside(&[("system", "TZ"), ("start", "SKY")]));
+        assert_eq!(both, ["SKY", "TZ"]);
+        assert_ne!(number, plain, "a manifest with a new name");
+
+        let (_, elsewhere) = read(&lir, &outside(&[("nobody", "TZ")]));
+        assert_eq!(elsewhere, [""; 0]);
     }
 
     #[test]
@@ -773,7 +830,10 @@ mod tests {
             repeatable: named(&["helper"]),
             ..Outside::default()
         };
-        assert!(matches!(inputs(&lir, &repeatable), TestInputs::Program(_)));
+        assert!(matches!(
+            inputs(&lir, &repeatable),
+            TestInputs::Program { .. }
+        ));
 
         // The entry hands the test a function that asks the system.
         let mut lir = program();
@@ -786,7 +846,7 @@ mod tests {
         };
         assert!(matches!(
             inputs(&program(), &varying),
-            TestInputs::Program(_)
+            TestInputs::Program { .. }
         ));
         let mut lir = program();
         lir.funcs[2].blocks[0]

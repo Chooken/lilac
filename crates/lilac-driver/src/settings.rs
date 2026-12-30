@@ -21,7 +21,7 @@ impl Session {
         self.config.imports.clone_from(&settings.imports);
         self.config.test = settings.test.clone().map(|mut test| {
             let file = self.source_map.add_file(MANIFEST_FILE, &test.source);
-            for name in test.repeatable.iter_mut().chain(&mut test.varying) {
+            for name in test.names_mut() {
                 name.span.file = file;
             }
             test

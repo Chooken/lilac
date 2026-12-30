@@ -187,9 +187,9 @@ fn world_report(session: &Session) -> String {
     )
 }
 
-/// How many tests run since something they looked at is another one now, by its path.
-fn changed_report<'p>(changed: impl Iterator<Item = &'p str>) -> String {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+/// How many tests run since something they looked at is another one now, by its path or name.
+fn changed_report(changed: impl Iterator<Item = String>) -> String {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for path in changed {
         *counts.entry(path).or_default() += 1;
     }
@@ -198,7 +198,7 @@ fn changed_report<'p>(changed: impl Iterator<Item = &'p str>) -> String {
     }
 
     let total: usize = counts.values().sum();
-    let mut counts: Vec<(&str, usize)> = counts.into_iter().collect();
+    let mut counts: Vec<(String, usize)> = counts.into_iter().collect();
     counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     let rows = counts
         .iter()
@@ -234,7 +234,7 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
     let asked_for = chosen.iter().map(|&i| &tests[i]);
     let mut known = Passed::read(&built.object, passed::key(&built), asked_for);
     if built.reporter.is_timing() {
-        let changed = chosen.iter().filter_map(|&i| known.changed_path(&tests[i]));
+        let changed = chosen.iter().filter_map(|&i| known.change(&tests[i]));
         eprint!("{}", changed_report(changed));
     }
     if is_usual && !asked.all && !searches(&built.settings) {
@@ -277,7 +277,7 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
         }
     });
     if is_usual {
-        known.note(&ended);
+        known.note(ended);
         known.write(tests);
     }
     if !failures.is_empty() {

@@ -17,6 +17,8 @@ environment_variable: function (name: readonly String) value: String else nothin
         fail
     }
 
+    tell_look(.Variable, name.byte_slice())
+
     // Another thread or program part may make it longer between two looks.
     capacity: Int = 0x100
 
