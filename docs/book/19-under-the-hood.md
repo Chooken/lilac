@@ -292,7 +292,21 @@ time even so. If it does, say so in the same file:
 repeatable = ["Compression.unpack"]
 ```
 
-`Standard` says it of taking memory, printing and locking.
+When the answer depends on a file that C opens, say which, before the call:
+
+```lilac,ignore
+load_picture: function (path: String) picture: ref unknown {
+    Testing.tell_look(.Contents, path)
+    picture = picture_open(path)
+}
+```
+
+Then name `load_picture` in the list, not `picture_open`. Now the test is skipped until
+that file changes. `.Kind` is for asking whether something is there, `.Names` for
+listing a folder, and `.Makes` for after you made, changed or removed something.
+
+`Standard` says all this of its own functions, and `SDL` of those that load and
+save files.
 
 ## Code that depends on the target
 

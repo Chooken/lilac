@@ -1,9 +1,11 @@
 using Standard
 using Standard.C
 using Standard.Collections
+using Standard.Testing as Testing
 
 /// What is at `path` (`SDL_GetPathInfo`); fails when there is nothing
-/// there, or it cannot be read.
+/// there, or it cannot be read. A test that asks this runs every time, since the
+/// answer says when the file was last read: `exists` and `load_file` don't have that.
 ///
 /// ```
 /// info: PathInfo = path_info("shaders/sky.slang") else -> error: Error { ... }
@@ -28,8 +30,11 @@ path_info: function (path: Format) info: PathInfo else error: Error {
 
 /// Whether anything is at `path`.
 exists: function (path: Format) found: Bool {
+    text: String = String.new(path)
+    Testing.tell_look(.Kind, text)
+
     found = false
-    if path_info(path) -> info: PathInfo {
+    if path_info(text) -> info: PathInfo {
         found = info.type != .None
     }
 }
@@ -38,10 +43,17 @@ exists: function (path: Format) found: Bool {
 /// (`SDL_CreateDirectory`). A directory already there is fine.
 create_directory: function (path: Format) nothing else error: Error {
     text: String = String.new(path)
+    // This tells that it looks there.
+    was_there: Bool = exists(text)
+
     c_path: CString = text
     if not C.SDL_CreateDirectory(c_path) {
         error = Error.current()
         fail
+    }
+
+    if not was_there {
+        Testing.tell_look(.Makes, text)
     }
 }
 
@@ -61,16 +73,23 @@ user_folder: function (organization: String, program: String) path: String else 
 /// Removes the file or empty directory at `path` (`SDL_RemovePath`).
 remove_path: function (path: Format) nothing else error: Error {
     text: String = String.new(path)
+    // A folder has to be empty.
+    Testing.tell_look(.Names, text)
+
     c_path: CString = text
     if not C.SDL_RemovePath(c_path) {
         error = Error.current()
         fail
     }
+
+    Testing.tell_look(.Makes, text)
 }
 
 /// The whole file at `path` (`SDL_LoadFile`).
 load_file: function (path: Format) bytes: List[Byte] else error: Error {
     text: String = String.new(path)
+    Testing.tell_look(.Contents, text)
+
     c_path: CString = text
     size: Uint = 0
     data: ref unknown = C.SDL_LoadFile(c_path, ref size)
@@ -93,6 +112,8 @@ load_file: function (path: Format) bytes: List[Byte] else error: Error {
 /// (`SDL_SaveFile`).
 save_file: function (path: Format, bytes: readonly List[Byte]) nothing else error: Error {
     text: String = String.new(path)
+    Testing.tell_look(.Kind, text)
+
     c_path: CString = text
     data: ref unknown = @address_to_ptr(0x0)
     if bytes.get_count() > 0 {
@@ -102,4 +123,6 @@ save_file: function (path: Format, bytes: readonly List[Byte]) nothing else erro
         error = Error.current()
         fail
     }
+
+    Testing.tell_look(.Makes, text)
 }

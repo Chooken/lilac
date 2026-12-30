@@ -2981,8 +2981,11 @@ test "adding two numbers" {
   whether anything is there `kind`, or its size and times too `about`, and for the folder it works in
   `here` and an empty path. After it wrote, made, removed or renamed something it writes `makes` and the path: from then
   on what is there, and in it, is the test's own. `lilac test` notes what all of that was before the test began, by contents, and
-  a word it doesn't know makes the test always run, as does a part of a mark. Each mark is one write, since a test may have several threads. `Standard`'s functions for files and folders do this; what a
-  program reads that the test starts, or C code, can't be known, so such a test always runs.
+  a word it doesn't know makes the test always run, as does a part of a mark. Each mark is one write, since a test may have several threads. `Standard`'s functions for files and folders do this, and
+  `Standard.Testing.tell_look` is the way for a library whose files C or the system opens. What a
+  program reads that the test starts, or C code that nobody spoke for, can't be known, so such a test always runs.
+- **What a program is linked with counts for every test**, by contents: the files of `link.args`, the shared libraries beside the program,
+  and those it would find elsewhere (`PATH`, `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`). What comes with the system doesn't.
 
 ## 9. Foreign functions and async
 

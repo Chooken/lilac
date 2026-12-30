@@ -12,6 +12,7 @@ use lilac_span::hash::{Fingerprint, HashMap};
 
 use crate::build::{write_file, Built};
 use crate::kept::{compiler, number, seal, unseal};
+use crate::linked::linked;
 use crate::looks::{self, Found, Look, Looked, Settled};
 
 /// A test's namespace and name.
@@ -170,9 +171,17 @@ pub fn key(built: &Built) -> u128 {
     ));
 
     let dir = settings.manifest_dir.as_deref().unwrap_or(Path::new("."));
-    let files = settings.link_args.iter().map(|arg| dir.join(arg));
-    for file in files.chain(settings.link_script) {
-        whole.add(&std::fs::read(file).unwrap_or_default());
+    if let Some(script) = &settings.link_script {
+        whole.add(&std::fs::read(script).unwrap_or_default());
+    }
+    for (name, contents) in linked(
+        &settings.link_args,
+        built.session.imports(),
+        dir,
+        &built.exe,
+    ) {
+        whole.add(name.as_bytes());
+        whole.add(&contents.to_le_bytes());
     }
     whole.finish()
 }

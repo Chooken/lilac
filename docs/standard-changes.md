@@ -6,6 +6,14 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## `Testing.tell_look`: other libraries say what they look at (23.5)
+
+- **What.** A library that has C or the system open its files says so with `Testing.tell_look(.Contents, path)`, and names its function under
+  `[test] repeatable` in its `lilac.toml`. Then a test that uses it is skipped while those files are as they were. `Testing.Look` has
+  what it can say.
+- **Why.** Only `Standard` could say this, so every test that loaded a file through SDL ran each time.
+- **Tests.** `crates/lilac-cli/tests/files_tests_read.rs`, `a_library_says_what_it_looks_at`.
+
 ## Named parts, frames and numbers: `Standard.Profiling` (33.1)
 
 - **What.** `Profiling.start()` records until its `Recording` drops. `Profiling.measure("a name")` measures until its block ends, on any

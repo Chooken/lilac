@@ -133,6 +133,28 @@ expect_check_failed: function (message: Format) nothing {
     expect_panic(message)
 }
 
+/// Tells `lilac test` what the code around it looks at outside the program, so that a test that
+/// passed is skipped while that is as it was. Any other time it does nothing. The functions of `Standard`
+/// say this themselves: this is for a library that has C or the system open its files.
+///
+/// Say it before looking, and `.Makes` after something was made, changed or removed there. Then
+/// name the function under `[test] repeatable` in the library's `lilac.toml`, since its calls to C would have the
+/// test run every time otherwise. **Name the function that tells, never the C function it calls**: a call straight to that one
+/// would tell nobody.
+///
+/// ```
+/// load_picture: function (path: String) picture: ref unknown {
+///     tell_look(.Contents, path)
+///     picture = picture_open(path)
+/// }
+/// ```
+tell_look: function (look: Look, path: Format) nothing {
+    if tells_looks {
+        text: String = String.new(path)
+        Standard.tell_look(look, text.bytes().unsafe_slice())
+    }
+}
+
 private {
     /// Compares written text with `expected`, from `at` on.
     TextMatcher: structure {

@@ -306,6 +306,8 @@ What a `test` calls: `expect`, `expect_equal`, `expect_text`, `expect_with`,
   a failure shows the smallest input that fails, as code.
 - `for_any_from((from: ref MadeUp) { ... })` takes values one by one, in the ranges that fit: `int_in`, `float_in`, `pick`,
   `any[T]`, `strange_float`. `refuse` says that some don't go together.
+- `tell_look(.Contents, path)` says what a library over C looks at outside the program (a `Look`), so that `lilac test` can skip its
+  tests while that is as it was.
 - `set_input_count` asks for more inputs in one test.
 
 ## `Standard.Heap` and `Standard.Memory`

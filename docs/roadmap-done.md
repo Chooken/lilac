@@ -3012,6 +3012,20 @@ A test that passed is skipped while its code and all it looked at outside are as
   changed solid: the four tests that read those ran besides the 37 that always do, and the same five failed as with `--all`.
 - **What always runs in Waffle** mostly uses SDL. A library over C can take part with a list of its own in `lilac.toml`.
 
+### 23.5 Libraries over C take part in that
+
+A test that used SDL always ran, though SDL often gives it the same answer each time. Now a library can say what its C code looks at, and `libraries/SDL` does. The plan, the list
+and what is left off it: `docs/files-tests-read-plan.md`, "Other libraries".
+
+- **`Testing.tell_look(.Contents, path)`** is all that is new for a library, beside the list `[test] repeatable` that its `lilac.toml` could have before.
+- **SDL's list** has its functions for files, memory, errors, streams and pictures in memory, properties, and what only lets something go. Each was looked up in SDL's headers. Time, events, devices, windows,
+  sound and the graphics card aren't there, nor what a variable can change.
+- **What a program is linked with counts by contents**, shared libraries too: with another `SDL3.dll` in its place every test runs again.
+- **Waffle**, on a copy with 514 tests: 208 always ran, and 151 do now, so 363 are skipped and not 306. **The time is about the same**, 77 to 109 s on a computer that others used too, against 59 to 110 s before: 58 of
+  those left start SDL with a window or a graphics card, and they are the slow ones.
+- **What would help next in Waffle** is on its side: `Io.rename` and `Io.list_folder` for the 10 tests that call SDL's own, past any wrapper.
+- **Checked** with 12 edits against a run of every test each time, among them another shared library in the place of the first (`tests/files_tests_read.rs`), and in Waffle with a damaged font: the same 13 tests failed as with `--all`.
+
 ## Stage 25: Less copying, and the rest of the review
 
 ### 25.1 The book and the spec

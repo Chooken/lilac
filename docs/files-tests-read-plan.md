@@ -58,7 +58,7 @@ something, still counts.
 | A link | Followed as the test does, so what it leads to counts. A listing says that it is a link |
 | A path from the current folder | Kept as the test said it, so it is looked for from the folder that `lilac test` is started in |
 | A file read by a program the test started | The test always runs: starting one isn't on the list |
-| A file read through C | The same: an `extern` isn't on the list |
+| A file read through C | The same: an `extern` isn't on the list. A library can speak for it (below) |
 | A file that changed while the test ran | Before and after differ, so nothing is noted |
 | A variable or an argument | The test always runs, as before |
 | When a file was last changed | Counts for a test that asks for it (`path_info`). One that asks that of a file it made itself always runs, since that is a clock |
@@ -76,3 +76,44 @@ project with many large files could want one: then as git does it, for a file we
 - On Windows, for a file nobody looked at before: one that is overwritten during its first run by a program that also sets its time back. It is seen when a new file takes its place.
 - Two tests that use one file at the same time. That is wrong without skipping too.
 - Whether a file may be written, and whether the disk is full.
+
+## Other libraries (roadmap 23.5)
+
+A test that calls C always ran, though C may give it the same answer each time, and much of `libraries/SDL` does.
+
+**What others do** for what their own library can't see:
+
+| Who | How | What we took |
+|---|---|---|
+| [Go](https://github.com/golang/go/issues/53053) (summary of the issue) | Nothing. A test has to open the files itself as well. A function in `testing` that does only that was suggested there | That function is what was missing |
+| [Rust's `proc_macro::tracked_path`](https://doc.rust-lang.org/proc_macro/tracked_path/index.html) (summary) | One function: this path counts. Not in a release yet | The same shape: one function, called where the file is read |
+| [Go and linked C libraries](https://github.com/golang/go/issues/29843) (summary of the issue) | A changed library wasn't noticed; closed as the same as [24355](https://github.com/golang/go/issues/24355) | They count by contents here |
+
+**What a library does:**
+
+1. It calls `Testing.tell_look(look, path)` before it looks, and with `.Makes` after it changed something. Outside `lilac test` that is one look at a global.
+2. It names **the function that tells** under `[test] repeatable` in its `lilac.toml`. A C function that takes a path is never named there: whoever called it
+   directly would tell nobody.
+3. It may name C functions that take no path and always answer the same.
+
+This is the smallest public way we found. The other two were a new mark on an `extern` in the language, which nobody agreed to, and having `lilac.toml` say which parameter is a
+path, which can't say that something was made, nor only after that went well.
+
+**SDL's list** (`libraries/SDL/lilac.toml`): each function was looked up in its header, and the ones for files, pictures and streams in SDL 3.4's code too.
+
+| On the list | Why |
+|---|---|
+| `Filesystem.exists`, `create_directory`, `remove_path`, `load_file`, `save_file` | They tell |
+| Memory, errors, streams over memory, pictures made or loaded from memory, properties | They only see what the program gave them |
+| What only ends something: `SDL_DestroyWindow`, `SDL_ReleaseGPUTexture`, `SDL_Quit`, ... | They give nothing back, and what made the thing isn't on the list, so a test with a real window always runs |
+
+| Not on it | Why |
+|---|---|
+| `Filesystem.path_info` | It says when a file was last read, which is a clock |
+| `Filesystem.user_folder`, `SDL_GetBasePath` | Variables, and where the program is |
+| `SDL_LoadWAV`, `SDL_SaveBMP`, `SDL_SetHint` | SDL lets variables change what they do |
+| `SDL_ConvertSurface`, `SDL_ScaleSurface`, `SDL_PremultiplySurfaceAlpha`, `SDL_ConvertAudioSamples` | They go by what the processor can do, which `SDL_CPU_FEATURE_MASK` changes. Most likely all ways give the same, but nobody promises it |
+| `SDL_Init`, `SDL_InitSubSystem` | They start devices, windows and threads |
+| Slang | It reads what its search paths and other DLLs give it. A compile that was asked for says itself which files it read, so a later step could tell those |
+
+**What isn't seen** beyond the list above: `SDL3_DYNAMIC_API`, a variable that puts another SDL in the place of the linked one, and libraries that came with the system.

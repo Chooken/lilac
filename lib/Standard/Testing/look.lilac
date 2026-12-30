@@ -1,0 +1,19 @@
+/// What a function does at a path, for `tell_look`. All but `Makes` ask something that may
+/// have another answer next time.
+Look: either {
+    /// Reads the file, or opens it to read.
+    Contents
+    /// Lists the folder, or asks whether anything is in it.
+    Names
+    /// Takes it along with all that is in it, as a rename does.
+    Tree
+    /// Asks whether anything is there, and whether that is a file or a folder.
+    Kind
+    /// Asks for its size or times too.
+    About
+    /// Asks which folder the program works in. The path is empty.
+    Here
+    /// Asks nothing: it made, changed or removed what is there, so from now on that, and all in it, is the
+    /// test's own doing. Said after that went well.
+    Makes
+}

@@ -1817,6 +1817,9 @@
   Files count by what they hold (`docs/files-tests-read-plan.md`): `Standard`'s `looks.lilac` says on standard error what a test looks at
   and what it makes, and `lilac-cli/src/looks.rs` has what that was before the test began. **A function of `Os` that takes a path and is
   `repeatable` calls `tell_look`** before it looks, and after it changed something with `.Makes`; one that doesn't gives old answers.
+  For another library it is `Testing.tell_look`, and its list in its own `lilac.toml` names the function that tells, **never the
+  `extern` under it**, or a direct call would go unseen. `libraries/SDL/lilac.toml` is the one: each call there was looked up in SDL's docs, and one in doubt stays off.
+  What is linked counts by contents (`linked.rs`), since a shared library changes with no build.
   Each mark for `lilac test` is one write (`write_look`, `Testing.write_mark`), or those of two threads mix.
   When something can't be told, the answer is that the test runs. `tests/files_tests_read.rs` has the edits: add new ones there.
   Made-up inputs (`docs/made-up-inputs-plan.md`; `Testing.for_any`): `made_up.lilac` is a `Loader` format that makes each

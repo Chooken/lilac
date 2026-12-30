@@ -8,3 +8,94 @@ frameworks = [
     "CoreMotion", "CoreVideo", "Foundation", "GameController", "Metal", "OpenGLES",
     "QuartzCore", "UIKit", "UniformTypeIdentifiers",
 ]
+
+# What SDL answers a test the same way every time, so using it is no reason to run the test again (`docs/files-tests-read-plan.md`,
+# "Other libraries"). Each was looked up in SDL's headers, and where those leave a doubt, in its code. **When in doubt, leave
+# a function out**: then its tests run every time, which costs a little. What is wrong here hides a mistake.
+#
+# Not here: whatever has to do with time, events, devices, windows, sound and the graphics card, whatever starts a thread or a program, and
+# what SDL lets a variable change (`SDL_GetHint`): `SDL_LoadWAV`, `SDL_SaveBMP`, and by `SDL_CPU_FEATURE_MASK` the copying,
+# scaling and converting of pictures and sound.
+[test]
+repeatable = [
+    # Files. These tell `lilac test` what they look at, so they are here and not the C functions they call. `path_info`
+    # is missing since it says when a file was last read, and `user_folder` since variables say where that is.
+    "Filesystem.exists",
+    "Filesystem.create_directory",
+    "Filesystem.remove_path",
+    "Filesystem.load_file",
+    "Filesystem.save_file",
+    # Memory.
+    "C.SDL_malloc",
+    "C.SDL_calloc",
+    "C.SDL_realloc",
+    "C.SDL_free",
+    "C.SDL_GetMemoryFunctions",
+    "C.SDL_GetOriginalMemoryFunctions",
+    "C.SDL_SetMemoryFunctions",
+    "C.SDL_strlen",
+    # Why the last call failed.
+    "C.SDL_GetError",
+    "C.SDL_ClearError",
+    # Streams. What one gives depends on what opened it, and only the ones over memory are here.
+    "C.SDL_IOFromMem",
+    "C.SDL_IOFromConstMem",
+    "C.SDL_IOFromDynamicMem",
+    "C.SDL_ReadIO",
+    "C.SDL_WriteIO",
+    "C.SDL_SeekIO",
+    "C.SDL_TellIO",
+    "C.SDL_GetIOSize",
+    "C.SDL_GetIOStatus",
+    "C.SDL_FlushIO",
+    "C.SDL_CloseIO",
+    # Pictures in memory.
+    "C.SDL_CreateSurface",
+    "C.SDL_CreateSurfaceFrom",
+    "C.SDL_DestroySurface",
+    "C.SDL_LoadPNG_IO",
+    "C.SDL_LoadBMP_IO",
+    # Lists of properties. Those of a window or a device come from something that isn't here.
+    "C.SDL_CreateProperties",
+    "C.SDL_DestroyProperties",
+    "C.SDL_SetPointerProperty",
+    "C.SDL_SetStringProperty",
+    "C.SDL_SetNumberProperty",
+    "C.SDL_SetFloatProperty",
+    "C.SDL_SetBooleanProperty",
+    "C.SDL_HasProperty",
+    "C.SDL_GetPropertyType",
+    "C.SDL_GetPointerProperty",
+    "C.SDL_GetStringProperty",
+    "C.SDL_GetNumberProperty",
+    "C.SDL_GetFloatProperty",
+    "C.SDL_GetBooleanProperty",
+    "C.SDL_ClearProperty",
+    # What of SDL was started, by `SDL_Init`, which isn't here.
+    "C.SDL_WasInit",
+    # What only lets something go. These give nothing back, so a test learns nothing from them, and what made the
+    # thing isn't here.
+    "C.SDL_DestroyWindow",
+    "C.SDL_ReleaseWindowFromGPUDevice",
+    "C.SDL_DestroyCursor",
+    "C.SDL_CloseGamepad",
+    "C.SDL_CloseJoystick",
+    "C.SDL_DestroyAudioStream",
+    "C.SDL_CloseAudioDevice",
+    "C.SDL_DestroyGPUDevice",
+    "C.SDL_ReleaseGPUTexture",
+    "C.SDL_ReleaseGPUSampler",
+    "C.SDL_ReleaseGPUBuffer",
+    "C.SDL_ReleaseGPUTransferBuffer",
+    "C.SDL_ReleaseGPUShader",
+    "C.SDL_ReleaseGPUGraphicsPipeline",
+    "C.SDL_ReleaseGPUComputePipeline",
+    "C.SDL_ReleaseGPUFence",
+    "C.SDL_QuitSubSystem",
+    "C.SDL_Quit",
+    "Mixer.C.MIX_DestroyAudio",
+    "Mixer.C.MIX_DestroyTrack",
+    "Mixer.C.MIX_DestroyGroup",
+    "Mixer.C.MIX_DestroyMixer",
+    "Mixer.C.MIX_Quit",
+]

@@ -5,29 +5,11 @@
 // it looks at before it does its work, and what it made after that went well.
 
 using Standard.Os as Os
+using Standard.Testing
 
 private {
     // Whether `lilac test` runs this program. Set once, before the test begins.
     tells_looks: Bool = false
-
-    // What a function does at a path. All but `Makes` are a look, whose answer may be
-    // another one next time.
-    Look: either {
-        // Reads the file.
-        Contents
-        // Lists the folder.
-        Names
-        // Takes it along with all that is in it.
-        Tree
-        // Whether anything is there, and whether that is a file or a folder.
-        Kind
-        // Its size and times too.
-        About
-        // Which folder the program works in. The path is empty.
-        Here
-        // Not a look: what is there and in it is the test's own from now on.
-        Makes
-    }
 
     tell_look: function (look: Look, path: @byte_buffer) nothing {
         if tells_looks {

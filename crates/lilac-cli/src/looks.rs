@@ -247,6 +247,10 @@ fn is_missing(error: &std::io::Error) -> bool {
 fn missing(path: &Path) -> Option<u128> {
     let mut found = Fingerprint::default();
     found.add(b"missing");
+    // A link that leads nowhere is still something to who asks for the link itself.
+    if std::fs::symlink_metadata(path).is_ok() {
+        found.add(b"link");
+    }
     for above in path.ancestors().skip(1) {
         match std::fs::metadata(above) {
             Ok(about) => {
