@@ -20,7 +20,7 @@ use std::path::PathBuf;
 
 use lilac_resolve::Resolved;
 use lilac_span::{FileId, Span};
-use lilac_tree::Tree;
+use lilac_tree::{NodeKind, Part, Tree};
 use lsp_types::Url;
 use serde_json::{json, Value};
 
@@ -30,6 +30,7 @@ pub use offers::{offers, ExtractJob};
 pub use rename::{renamable, rename, Renamed};
 pub use text::{Changed, Code, Cut};
 
+use crate::index::Retained;
 use crate::meaning::Asked;
 use crate::navigate;
 
@@ -74,6 +75,37 @@ fn changed(
         changed,
     })
 }
+
+/// Whether the `if` at `node` asks a call that can fail, as far as the check `retained` knows. With `not` before
+/// it, that would be no code, and only its declaration says so.
+#[must_use]
+pub fn asks_for_failure(retained: &Retained, file: FileId, code: &Code, node: usize) -> bool {
+    let source = retained.session.source_map.file(file);
+    if source.is_none_or(|source| source.src != code.text) {
+        return false;
+    }
+    let call = code.child(node, Part::Condition);
+    let call = call.filter(|call| code.kind(*call) == NodeKind::Call);
+    let Some(callee) = call.and_then(|call| code.child(call, Part::Callee)) else {
+        return false;
+    };
+    let Some(analysis) = retained.session.analysis() else {
+        return false;
+    };
+    let (start, end) = code.place(callee);
+    let uses = retained.index.uses.iter().filter(|site| {
+        site.span.file == file && start <= site.span.lo.0 as usize && site.span.hi.0 as usize <= end
+    });
+    let functions = uses.filter_map(|site| {
+        let function = analysis.resolved.def(site.def).func()?;
+        Some((site.span.lo.0, function.failures.is_some()))
+    });
+    functions.max().is_some_and(|(_, fails)| fails)
+}
+
+/// Why such an `if` can't be turned around.
+pub const ASKS_FOR_FAILURE: &str =
+    "It asks whether a call works, and there is no way to ask whether it fails";
 
 /// What tells one text from another: FNV-1a, 64 bits, which `libraries/Lilac` works out too.
 #[must_use]

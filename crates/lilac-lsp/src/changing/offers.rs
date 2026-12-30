@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use lilac_error::Diagnostic;
 use lilac_module::ParsedFiles;
+use lilac_span::FileId;
 use lilac_tree::{NodeKind, Part, Tree};
 use lsp_types::{
     CodeAction, CodeActionKind, CodeActionParams, Range, TextEdit, Url, WorkspaceEdit,
@@ -17,19 +18,26 @@ use serde_json::{json, Value};
 
 use super::text::{is_value, Code};
 use super::{
-    edited, extraction, files_read, known_of, stamp, AcceptJob, Edit, Extract, FileChange, Way,
+    asks_for_failure, edited, extraction, files_read, known_of, stamp, AcceptJob, Edit, Extract,
+    FileChange, Way,
 };
 use crate::compile::Job;
 use crate::convert::LineIndex;
 use crate::handlers::file_for;
+use crate::index::Retained;
 use crate::meaning::{Asked, NOT_CHECKED};
 use crate::roots::canonical_file_uri;
 use crate::trees::Trees;
 
 /// What `params` selects can be changed to. With `can_resolve`, whoever asks also has the answers worked out
-/// that aren't there yet.
+/// that aren't there yet. `known` is the last check of the file.
 #[must_use]
-pub fn offers(params: &CodeActionParams, lines: &LineIndex, can_resolve: bool) -> Vec<CodeAction> {
+pub fn offers(
+    params: &CodeActionParams,
+    lines: &LineIndex,
+    can_resolve: bool,
+    known: Option<(&Retained, FileId)>,
+) -> Vec<CodeAction> {
     let only = params.context.only.as_ref();
     let wants = |kind: &CodeActionKind| {
         only.is_none_or(|only| {
@@ -73,7 +81,7 @@ pub fn offers(params: &CodeActionParams, lines: &LineIndex, can_resolve: bool) -
         }
     }
     if wants_inversion {
-        offers.extend(inversion(uri, &code, lines, start));
+        offers.extend(inversion(uri, &code, lines, start, known));
     }
     offers
 }
@@ -114,13 +122,22 @@ fn value_at(code: &Code, start: usize, end: usize) -> Option<usize> {
 }
 
 /// The `if` whose first line `at` is in, turned around.
-fn inversion(uri: &Url, code: &Code, lines: &LineIndex, at: usize) -> Option<CodeAction> {
+fn inversion(
+    uri: &Url,
+    code: &Code,
+    lines: &LineIndex,
+    at: usize,
+    known: Option<(&Retained, FileId)>,
+) -> Option<CodeAction> {
     let nodes = (1..code.tree.nodes.len()).rev();
     let mut ifs = nodes.filter(|node| code.kind(*node) == NodeKind::If);
     let node = ifs.find(|node| {
         let start = code.place(*node).0;
         start <= at && at <= code.line_end(start)
     })?;
+    if known.is_some_and(|(retained, file)| asks_for_failure(retained, file, code, node)) {
+        return None;
+    }
     let change = edited(uri.clone(), code, &[Edit::Invert(node)], None).ok()?;
     Some(CodeAction {
         title: "Turn this `if` around".to_owned(),

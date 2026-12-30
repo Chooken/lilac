@@ -800,7 +800,10 @@ impl Server {
                 }
                 if let Some(document) = self.documents.get(uri) {
                     let can_resolve = self.options.resolves_actions;
-                    let offers = changing::offers(&params, &document.lines(), can_resolve);
+                    let known = self.retained_for(uri).and_then(|retained| {
+                        Some((retained, crate::handlers::file_for(retained, uri)?))
+                    });
+                    let offers = changing::offers(&params, &document.lines(), can_resolve, known);
                     let offers = offers.into_iter();
                     actions.extend(offers.map(lsp_types::CodeActionOrCommand::CodeAction));
                 }
@@ -996,11 +999,23 @@ impl Server {
         let retained = retained
             .map(|retained| &**retained)
             .or(self.project.as_ref());
-        let checked = retained.and_then(|retained| {
-            let file = crate::handlers::file_for(retained, &uri)?;
-            Some((&retained.session.analysis()?.resolved, file))
-        });
-        let change = changing::edited(uri, &code, &edits?, checked)?;
+        let edits = edits?;
+        let checked = retained
+            .and_then(|retained| Some((retained, crate::handlers::file_for(retained, &uri)?)));
+        if let Some((retained, file)) = checked {
+            let fails = |edit: &changing::Edit| match edit {
+                changing::Edit::Invert(node) => {
+                    changing::asks_for_failure(retained, file, &code, *node)
+                }
+                _ => false,
+            };
+            if edits.iter().any(fails) {
+                return Err(changing::ASKS_FOR_FAILURE.to_owned());
+            }
+        }
+        let checked = checked
+            .and_then(|(retained, file)| Some((&retained.session.analysis()?.resolved, file)));
+        let change = changing::edited(uri, &code, &edits, checked)?;
         Ok(self.written_change(&change))
     }
 

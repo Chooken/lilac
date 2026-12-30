@@ -440,6 +440,22 @@ fn rename_a_variant_in_the_arms_of_a_match() {
     handle.join().expect("server thread");
 }
 
+/// One that is a function of its type.
+#[test]
+fn rename_refuses_a_type_s_own_hook() {
+    let (client, handle) = start_server();
+    initialize(&client, serde_json::json!({ "capabilities": {} }));
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "Row: structure {\n    first: @bit8\n\n    @from_values: function (values: @array(@bit8, 2)) Row => Row { first = 1 }\n}\nmain: function () nothing {\n    row: Row = Row { 1, 2 }\n}\n";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+    let place = position(&uri, at(text, "@from_values", 0, 1));
+    let error = request(&client, "textDocument/prepareRename", place).expect_err("it stays");
+    assert!(error.message.contains("hook"), "{}", error.message);
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 #[test]
 fn rename_refuses_keywords_and_hooks() {
     let (client, handle) = start_server();

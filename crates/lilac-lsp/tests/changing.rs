@@ -479,6 +479,41 @@ fn the_compiler_is_asked_before_a_change() {
     );
 }
 
+/// `not` before a call that can fail is no code.
+#[test]
+fn asking_whether_a_call_works_has_no_opposite() {
+    let main = r#"using Standard
+using Game
+
+main: function () nothing {
+    count: Int = 0
+    if read_number("5") {
+        count = 1
+    } else {
+        count = 2
+    }
+    if Lamp.new(1).is_lit() {
+        count = 3
+    } else {
+        count = 4
+    }
+}
+"#;
+    let project = Project::start("failing", main);
+    let turn = |around: &str| {
+        let start = main.find(around).expect("it is there");
+        let end = main[start..].find("\n    }\n").expect("its end") + 6;
+        let code = &main[start..start + end];
+        let node = project.node(MAIN_FILE, code, code);
+        let edit = json!([{ "do": "invert", "node": node }]);
+        project.ask("lilac/change", MAIN_FILE, &json!({ "edits": edit }))
+    };
+    let works = turn("if read_number");
+    let why = works["why"].as_str().unwrap_or_default();
+    assert!(why.contains("whether a call works"), "{works}");
+    assert_eq!(project.problems(&turn("if Lamp.new")), [""; 0]);
+}
+
 /// A function that starts a thread and then changes what it uses.
 #[test]
 fn a_change_may_not_let_threads_meet() {

@@ -252,6 +252,9 @@ impl Project {
                     code.kind(node) == NodeKind::If && code.child(node, Part::Else).is_some()
                 };
                 let node = dice.pick(&nodes(&is_it))?;
+                if changing::asks_for_failure(&self.retained, file.id, &code, node) {
+                    return Some(Err(changing::ASKS_FOR_FAILURE.to_owned()));
+                }
                 allowed = Some(whole(node));
                 Edit::Invert(node)
             }
@@ -637,8 +640,8 @@ fn random_changes_compile_or_say_why_not() {
                 .as_str()
                 .or(answer["why"].as_str());
             if let Some(problem) = problem {
-                // Whoever renames something wrote no mistake into it.
-                if kind == "rename" {
+                // Whoever asks for these wrote no mistake into them.
+                if kind == "rename" || kind == "invert" {
                     let edits: Vec<_> = change.files.iter().map(FileChange::written).collect();
                     unsound.push(format!("{kind}: {problem} with {edits:?}"));
                 }

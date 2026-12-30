@@ -132,7 +132,7 @@ pub fn renamable(
 ) -> Result<Vec<Span>, String> {
     if let Target::Item(def) = target {
         let info = retained.index.defs.get(&def).ok_or("unknown definition")?;
-        if info.kind == "hook" {
+        if info.kind == "hook" || info.name.starts_with('@') {
             return Err(format!("`{}` is a hook; its name is fixed", info.name));
         }
     }
