@@ -2169,6 +2169,9 @@ impl Checker<'_> {
                 (flag, Facts::default(), successes, failures)
             }
         };
+        if !self.only_declarations(&head) {
+            return HirExpr::poison(span);
+        }
         let mark = self.assume(fcx, &facts.when_true);
         fcx.open(then.span());
         let then_binds = self.bind_captures(fcx, captures, &successes);

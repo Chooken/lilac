@@ -11,6 +11,7 @@ use std::process::Command;
 const PRELUDE: &str = r#"
 using Standard
 using Standard.Collections
+using Standard.Io
 
 Item: structure { count: Int name: String }
 Pair: structure {
@@ -52,11 +53,31 @@ Spot: scoped structure { at: ref Handle }
 Maybe: either { None Some: Handle }
 open_handle: function () handle: Handle { handle = Handle { id = 1, name = String.new("h") } }
 keep: function (handle: Handle) nothing {}
+Shelf: scoped structure {
+    items: List[Int]
+    view: function (self) MemoryView[Int] => self.items.view()
+    first: function (self) first: ref Int { first = ref self.items.get(0) }
+}
+shelf: function () Shelf => Shelf { items = List[Int].new() }
 change: function (handle: ref Handle) nothing { handle.id = 2 }
 both: function (a: ref Handle, b: Handle) nothing {}
 use_id: function (id: Int) nothing {}
 Reg: structure { at: unsafe ref Handle }
 registry: Optional[Reg] = .None
+named: function () String => String.new("a name")
+same: function (name: readonly String) readonly String => ref name
+numbers: function () items: List[Int] { items = List[Int].new() }
+use_view: function (view: MemoryView[Int]) nothing {}
+Guard: scoped structure {
+    at: ref Handle
+    id: function (self) id: ref Int { id = ref self.at.id }
+    text: function (self) String => String.new($"{self.at.id}")
+    @on_drop: function (self) nothing {}
+}
+guard: function (handle: ref Handle) Guard => Guard { at = ref handle }
+text_and: function (text: Format, handle: Handle) nothing {}
+try_handle: function () handle: Handle else nothing { handle = open_handle() }
+try_over: function (items: MemoryView[Int]) view: MemoryView[Int] else nothing { view = items }
 main: function () nothing {}
 "#;
 
@@ -953,6 +974,204 @@ case: function () nothing {
 }
 "#,
         "",
+    ),
+    (
+        "an arm of an argument borrows what it made",
+        r#"
+case: function (item: ref Item, items: ref List[Int]) nothing {
+    print_line(if yes() then item.name else make().name)
+    print_line(match item.count { 1 => item.name } else named())
+    print_line(if yes() then item.name else if yes() then "none" else named())
+    print_line(if yes() then "none" else $"<{named()}>")
+    print_line(if yes() then "none" else same(named()))
+    use_view(if yes() then items.view() else numbers().view())
+    print_line(if yes() then "none" else numbers().view().read(0))
+}
+"#,
+        "",
+    ),
+    (
+        "a new local takes an arm that borrows what it made",
+        r"
+case: function (item: ref Item, items: ref List[Int]) nothing {
+    text: Format = if yes() then item.name else named()
+    view: MemoryView[Int] = if yes() then items.view() else numbers().view()
+    print_line(text)
+    use_view(view)
+}
+",
+        "",
+    ),
+    (
+        "an existing local takes an arm that borrows what it made",
+        r#"
+case: function (item: ref Item) nothing {
+    text: Format = "none"
+    text = if yes() then item.name else named()
+    print_line(text)
+}
+"#,
+        "E072",
+    ),
+    (
+        "an existing view takes an arm that borrows what it made",
+        r"
+case: function (items: ref List[Int]) nothing {
+    view: MemoryView[Int] = items.view()
+    view = match items.get_count() { 0 => numbers().view() } else items.view()
+    use_view(view)
+}
+",
+        "E072",
+    ),
+    (
+        "an existing format takes a reference into a temporary",
+        r#"
+case: function () nothing {
+    text: Format = "none"
+    text = same(named())
+    print_line(text)
+}
+"#,
+        "E072",
+    ),
+    (
+        "a new format takes a reference into a temporary",
+        r"
+case: function () nothing {
+    text: Format = same(named())
+    print_line(text)
+}
+",
+        "",
+    ),
+    (
+        "a format in an arm borrows a capture",
+        r#"
+case: function (name: ref Optional[String]) nothing {
+    print_line(match name {
+        .Some -> found: String => found
+        .None => "none"
+    })
+}
+"#,
+        "E080",
+    ),
+    (
+        "a temporary in an arm borrows a capture, and the arm borrows that",
+        r#"
+case: function () nothing {
+    print_line(if try_handle() -> handle: Handle then guard(ref handle).id() else "none")
+}
+"#,
+        "E080",
+    ),
+    (
+        "a temporary in an arm borrows a capture, and nothing of it leaves",
+        r#"
+case: function () nothing {
+    print_line(if try_handle() -> handle: Handle then guard(ref handle).text() else "none")
+}
+"#,
+        "",
+    ),
+    (
+        "a new local takes an arm whose temporary borrows a capture",
+        r"
+case: function () nothing {
+    text: Format = if try_handle() -> handle: Handle then guard(ref handle).id() else named()
+    print_line(text)
+}
+",
+        "E080",
+    ),
+    (
+        "what an arm's temporary borrows moves in the same call",
+        r#"
+case: function () nothing {
+    handle: Handle = open_handle()
+    text_and(if yes() then guard(ref handle).id() else "none", handle)
+}
+"#,
+        "E079",
+    ),
+    (
+        "what a new local's arm borrows moves before its use",
+        r#"
+case: function () nothing {
+    handle: Handle = open_handle()
+    text: Format = if yes() then $"{handle.id} {named()}" else "none"
+    keep(@move(handle))
+    print_line(text)
+}
+"#,
+        "E080",
+    ),
+    (
+        "what a new local's arm borrows moves before the guard it keeps drops",
+        r#"
+case: function () nothing {
+    handle: Handle = open_handle()
+    text: Format = if yes() then guard(ref handle).id() else "none"
+    print_line(text)
+    keep(@move(handle))
+}
+"#,
+        "E080",
+    ),
+    (
+        "a view into a scoped temporary that owns it",
+        r"
+case: function (items: ref List[Int]) nothing {
+    view: MemoryView[Int] = if yes() then shelf().view() else items.view()
+    use_view(view)
+    use_view(shelf().view())
+}
+",
+        "",
+    ),
+    (
+        "an older local is set to a view into a scoped temporary that owns it",
+        r"
+case: function (items: ref List[Int]) nothing {
+    view: MemoryView[Int] = items.view()
+    view = shelf().view()
+    use_view(view)
+}
+",
+        "E072",
+    ),
+    (
+        "an older local is set to a reference into a scoped temporary that owns it",
+        r"
+case: function (id: ref Int) nothing {
+    held: ref Int = ref id
+    held = ref shelf().first()
+}
+",
+        "E072",
+    ),
+    (
+        "a capture `if`'s condition chooses a temporary",
+        r"
+case: function (items: ref List[Int]) nothing {
+    if try_over(if yes() then numbers().view() else items.view()) -> view: MemoryView[Int] {
+        use_view(view)
+    }
+    view: MemoryView[Int] = try_over(if yes() then numbers().view() else items.view()) else { return }
+    use_view(view)
+}
+",
+        "",
+    ),
+    (
+        "a value `if`'s capture may point into what an arm of its condition made",
+        r"
+case: function (items: ref List[Int]) nothing {
+    count: Int = if try_over(if yes() then numbers().view() else items.view()) -> view: MemoryView[Int] then view.get_count() else 0
+}
+",
+        "E072",
     ),
 ];
 

@@ -182,8 +182,17 @@
   before the call's other arguments), and so is a temporary the value
   borrows by `ref` (`extend_borrowed`, `extend_place`: `make_list().view()`
   keeps the list; `extend_call` for guards, capture `if`s and several
-  locals); assigned or in an arm it is `E072`
-  (`has_temporary_hole`, `borrows_temporary`, `temporary_in_arm`). A
+  locals); assigned it is `E072`
+  (`has_temporary_hole`, `borrows_temporary`; a scoped temporary counts when it has
+  something to drop, `is_mere_view`). One in an arm of a value `if` or
+  `match` makes the choice a statement before the local, which sets hidden locals
+  that begin as `Unset` (`extend_choice`, `choose`). Anywhere else an arm's
+  temporaries drop at its end, but those its value points into: the ownership pass says
+  through how many arms each lasts (`HirExpr::lasts`, `places/lasting.rs`), **by the
+  same rule that the errors go by** (`handed_back`), so nothing lasts that borrows a
+  capture. Lowering hands them on to the scope around with a flag each
+  (`Temp`, `outlive`, `drop_temps`). `tests/language`'s `arm_temporaries` is the table of
+  cases: add new ones there. A
   reference (`ref make().get(0)`) is the same: a new local, a capture and a
   place that is read and written (`make().get(0) += 1`, `bind_call_refs`, a
   block of its own by `push_statement`) keep the temporary, and one set into

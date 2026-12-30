@@ -1939,7 +1939,7 @@ fn a_format_where_it_cannot_live_is_e072() {
         ("store through ref", "put: function (to: ref @format_args(Out), from: @format_args(Out)) nothing {\n    to = from\n}\n\nmain: function () nothing {}\n"),
         ("@write", "put: function (to: ref @format_args(Out), from: @format_args(Out)) nothing {\n    @write(ref to, from)\n}\n\nmain: function () nothing {}\n"),
         ("temporary assigned", "main: function () nothing {\n    x: @format_args(Out) = \"\"\n    x = $\"{number()}\"\n}\n"),
-        ("temporary in an arm", "main: function () nothing {\n    n: @bit32 = 0x1\n    x: @format_args(Out) = if n == 0x1 then $\"{number()}\" else \"\"\n}\n"),
+        ("temporary in an arm, assigned", "main: function () nothing {\n    n: @bit32 = 0x1\n    x: @format_args(Out) = \"\"\n    x = if n == 0x1 then $\"{number()}\" else \"\"\n}\n"),
     ] {
         let diags = check_format(src);
         assert!(has_code(&diags, "E072"), "{what}: {diags:?}");
@@ -1962,11 +1962,19 @@ fn a_scoped_format_that_outlives_its_holes_is_an_error() {
         ("returns a local's format", "leak: function () s: Styled {\n    n: @bit32 = 0x1\n    s = paint($\"{n}\")\n}\n", "E080"),
         ("returns a parameter's format", "leak: function (n: @bit32) s: Styled => paint($\"{n}\")\n", "E080"),
         ("assigns a temporary hole", "f: function () nothing {\n    s: Styled = paint(\"\")\n    s = paint($\"{number()}\")\n}\n", "E072"),
-        ("a temporary hole in an arm", "f: function () nothing {\n    n: @bit32 = 0x1\n    s: Styled = if n == 0x1 then paint($\"{number()}\") else paint(\"\")\n}\n", "E072"),
+        ("assigns a temporary hole in an arm", "f: function () nothing {\n    n: @bit32 = 0x1\n    s: Styled = paint(\"\")\n    s = if n == 0x1 then paint($\"{number()}\") else paint(\"\")\n}\n", "E072"),
     ] {
         let diags = check_format(&format!("{STYLED}{body}\nmain: function () nothing {{}}\n"));
         assert!(has_code(&diags, code), "{what}: {diags:?}");
     }
+}
+
+#[test]
+fn a_new_local_keeps_a_temporary_of_an_arm() {
+    let diags = check_format(&format!(
+        "{STYLED}main: function () nothing {{\n    n: @bit32 = 0x1\n    x: @format_args(Out) = if n == 0x1 then $\"{{number()}}\" else \"\"\n    s: Styled = if n == 0x1 then paint($\"{{number()}}\") else paint(\"\")\n}}\n"
+    ));
+    assert!(!diags.has_errors(), "{diags:?}");
 }
 
 #[test]

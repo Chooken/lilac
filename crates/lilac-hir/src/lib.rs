@@ -907,6 +907,11 @@ pub struct HirExpr {
     /// What the constant walk found out about it, where lowering asks:
     /// conditions, scrutinees, array indexes and division operands.
     pub known: Option<Known>,
+    /// Through how many arms of value `if`s and `match`es around it (or what
+    /// binds a capture) the temporary this makes lives on, when it has to be
+    /// dropped: the arm's value points into it, so it drops with the scope around
+    /// them. The ownership pass says so (`places/lasting.rs` in `lilac-typeck`).
+    pub lasts: u16,
 }
 
 /// A call target.
@@ -1119,6 +1124,7 @@ impl HirExpr {
             copy_test: None,
             fixed: false,
             known: None,
+            lasts: 0,
         }
     }
 

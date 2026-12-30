@@ -1,5 +1,6 @@
 // expect-error: E072
-// An arm of a value `if` cannot keep a temporary hole alive.
+// An existing local cannot keep what an arm's hole borrows: that drops with the
+// statement. (A new one does.)
 Out: structure {}
 
 @format: function (value: ref @bit32, out: ref Out) nothing {}
@@ -11,5 +12,6 @@ number: function () value: @bit32 {
 
 main: function () nothing {
     n: @bit32 = 0x1
-    text: @format_args(Out) = if n == 0x1 then $"{number()}" else "none"
+    text: @format_args(Out) = "none"
+    text = if n == 0x1 then $"{number()}" else "none"
 }

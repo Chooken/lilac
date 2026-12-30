@@ -33,11 +33,14 @@
 //!   early exit drops the scopes it leaves. A place that may be empty where
 //!   it drops gets a flag ([`HirFunc::flags`]), which lowering keeps.
 //! - An assignment says what happens to the old value ([`HirOld`]).
+//! - A temporary that an arm's value points into outlives the arm
+//!   (`lasting.rs`).
 //! - Outs start empty. Success outs must be full at every `return` and at
 //!   the end of the body, failure outs at every `fail` (`E065`); an out of
 //!   the other side that is full there drops.
 
 mod borrows;
+mod lasting;
 pub(crate) mod loans;
 
 use lilac_error::{codes, Diagnostic};
@@ -784,22 +787,26 @@ impl Pass<'_, '_> {
         let mut found = self.sources(value);
         found.retain(|source, _| scope.contains(source));
         if let Some((source, at)) = first_source(&found) {
-            let name = self.source_name(source);
-            self.report(
-                borrow_labels(
-                    Diagnostic::error(
-                        codes::E080,
-                        format!("this value borrows `{name}`, which drops with this arm"),
-                    ),
-                    value.span,
-                    at,
-                    &name,
-                )
-                .help(format!(
-                    "use the value in an `if` or `match` statement, where `{name}` is still in scope"
-                )),
-            );
+            self.report_escape(value.span, source, at);
         }
+    }
+
+    fn report_escape(&mut self, value: Span, source: LocalId, at: Span) {
+        let name = self.source_name(source);
+        self.report(
+            borrow_labels(
+                Diagnostic::error(
+                    codes::E080,
+                    format!("this value borrows `{name}`, which drops with this arm"),
+                ),
+                value,
+                at,
+                &name,
+            )
+            .help(format!(
+                "use the value in an `if` or `match` statement, where `{name}` is still in scope"
+            )),
+        );
     }
 
     /// A loop: its body is walked on copies until the state at its head
@@ -1264,6 +1271,8 @@ impl Pass<'_, '_> {
                 self.state = refine(start, flag, false);
                 self.assuming(&facts.when_false, |pass| pass.expr(els, true));
                 self.state = merge_states(self.c, self.locals, after_then, self.state.take());
+                self.keep_borrowed(then);
+                self.keep_borrowed(els);
             }
             HirExprKind::Bind {
                 locals,
@@ -1280,6 +1289,7 @@ impl Pass<'_, '_> {
                     *drops = self.frame_drops(self.frames.len() - 1, body.span);
                 }
                 self.close_frame();
+                self.keep_borrowed(expr);
             }
             HirExprKind::Logic { and, lhs, rhs } => {
                 self.expr(lhs, false);
@@ -1324,9 +1334,11 @@ impl Pass<'_, '_> {
                         }
                     }
                     end = merge_states(self.c, self.locals, end, self.state.take());
+                    self.keep_borrowed(&mut arm.value);
                 }
                 self.state = start;
                 self.expr(els, true);
+                self.keep_borrowed(els);
                 self.state = merge_states(self.c, self.locals, end, self.state.take());
             }
             HirExprKind::Local(_)
@@ -1732,7 +1744,7 @@ impl Pass<'_, '_> {
     /// The scoped local `holder` takes `found` from a value at `span`
     /// (all its sources when `whole`, else beside its own): `E080` when
     /// one drops before it.
-    fn hold(&mut self, holder: LocalId, found: Sources, span: Span, whole: bool) {
+    fn hold(&mut self, holder: LocalId, mut found: Sources, span: Span, whole: bool) {
         let mut sorted: Vec<(LocalId, Span)> =
             found.iter().map(|(source, at)| (*source, *at)).collect();
         sorted.sort_by_key(|(source, at)| (at.lo, source.0));
@@ -1741,6 +1753,13 @@ impl Pass<'_, '_> {
             .copied()
             .find(|(source, _)| self.drops_before(*source, holder))
         {
+            if self.locals[holder.0 as usize].name.is_empty() {
+                // What an arm makes for a new local. That one is not told again.
+                self.report_escape(span, source, at);
+                found.retain(|source, _| !self.drops_before(*source, holder));
+                self.set_sources(holder, found, whole);
+                return;
+            }
             let name = self.source_name(source);
             let shown = self.source_name(holder);
             let declared = self.locals[holder.0 as usize].span;
@@ -1761,6 +1780,10 @@ impl Pass<'_, '_> {
                 )),
             );
         }
+        self.set_sources(holder, found, whole);
+    }
+
+    fn set_sources(&mut self, holder: LocalId, found: Sources, whole: bool) {
         if let Some(state) = &mut self.state {
             if whole {
                 state.stale.remove(&holder);

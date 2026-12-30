@@ -10,7 +10,7 @@ use lilac_ir::{ArithOp, LirCallee, LirConst, LirInst, LirOperand, LirTerm, LirTy
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
-use crate::{end_of, stmt_span, FnState, Lower, Place, Scope};
+use crate::{end_of, stmt_span, FnState, Lower, Place, Scope, Temp};
 
 impl Lower<'_> {
     pub(crate) fn lower_block(&mut self, state: &mut FnState, func: &HirFunc, block: &HirBlock) {
@@ -34,6 +34,8 @@ impl Lower<'_> {
     fn bind_local(&mut self, state: &mut FnState, func: &HirFunc, local: LocalId, value: &HirExpr) {
         let place = self.declare(state, func, local);
         if matches!(value.kind, HirExprKind::Unset) {
+            // A loop may come back to a flag that says otherwise.
+            Self::mark(state, func, &HirPath::local(local), false, value.span);
             return;
         }
         let operand = self.read(state, func, value);
@@ -106,16 +108,15 @@ impl Lower<'_> {
             [local] => self.bind_local(state, func, *local, value),
             locals => self.bind_outs(state, func, locals, value),
         }
+        // What the locals are made from drops after them, what the body makes before.
+        let bound = state.scopes.last().map_or(0, |scope| scope.temps.len());
         let operand = self.read(state, func, body);
         state.emit(LirInst::CopyPlace {
             src: operand,
             dst: result.clone(),
             span: body.span,
         });
-        self.lower_drops(state, func, drops, body.span);
-        let scope = state.scopes.len() - 1;
-        self.drop_scope(state, scope, body.span);
-        state.scopes.pop();
+        self.end_arm(state, func, (bound, drops), false, body.span);
         self.own_temp(state, &result, body.ty);
         LirOperand::Place(result)
     }
@@ -234,15 +235,8 @@ impl Lower<'_> {
             HirStmt::Note(call) => self.lower_note(state, func, call),
         }
         if state.open {
-            let temps: Vec<(PlaceName, TypeRef)> = state.scopes[scope].temps[mark..]
-                .iter()
-                .rev()
-                .cloned()
-                .collect();
-            let span = stmt_span(stmt);
-            for (place, ty) in temps {
-                self.drop_place(state, &Place::Direct(place), ty, span);
-            }
+            let temps = state.scopes[scope].temps[mark..].to_vec();
+            self.drop_temps(state, &temps, stmt_span(stmt));
         }
         state.scopes[scope].temps.truncate(mark);
     }
@@ -624,7 +618,7 @@ impl Lower<'_> {
         scrutinee: &HirExpr,
         subject: Option<&Place>,
         arm: &HirArm,
-        owned: Option<(PlaceName, TypeRef)>,
+        owned: Option<Temp>,
     ) {
         let owned = owned.filter(|_| !arm.moves);
         state.scopes.push(Scope {
@@ -663,7 +657,7 @@ impl Lower<'_> {
         scrutinee: &HirExpr,
         subject: &Place,
         mut moves: impl Iterator<Item = bool>,
-    ) -> Option<(PlaceName, TypeRef)> {
+    ) -> Option<Temp> {
         if scrutinee.is_place() || !moves.any(|moves| moves) {
             return None;
         }
@@ -672,7 +666,7 @@ impl Lower<'_> {
         };
         Self::take_temp(state, name);
         self.needs_drop(scrutinee.ty)
-            .then(|| (name.clone(), scrutinee.ty))
+            .then(|| Temp::new(name.clone(), scrutinee.ty))
     }
 
     /// The place a `match` inspects (fresh values spill into a temp).
@@ -882,13 +876,15 @@ impl Lower<'_> {
         found
     }
 
-    /// Evaluates `value` in its own scope and moves it into `result`.
+    /// Evaluates `value` in its own scope and moves it into `result`; it is an arm
+    /// that `may_not_run`, or the only one that does.
     pub(crate) fn region(
         &mut self,
         state: &mut FnState,
         func: &HirFunc,
         value: &HirExpr,
         result: &PlaceName,
+        may_not_run: bool,
     ) {
         state.scopes.push(Scope::default());
         let operand = self.read(state, func, value);
@@ -897,9 +893,7 @@ impl Lower<'_> {
             dst: result.clone(),
             span: value.span,
         });
-        let index = state.scopes.len() - 1;
-        self.drop_scope(state, index, value.span);
-        state.scopes.pop();
+        self.end_arm(state, func, (0, &[]), may_not_run, value.span);
     }
 
     pub(crate) fn lower_match_value(
@@ -934,9 +928,10 @@ impl Lower<'_> {
                         arm,
                         subject.1,
                         &result,
+                        false,
                     );
                 }
-                None => self.region(state, func, els, &result),
+                None => self.region(state, func, els, &result, false),
             }
             self.own_temp(state, &result, expr.ty);
             return LirOperand::Place(result);
@@ -983,6 +978,7 @@ impl Lower<'_> {
                 arm,
                 owned.clone(),
                 &result,
+                true,
             );
             state.branch(&join, span);
         }
@@ -991,13 +987,10 @@ impl Lower<'_> {
             state.branch(&els_label, span);
         }
         state.at(els_label);
-        state.scopes.push(Scope {
-            temps: owned.into_iter().collect(),
-        });
-        self.region(state, func, els, &result);
-        let scope = state.scopes.len() - 1;
-        self.drop_scope(state, scope, els.span);
-        state.scopes.pop();
+        self.region(state, func, els, &result, true);
+        if state.open {
+            self.drop_temps(state, owned.as_slice(), els.span);
+        }
         state.branch(&join, span);
         state.at(join);
         self.own_temp(state, &result, expr.ty);
@@ -1015,10 +1008,12 @@ impl Lower<'_> {
         scrutinee: &HirExpr,
         subject: Option<&Place>,
         arm: &HirValueArm,
-        owned: Option<(PlaceName, TypeRef)>,
+        owned: Option<Temp>,
         result: &PlaceName,
+        may_not_run: bool,
     ) {
         let owned = owned.filter(|_| !arm.moves);
+        let before = usize::from(owned.is_some());
         state.scopes.push(Scope {
             temps: owned.into_iter().collect(),
         });
@@ -1039,10 +1034,8 @@ impl Lower<'_> {
             dst: result.clone(),
             span: arm.value.span,
         });
-        self.lower_drops(state, func, &arm.drops, arm.value.span);
-        let scope = state.scopes.len() - 1;
-        self.drop_scope(state, scope, arm.value.span);
-        state.scopes.pop();
+        let after = (before, arm.drops.as_slice());
+        self.end_arm(state, func, after, may_not_run, arm.value.span);
     }
 
     /// The value of an `if` expression: each branch writes the result; a
@@ -1059,7 +1052,8 @@ impl Lower<'_> {
         let span = expr.span;
         let result = self.tmp(state, expr.ty, span);
         if let Some(taken) = self.known_condition(state, func, cond) {
-            self.region(state, func, if taken { then } else { els }, &result);
+            let live = if taken { then } else { els };
+            self.region(state, func, live, &result, false);
             self.own_temp(state, &result, expr.ty);
             return LirOperand::Place(result);
         }
@@ -1073,7 +1067,7 @@ impl Lower<'_> {
         });
         for (label, branch) in [(then_label, then), (els_label, els)] {
             state.at(label);
-            self.region(state, func, branch, &result);
+            self.region(state, func, branch, &result, true);
             state.branch(&join, span);
         }
         state.at(join);
@@ -1096,7 +1090,7 @@ impl Lower<'_> {
         let result = self.tmp(state, expr.ty, span);
         if let Some(left) = self.known_condition(state, func, lhs) {
             if left == and {
-                self.region(state, func, rhs, &result);
+                self.region(state, func, rhs, &result, false);
             } else {
                 let reg = state.reg();
                 state.emit(LirInst::Const {
@@ -1127,7 +1121,7 @@ impl Lower<'_> {
             span,
         });
         state.at(rhs_label);
-        self.region(state, func, rhs, &result);
+        self.region(state, func, rhs, &result, true);
         state.branch(&join, span);
         state.at(short_label);
         let reg = state.reg();

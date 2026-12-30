@@ -1,9 +1,9 @@
 // expect-error: E072
 // expect-stderr:   --> FAILS_view_of_temporary_assigned.lilac:17:5
 // expect-stderr:   --> FAILS_view_of_temporary_assigned.lilac:23:5
-// expect-stderr: error[E072]: a scoped value in an `if` or `match` arm cannot borrow a temporary
+// expect-stderr:   --> FAILS_view_of_temporary_assigned.lilac:27:5
 // A view of a temporary that is not a new local's own value reads a list
-// that has dropped: as an out, assigned, or as one arm of a value `if`.
+// that has dropped: as an out, assigned, or assigned from one arm of a value `if`.
 
 using Standard
 using Standard.Collections
@@ -21,5 +21,8 @@ main: function () nothing {
     // A new local keeps its list.
     view: MemoryView[Int] = numbers().view()
     view = numbers().view()
+
+    // So does one that an arm may give it.
     other: MemoryView[Int] = if view.is_empty() then numbers().view() else view
+    other = if view.is_empty() then numbers().view() else view
 }

@@ -196,13 +196,21 @@ impl Lower<'_> {
 
     /// Evaluates an expression without taking ownership: a fresh aggregate
     /// value stays registered for its statement's drop.
-    #[allow(clippy::too_many_lines)]
     pub(crate) fn value(
         &mut self,
         state: &mut FnState,
         func: &HirFunc,
         expr: &HirExpr,
     ) -> LirOperand {
+        let operand = self.value_of(state, func, expr);
+        if let (LirOperand::Place(place), 1..) = (&operand, expr.lasts) {
+            Self::outlive(state, place, expr.lasts);
+        }
+        operand
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn value_of(&mut self, state: &mut FnState, func: &HirFunc, expr: &HirExpr) -> LirOperand {
         let span = expr.span;
         let lir = self.lir_ty(expr.ty);
         match &expr.kind {

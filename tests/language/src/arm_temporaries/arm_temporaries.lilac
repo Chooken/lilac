@@ -1,0 +1,454 @@
+// What an arm of an `if` or `match` value makes, and its value points into, drops
+// when the statement ends, and only when that arm ran.
+
+using Standard
+using Standard.Collections
+using Transcript
+
+/// Says when it drops, and forgets its number then, so a use after that would show.
+Tag: structure {
+    number: Int
+
+    get: function (self: readonly Tag) readonly Int => ref self.number
+
+    look: function (self) Look => Look { at = ref self, number = self.number }
+
+    @on_drop: function (self) nothing {
+        print_line($"drop {self.number}")
+        self.number = -1
+    }
+}
+
+/// Borrows a `Tag`, and reads it when it drops.
+Look: scoped structure {
+    at: ref Tag
+    number: Int
+
+    get: function (self: readonly Look) readonly Int => ref self.at.number
+
+    again: function (self) Look => Look { at = ref self.at, number = self.number + 100 }
+
+    @on_drop: function (self) nothing {
+        print_line($"look {self.number} at {self.at.number}")
+    }
+}
+
+@format: function (tag: readonly Tag, to: ref Formatter) nothing {
+    to.write($"<{tag.number}>")
+}
+
+make: function (number: Int) Tag => Tag { number = number }
+
+find: function (number: Int) tag: Tag else reason: Tag {
+    if number < 0 {
+        reason = make(number)
+        fail
+    }
+
+    tag = make(number)
+}
+
+/// Prints a line itself, so that a drop before or after it shows.
+show: function (text: Format) number: Int {
+    print_line($"show {text}")
+    number = 1
+}
+
+show_two: function (first: Format, second: Format) nothing {
+    print_line($"show {first} and {second}")
+}
+
+read: function (number: readonly Int) Int => number
+
+sees: function (look: Look) number: Int {
+    print_line($"sees {look.number} at {look.get()}")
+    number = look.number
+}
+
+/// A scoped value that owns what a view made from it points at.
+Shelf: scoped structure {
+    tags: List[Int]
+
+    view: function (self) MemoryView[Int] => self.tags.view()
+
+    @on_drop: function (self) nothing {
+        print_line($"shelf of {self.tags.get_count()}")
+        self.tags.clear()
+    }
+}
+
+shelf: function (first: Int) Shelf => Shelf { tags = List[Int] { first, 2 } }
+
+sum: function (items: MemoryView[Int]) total: Int {
+    total = 0
+    items.for_each((item) {
+        total += item
+    })
+
+    print_line($"sum {total}")
+}
+
+on_a_shelf: function (yes: Bool) nothing {
+    sum(if yes then shelf(5).view() else shelf(6).view())
+    view: MemoryView[Int] = if yes then shelf(7).view() else shelf(8).view()
+    sum(view)
+}
+
+pick: function (yes: Bool) nothing {
+    show(if yes then "none" else make(1))
+    show(if yes then make(2) else $"[{make(3)} {make(4)}]")
+}
+
+// A hole that is a reference into a temporary, a view of one, and a view of a view.
+through: function (yes: Bool) nothing {
+    show(if yes then "none" else $"{make(1).get()}")
+    show(if yes then "none" else make(2).look().get())
+    sees(if yes then make(3).look() else make(4).look().again())
+}
+
+// The reference itself, and one that reads through.
+reference: function (yes: Bool, tag: ref Tag) nothing {
+    print_line($"read {read(if yes then ref tag.get() else ref make(1).get())}")
+    show(if (if yes then ref tag.get() else ref make(2).get()) == 2 then "two" else "other")
+}
+
+in_match: function (number: Int) nothing {
+    show(match number {
+        0 => "zero"
+        1 => make(1)
+        2 => $"{make(2)} {if number == 2 then make(3) else make(4)}"
+    } else make(5))
+}
+
+// An arm of an arm, each way, and next to one that made nothing.
+nested: function (first: Bool, second: Bool) nothing {
+    show(if first then (if second then make(1) else "inner") else (if second then "outer" else make(2)))
+    show_two(if first then $"{make(3)}" else "a", if second then $"{make(4)} {make(5)}" else "b")
+}
+
+several: function (first: Bool, second: Bool) nothing {
+    show_two(if first then make(1) else "a", if second then make(2) else "b")
+}
+
+// The inner value is over with the outer arm, which gives a number.
+over_with_the_arm: function (yes: Bool) nothing {
+    number: Int = (if yes then show(if yes then make(1) else "a") else show("none")) + show("then")
+    print_line($"number {number}")
+}
+
+in_a_loop: function () nothing {
+    index: Int = 0
+    loop if index < 4 {
+        show(if index % 2 == 0 then make(index) else "odd")
+        index += 1
+    }
+}
+
+leaves_the_loop: function () nothing {
+    index: Int = 0
+
+    loop {
+        index += 1
+
+        if show(if index == 2 then "two" else make(index)) == index {
+            continue
+        } else if index == 3 {
+            break
+        }
+
+        print_line($"in {index}")
+    }
+}
+
+// The condition's temporaries drop after the block, on each way out of it.
+condition: function (yes: Bool) result: Int {
+    if show(if yes then make(1) else "a") == 1 and yes {
+        print_line("inside")
+        result = 5
+        return
+    }
+
+    if show(if yes then "b" else make(2)) == 1 {
+        print_line("block")
+    }
+
+    result = 6
+}
+
+logic: function (yes: Bool) nothing {
+    if yes and show(if yes then make(1) else "a") == 1 or show(if yes then "b" else make(2)) == 2 {
+        print_line("held")
+    }
+
+    print_line("after")
+}
+
+captured: function (number: Int) nothing {
+    show(if find(number) -> tag: Tag then $"{make(tag.number)} {make(9)}" else -> reason: Tag => make(reason.number - 10))
+    print_line("after")
+}
+
+captured_payload: function (maybe: Optional[Int]) nothing {
+    show(match maybe {
+        .Some -> number: Int => make(number)
+        .None => "none"
+    })
+}
+
+// What a capture lends to a temporary that reads it when it drops: the temporary goes first.
+capture_is_last: function () nothing {
+    number: Int = match Optional[Tag].Some(make(1)) {
+        .Some -> tag: Tag => tag.look().number + 1
+        .None => 0
+    }
+
+    print_line($"number {number}")
+
+    number = if find(2) -> tag: Tag then tag.look().number + 1 else 0
+    print_line($"number {number}")
+}
+
+ends_there: function (yes: Bool) nothing {
+    show(if yes then make(1) else @panic("no"))
+}
+
+passes_on: function (number: Int) nothing else reason: Tag {
+    tag: Tag = find(number + show(if number < 0 then make(7) else "a")) else fail
+    print_line($"got {tag.number}")
+}
+
+known: function () nothing {
+    show(if true then make(1) else "a")
+    show(match 2 {
+        1 => "b"
+    } else make(2))
+}
+
+to_local: function (yes: Bool) nothing {
+    number: Int = show(if yes then make(1) else "a")
+    text: String = String.new(if yes then make(2) else "b")
+    text = String.new(if yes then "c" else make(3))
+    print_line($"{text} {number}")
+}
+
+/// A generic one: what a `T` drops is only known in the instance.
+show_either[T]: function (yes: Bool, value: readonly T, make_other: function () T) nothing {
+    show(if yes then value else make_other())
+}
+
+flags: function () nothing {
+    show_either(true, make(1), function () Tag => make(2))
+    show_either(false, make(3), function () Tag => make(4))
+    show_either(false, 5, function () Int => 6)
+}
+
+same: function (text: String) String => text
+
+owned_text: function (yes: Bool) nothing {
+    long: String = "a text that is longer than twenty-two bytes"
+    print_line(if yes then "nothing" else same(long))
+    print_line(if yes then same(long).view() else String.new("nothing").view())
+}
+
+// A new local keeps what its arm made as long as itself.
+kept: function (yes: Bool, tag: ref Tag) nothing {
+    text: Format = if yes then make(1) else $"{make(2)} {make(3).get()}"
+    print_line("made")
+    show(text)
+
+    look: Look = if yes then make(4).look() else tag.look()
+    print_line($"look {look.number}")
+}
+
+kept_deeper: function (number: Int) nothing {
+    text: Format = match number {
+        0 => (if number == 0 then make(1) else "never")
+        1 => "one"
+    } else if find(number) -> tag: Tag then make(tag.number + 10) else make(2)
+
+    show(text)
+
+    together: Format =
+        $"{make(3)} {read(if number == 0 then ref make(4).get() else ref make(5).get())}"
+    show(together)
+}
+
+kept_in_a_loop: function () nothing {
+    index: Int = 0
+    loop if index < 4 {
+        text: Format = if index == 1 then make(index) else "none"
+        index += 1
+
+        if index == 3 {
+            continue
+        }
+
+        show(text)
+    }
+}
+
+test "an argument borrows what its arm made" {
+    pick(true)
+    pick(false)
+    Transcript.expect_printed(
+        "show none\nshow <2>\ndrop 2\nshow <1>\ndrop 1\nshow [<3> <4>]\ndrop 4\ndrop 3\n"
+    )
+}
+
+test "an arm hands on a reference into a temporary, a view and a view of a view" {
+    through(true)
+    through(false)
+    Transcript.expect_printed(
+        "show none\nshow none\nsees 3 at 3\nlook 3 at 3\ndrop 3\nshow 1\ndrop 1\nshow 2\nlook 2 at 2\ndrop 2\nsees 104 at 4\nlook 104 at 4\nlook 4 at 4\ndrop 4\n"
+    )
+}
+
+test "an arm that reads through a reference" {
+    tag: Tag = make(9)
+    reference(true, ref tag)
+    reference(false, ref tag)
+    Transcript.expect_printed("read 9\nshow other\ndrop 1\nread 1\ndrop 2\nshow two\n")
+}
+
+test "the arms of a `match`" {
+    in_match(0)
+    in_match(1)
+    in_match(2)
+    in_match(3)
+    Transcript.expect_printed(
+        "show zero\nshow <1>\ndrop 1\nshow <2> <3>\ndrop 3\ndrop 2\nshow <5>\ndrop 5\n"
+    )
+}
+
+test "arms in arms" {
+    nested(true, true)
+    nested(true, false)
+    nested(false, true)
+    nested(false, false)
+    Transcript.expect_printed(
+        "show <1>\ndrop 1\nshow <3> and <4> <5>\ndrop 5\ndrop 4\ndrop 3\nshow inner\nshow <3> and b\ndrop 3\nshow outer\nshow a and <4> <5>\ndrop 5\ndrop 4\nshow <2>\ndrop 2\nshow a and b\n"
+    )
+}
+
+test "several arms in one statement" {
+    several(true, true)
+    several(true, false)
+    several(false, true)
+    Transcript.expect_printed(
+        "show <1> and <2>\ndrop 2\ndrop 1\nshow <1> and b\ndrop 1\nshow a and <2>\ndrop 2\n"
+    )
+}
+
+test "what is over with the outer arm" {
+    over_with_the_arm(true)
+    over_with_the_arm(false)
+    Transcript.expect_printed(
+        "show <1>\ndrop 1\nshow then\nnumber 2\nshow none\nshow then\nnumber 2\n"
+    )
+}
+
+test "a statement in a loop" {
+    in_a_loop()
+    Transcript.expect_printed("show <0>\ndrop 0\nshow odd\nshow <2>\ndrop 2\nshow odd\n")
+}
+
+test "a statement that leaves its loop" {
+    leaves_the_loop()
+    Transcript.expect_printed("show <1>\ndrop 1\nshow two\nin 2\nshow <3>\ndrop 3\n")
+}
+
+test "a condition keeps them for its block" {
+    print_line($"{condition(true)}")
+    print_line($"{condition(false)}")
+    Transcript.expect_printed("show <1>\ninside\ndrop 1\n5\nshow a\nshow <2>\nblock\ndrop 2\n6\n")
+}
+
+test "beside `and` and `or`" {
+    logic(true)
+    logic(false)
+    Transcript.expect_printed("show <1>\ndrop 1\nheld\nafter\nshow <2>\ndrop 2\nafter\n")
+}
+
+test "a view into what a scoped temporary owns" {
+    on_a_shelf(true)
+    expect_printed("sum 7\nshelf of 2\nsum 9\nshelf of 2\n")
+}
+
+test "arms with a capture" {
+    captured(1)
+    captured(-1)
+    captured_payload(.Some(3))
+    captured_payload(.None)
+    Transcript.expect_printed(
+        "drop 1\nshow <1> <9>\ndrop 9\ndrop 1\nafter\ndrop -1\nshow <-11>\ndrop -11\nafter\nshow <3>\ndrop 3\nshow none\n"
+    )
+}
+
+test "a temporary that borrows a capture drops before it" {
+    capture_is_last()
+    Transcript.expect_printed("look 1 at 1\ndrop 1\nnumber 2\nlook 2 at 2\ndrop 2\nnumber 3\n")
+}
+
+test "an arm that never returns" {
+    ends_there(true)
+    Transcript.expect_printed("show <1>\ndrop 1\n")
+}
+
+test "a guard that passes a failure on" {
+    if passes_on(1) {}
+
+    if passes_on(-3) {
+    } else -> reason: Tag {
+        print_line($"failed {reason.number}")
+    }
+
+    Transcript.expect_printed("show a\ngot 2\ndrop 2\nshow <7>\ndrop 7\nfailed -2\ndrop -2\n")
+}
+
+test "arms known while compiling" {
+    known()
+    Transcript.expect_printed("show <1>\ndrop 1\nshow <2>\ndrop 2\n")
+}
+
+test "a value that is a number or a `String`" {
+    to_local(true)
+    to_local(false)
+    Transcript.expect_printed("show <1>\ndrop 1\ndrop 2\nc 1\nshow a\ndrop 3\n<3> 1\n")
+}
+
+test "in a generic function" {
+    flags()
+    Transcript.expect_printed("show <1>\ndrop 1\nshow <4>\ndrop 4\ndrop 3\nshow 6\n")
+}
+
+test "a long `String` and a view of one" {
+    owned_text(true)
+    owned_text(false)
+    Transcript.expect_printed(
+        "nothing\na text that is longer than twenty-two bytes\na text that is longer than twenty-two bytes\nnothing\n"
+    )
+}
+
+test "a new local keeps them" {
+    tag: Tag = make(9)
+    kept(true, ref tag)
+    kept(false, ref tag)
+    Transcript.expect_printed(
+        "made\nshow <1>\nlook 4\nlook 4 at 4\ndrop 4\ndrop 1\nmade\nshow <2> 3\nlook 9\nlook 9 at 9\ndrop 3\ndrop 2\n"
+    )
+}
+
+test "a new local keeps what arms in arms made" {
+    kept_deeper(0)
+    kept_deeper(1)
+    kept_deeper(2)
+    kept_deeper(-2)
+    Transcript.expect_printed(
+        "show <1>\ndrop 4\nshow <3> 4\ndrop 3\ndrop 1\nshow one\ndrop 5\nshow <3> 5\ndrop 3\ndrop 2\nshow <12>\ndrop 5\nshow <3> 5\ndrop 3\ndrop 12\ndrop -2\nshow <2>\ndrop 5\nshow <3> 5\ndrop 3\ndrop 2\n"
+    )
+}
+
+test "a new local in a loop" {
+    kept_in_a_loop()
+    Transcript.expect_printed("show none\nshow <1>\ndrop 1\nshow none\n")
+}

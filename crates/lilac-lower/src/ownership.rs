@@ -8,7 +8,7 @@ use lilac_ir::{
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
-use crate::{is_fresh, FnState, Lower, Place};
+use crate::{is_fresh, FnState, Lower, Place, Temp};
 
 impl Lower<'_> {
     pub(crate) fn needs_drop(&mut self, ty: TypeRef) -> bool {
@@ -149,7 +149,7 @@ impl Lower<'_> {
     pub(crate) fn own_temp(&mut self, state: &mut FnState, place: &PlaceName, ty: TypeRef) {
         if self.needs_drop(ty) {
             if let Some(scope) = state.scopes.last_mut() {
-                scope.temps.push((place.clone(), ty));
+                scope.temps.push(Temp::new(place.clone(), ty));
             }
         }
     }
@@ -157,7 +157,7 @@ impl Lower<'_> {
     /// Marks a fresh value as taken (it moved into a new owner).
     pub(crate) fn take_temp(state: &mut FnState, place: &PlaceName) {
         for scope in state.scopes.iter_mut().rev() {
-            if let Some(index) = scope.temps.iter().position(|(name, _)| name == place) {
+            if let Some(index) = scope.temps.iter().position(|temp| temp.place == *place) {
                 scope.temps.remove(index);
                 return;
             }
@@ -168,10 +168,93 @@ impl Lower<'_> {
     /// is where the scope ends (its closing `}`, or the `return`/`break`
     /// leaving it). Locals drop where typeck's `HirStmt::Drop`s say.
     pub(crate) fn drop_scope(&mut self, state: &mut FnState, index: usize, span: Span) {
-        let owned: Vec<(PlaceName, TypeRef)> =
-            state.scopes[index].temps.iter().rev().cloned().collect();
-        for (place, ty) in owned {
-            self.drop_place(state, &Place::Direct(place), ty, span);
+        let owned = state.scopes[index].temps.clone();
+        self.drop_temps(state, &owned, span);
+    }
+
+    /// Drops `temps`, newest first, those of an arm only when it ran.
+    pub(crate) fn drop_temps(&mut self, state: &mut FnState, temps: &[Temp], span: Span) {
+        for temp in temps.iter().rev() {
+            let place = Place::Direct(temp.place.clone());
+            let Some(flag) = &temp.flag else {
+                self.drop_place(state, &place, temp.ty, span);
+                continue;
+            };
+            let operand = state.read_place(&Place::Direct(flag.clone()), &LirTy::Bit(8), span);
+            let cond = state.reg_of(operand, &LirTy::Bit(8), span);
+            let (body, skip) = (state.label(), state.label());
+            state.end(LirTerm::BranchIf {
+                cond,
+                then: body.clone(),
+                els: Some(skip.clone()),
+                span,
+            });
+            state.at(body);
+            self.drop_place(state, &place, temp.ty, span);
+            Self::set_flag(state, flag, false, span);
+            state.branch(&skip, span);
+            state.at(skip);
+        }
+    }
+
+    fn set_flag(state: &mut FnState, flag: &PlaceName, on: bool, span: Span) {
+        let value = state.constant(LirConst::Int(u64::from(on)), LirTy::Bit(8), span);
+        state.emit(LirInst::CopyPlace {
+            src: value,
+            dst: flag.clone(),
+            span,
+        });
+    }
+
+    /// The value just made at `place` outlives `arms` scopes of arms, when it has
+    /// to be dropped.
+    pub(crate) fn outlive(state: &mut FnState, place: &PlaceName, arms: u16) {
+        let temps = state.scopes.last_mut().map(|scope| &mut scope.temps);
+        if let Some(temp) = temps.and_then(|temps| temps.iter_mut().find(|t| t.place == *place)) {
+            temp.lasts = arms;
+        }
+    }
+
+    /// Ends the scope of an arm's value, which its new owner has: drops what it
+    /// still owns, then its locals (`drops`), then its first `before` temporaries, which
+    /// were there before those. What the value points into goes to the scope around
+    /// it, with a flag when the arm `may_not_run`.
+    pub(crate) fn end_arm(
+        &mut self,
+        state: &mut FnState,
+        func: &HirFunc,
+        (before, drops): (usize, &[HirDrop]),
+        may_not_run: bool,
+        span: Span,
+    ) {
+        let mut first = state.scopes.pop().unwrap_or_default().temps;
+        if !state.open {
+            return;
+        }
+        let mut then = first.split_off(before.min(first.len()));
+        let mut lasting = Vec::new();
+        for temps in [&mut first, &mut then] {
+            let (stay, drop) = std::mem::take(temps)
+                .into_iter()
+                .partition(|temp| temp.lasts > 0);
+            *temps = drop;
+            lasting.extend::<Vec<Temp>>(stay);
+        }
+        self.drop_temps(state, &then, span);
+        self.lower_drops(state, func, drops, span);
+        self.drop_temps(state, &first, span);
+
+        for temp in &mut lasting {
+            temp.lasts -= 1;
+            if may_not_run && temp.flag.is_none() {
+                // One each: two may drop at different ends.
+                let flag = state.tmp_lir(LirTy::Bit(8), span);
+                Self::set_flag(state, &flag, true, span);
+                temp.flag = Some(flag);
+            }
+        }
+        if let Some(around) = state.scopes.last_mut() {
+            around.temps.extend(lasting);
         }
     }
 

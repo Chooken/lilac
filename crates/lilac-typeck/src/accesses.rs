@@ -728,6 +728,7 @@ fn reference_in(place: &mut HirExpr) -> Option<&mut HirExpr> {
 /// `expr`, then `effects`.
 fn then(expr: &mut HirExpr, slot: LocalId, effects: Vec<HirStmt>) {
     let value = std::mem::replace(expr, HirExpr::poison(expr.span));
+    let lasts = value.lasts;
     *expr = HirExpr::new(
         value.ty,
         value.span,
@@ -737,4 +738,5 @@ fn then(expr: &mut HirExpr, slot: LocalId, effects: Vec<HirStmt>) {
             effects,
         },
     );
+    expr.lasts = lasts;
 }

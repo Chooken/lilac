@@ -387,8 +387,9 @@ borrow checker (`E072`):
   statement, except in the initializer of a new local: each hole is then
   evaluated into a hidden local declared just before it, so its
   temporaries live, and drop, with the local's block. A format with a
-  temporary hole assigned to an existing local, or as an arm of a value
-  `if` or `match`, is `E072`; declare a local for it.
+  temporary hole assigned to an existing local is `E072`; declare a new
+  local for it. In an arm of a value `if` or `match` see §6,
+  "Temporaries of an arm".
 
 The compiler names no library entity anywhere in this: `W`, its hooks and
 every consumer are library code, so whether an f-string allocates is the
@@ -1779,7 +1780,23 @@ borrows, as one that takes a format does: in `view: MemoryView[Int] =
 make_list().view()` the list lives, and drops, with `view`'s block. A
 guard, a capture `if` and a declaration of several locals do the same. A
 scoped value that borrows a temporary and is assigned to an existing local
-or an out, or is an arm of a value `if` or `match`, is `E072`.
+or an out is `E072`.
+
+**Temporaries of an arm.** What an arm of a value `if` or `match` makes on the
+way drops when the arm ends, before the arm's captures. When the arm's value may
+point into some of it, that part lasts as long as the value does: until the
+statement around the `if` or `match` ends, or with the block of the new local
+that takes the value. It drops only if its arm ran.
+
+```lilac
+print_line(if name == "" then "nobody" else name.uppercased())   // the new text drops after the call
+line: Format = if name == "" then "nobody" else name.uppercased()   // and here with `line`'s block
+```
+
+One that borrows a capture of its arm can't last longer than that, so a value that
+points into it is `E080`. The condition of a value `if` that captures has no room for a
+choice of its own (`if (if a then make() else other).find() -> x then …`): when that
+borrows a temporary it is `E072`.
 
 A reference into a temporary follows the same rule: `first: ref Int = ref
 make_list().get(0)` keeps the list as long as `first`, and setting an

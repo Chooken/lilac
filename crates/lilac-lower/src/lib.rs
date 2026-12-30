@@ -366,7 +366,31 @@ impl Place {
 #[derive(Default)]
 struct Scope {
     /// Fresh values nobody took yet (dropped at the end of their statement).
-    temps: Vec<(PlaceName, TypeRef)>,
+    temps: Vec<Temp>,
+}
+
+/// A fresh value that its scope drops.
+#[derive(Clone)]
+struct Temp {
+    place: PlaceName,
+    ty: TypeRef,
+    /// How many scopes of arms it still outlives ([`lilac_hir::HirExpr::lasts`]).
+    lasts: u16,
+    /// Whether it is there, for one that an arm made which may not have run. The
+    /// flag is zero from the function's start and again after the drop, since a
+    /// loop comes back.
+    flag: Option<PlaceName>,
+}
+
+impl Temp {
+    fn new(place: PlaceName, ty: TypeRef) -> Self {
+        Self {
+            place,
+            ty,
+            lasts: 0,
+            flag: None,
+        }
+    }
 }
 
 /// Per-function emission state.

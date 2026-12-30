@@ -107,7 +107,7 @@ impl Lower<'_> {
         state.branch(&join, span);
 
         state.at(past);
-        self.region(state, func, els, result);
+        self.region(state, func, els, result, true);
         state.branch(&join, span);
         state.at(join);
     }

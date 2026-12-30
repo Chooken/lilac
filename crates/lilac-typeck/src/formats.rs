@@ -11,14 +11,16 @@ use lilac_ast::{Expr, FStrPart, Type as AstType};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::{Intrinsic, Slot};
 use lilac_hir::{
-    HirCallee, HirExpr, HirExprKind, HirFormat, HirHole, HirStmt, Layout, LocalId, SemanticKind,
+    HirArm, HirBlock, HirCallee, HirExpr, HirExprKind, HirFormat, HirHole, HirOld, HirStmt, Layout,
+    LocalId, SemanticKind,
 };
 use lilac_resolve::DefId;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
-use crate::body::FnCx;
+use crate::body::{local_expr, FnCx};
 use crate::calls::Called;
+use crate::copying::CopyRules;
 use crate::readonly::{self, borrow};
 use crate::{Checker, Requirement};
 
@@ -564,7 +566,16 @@ impl Checker<'_> {
     fn temporary_owner<'e>(&self, value: &'e HirExpr) -> Option<&'e HirExpr> {
         match &value.kind {
             HirExprKind::RefOf(place) => self.temporary_around(place),
-            HirExprKind::Retype(inner) => self.temporary_owner(inner),
+            HirExprKind::Retype(inner) | HirExprKind::Bind { body: inner, .. } => {
+                self.temporary_owner(inner)
+            }
+            HirExprKind::If { then, els, .. } => {
+                self.temporary_owner(then).or(self.temporary_owner(els))
+            }
+            HirExprKind::Match { arms, els, .. } => arms
+                .iter()
+                .find_map(|arm| self.temporary_owner(&arm.value))
+                .or(self.temporary_owner(els)),
             HirExprKind::Call { callee, args, .. } => {
                 let from = match callee {
                     HirCallee::Func(key) if self.hands_back_self(key.def) => 1,
@@ -589,7 +600,7 @@ impl Checker<'_> {
                 base: Some(base), ..
             } => self.temporary_around(base),
             HirExprKind::Deref(reference) => self.temporary_owner(reference),
-            _ if self.is_handle(place.ty.id) || self.is_scoped(place.ty.id) => None,
+            _ if self.is_handle(place.ty.id) || self.is_mere_view(place.ty) => None,
             _ => Some(place),
         }
     }
@@ -604,8 +615,8 @@ impl Checker<'_> {
     /// such a call or literal borrows by `ref` is extended too
     /// ([`Self::extend_borrowed`]): `view: MemoryView[Int] = make().view()`
     /// keeps the list. So does a reference: `first: ref Int = ref
-    /// make().get(0)`. A temporary in an arm of a value `if` or `match` is
-    /// `E072`.
+    /// make().get(0)`. For a temporary in an arm of a value `if` or `match` see
+    /// [`Self::extend_choice`].
     pub(crate) fn extend_holes(
         &mut self,
         fcx: &mut FnCx,
@@ -614,24 +625,7 @@ impl Checker<'_> {
     ) {
         if let HirExprKind::Format(format) = &mut value.kind {
             for hole in &mut format.holes {
-                let HirExprKind::RefOf(inner) = &mut hole.value.kind else {
-                    continue;
-                };
-                if is_lasting(inner) {
-                    continue;
-                }
-                self.extend_holes(fcx, inner, out);
-                let local: LocalId = fcx.hidden(inner.ty, inner.span);
-                let span = inner.span;
-                let ty = inner.ty;
-                let taken = std::mem::replace(
-                    &mut **inner,
-                    HirExpr::new(ty, span, HirExprKind::Local(local)),
-                );
-                out.push(HirStmt::Let {
-                    local,
-                    value: taken,
-                });
+                self.extend_borrowed(fcx, &mut hole.value, out);
             }
         } else if value.ty.is_ref {
             self.extend_borrowed(fcx, value, out);
@@ -650,10 +644,10 @@ impl Checker<'_> {
                 HirExprKind::Move(inner) | HirExprKind::Retype(inner) => {
                     self.extend_holes(fcx, inner, out);
                 }
-                _ => self.temporary_in_arm(value),
+                _ => self.extend_choice(fcx, value, out),
             }
         } else {
-            self.temporary_in_arm(value);
+            self.extend_choice(fcx, value, out);
         }
     }
 
@@ -704,7 +698,7 @@ impl Checker<'_> {
                 }
             }
             HirExprKind::Retype(inner) => self.extend_borrowed(fcx, inner, out),
-            _ => {}
+            _ => self.extend_choice(fcx, value, out),
         }
     }
 
@@ -728,36 +722,142 @@ impl Checker<'_> {
         }
     }
 
-    /// `E072` for a value `if` or `match` of a scoped value with an arm
-    /// that borrows a temporary: no hidden local can hold it for
-    /// one arm only.
-    fn temporary_in_arm(&mut self, value: &HirExpr) {
-        if matches!(
-            value.kind,
-            HirExprKind::Bind { .. } | HirExprKind::If { .. } | HirExprKind::Match { .. }
-        ) && !value.ty.is_ref
-            && self.is_scoped(value.ty.id)
-            && self.has_temporary_hole(value)
-        {
-            let (message, label, help) = if self.format_writer(value.ty.id).is_some() {
-                (
-                    "a format in an `if` or `match` arm cannot borrow a temporary",
-                    "a hole here ends with the statement",
-                    "declare a local for the value the hole formats, before this one",
-                )
-            } else {
-                (
-                    "a scoped value in an `if` or `match` arm cannot borrow a temporary",
-                    "what it borrows here ends with the statement",
-                    "declare a local for the temporary, before this one",
-                )
-            };
-            let diagnostic = Diagnostic::error(codes::E072, message)
-                .label(value.span, true, label)
-                .help(help);
-            self.emit_involving(diagnostic, &[value.ty.id]);
+    /// A new local that takes the value `if` or `match` `value`, an arm of which
+    /// borrows a temporary, keeps that: a statement before it does the choosing, and
+    /// sets a hidden local for the value and one for each such temporary. The
+    /// ownership pass knows which of them are there.
+    fn extend_choice(&mut self, fcx: &mut FnCx, value: &mut HirExpr, out: &mut Vec<HirStmt>) {
+        let is_kept = if value.ty.is_ref {
+            self.borrows_temporary(value)
+        } else {
+            self.is_scoped(value.ty.id) && self.has_temporary_hole(value)
+        };
+        if !is_choice(value) || !is_kept {
+            return;
+        }
+        let (ty, span) = (value.ty, value.span);
+        let chosen = fcx.hidden(ty, span);
+        let taken = std::mem::replace(value, local_expr(chosen, ty, span));
+        let mut stmts = Vec::new();
+        self.choose(fcx, chosen, taken, out, &mut stmts);
+        out.push(unset(chosen, ty, span));
+        out.append(&mut stmts);
+    }
+
+    /// Sets `chosen` to `value` in `stmts`. What that borrows goes into hidden
+    /// locals that `around` declares, where they outlive the arm.
+    fn choose(
+        &mut self,
+        fcx: &mut FnCx,
+        chosen: LocalId,
+        mut value: HirExpr,
+        around: &mut Vec<HirStmt>,
+        stmts: &mut Vec<HirStmt>,
+    ) {
+        let span = value.span;
+        if !is_choice(&value) {
+            let mut made = Vec::new();
+            self.extend_holes(fcx, &mut value, &mut made);
+            for stmt in made {
+                match stmt {
+                    HirStmt::Let { local, value } if !matches!(value.kind, HirExprKind::Unset) => {
+                        around.push(unset(local, value.ty, value.span));
+                        stmts.push(set(local, value));
+                    }
+                    HirStmt::Let { .. } => around.push(stmt),
+                    _ => stmts.push(stmt),
+                }
+            }
+            stmts.push(set(chosen, value));
+            return;
+        }
+
+        let mut arm = |checker: &mut Self, value: HirExpr| {
+            let span = value.span;
+            let mut stmts = Vec::new();
+            checker.choose(fcx, chosen, value, around, &mut stmts);
+            HirBlock { stmts, span }
+        };
+        match value.kind {
+            HirExprKind::If { cond, then, els } => {
+                let (then, els) = (arm(self, *then), arm(self, *els));
+                stmts.push(HirStmt::If {
+                    cond: *cond,
+                    then,
+                    els,
+                });
+            }
+            HirExprKind::Match {
+                scrutinee,
+                arms,
+                els,
+            } => {
+                let arms = arms.into_iter().map(|value| HirArm {
+                    pattern: value.pattern,
+                    capture: value.capture,
+                    moves: false,
+                    by_ref: value.by_ref,
+                    body: arm(self, value.value),
+                });
+                let arms = arms.collect();
+                stmts.push(HirStmt::Match {
+                    scrutinee: *scrutinee,
+                    arms,
+                    els: arm(self, *els),
+                });
+            }
+            HirExprKind::Bind {
+                mut locals,
+                value,
+                body,
+                ..
+            } => {
+                let mut block = arm(self, *body);
+                let bind = match (locals.pop(), locals.is_empty()) {
+                    (Some(local), true) => HirStmt::Let {
+                        local,
+                        value: *value,
+                    },
+                    (last, _) => {
+                        locals.extend(last);
+                        HirStmt::MultiLet {
+                            locals,
+                            call: *value,
+                        }
+                    }
+                };
+                block.stmts.insert(0, bind);
+                stmts.push(HirStmt::Block(block));
+            }
+            _ => lilac_error::bug!(span, "no choice"),
         }
     }
+
+    /// `E072` when `stmts`, what a condition that captures needs before it, has more
+    /// than declarations: a value `if` has no room for a statement.
+    pub(crate) fn only_declarations(&mut self, stmts: &[HirStmt]) -> bool {
+        let is_declaration =
+            |stmt: &HirStmt| matches!(stmt, HirStmt::Let { .. } | HirStmt::MultiLet { .. });
+        let Some(other) = stmts.iter().find(|stmt| !is_declaration(stmt)) else {
+            return true;
+        };
+        let span = match other {
+            HirStmt::If { cond, .. } => cond.span,
+            HirStmt::Match { scrutinee, .. } => scrutinee.span,
+            HirStmt::Block(block) => block.span,
+            _ => Span::dummy(),
+        };
+        self.diags.emit(
+            Diagnostic::error(
+                codes::E072,
+                "an arm here borrows a temporary, and a capture may point into it",
+            )
+            .label(span, true, "chosen here")
+            .help("give this value a name first: a new local keeps the temporary"),
+        );
+        false
+    }
+
     /// Whether a format value (or any arm of a value `if`/`match` of one,
     /// or a format a scoped value is built from) has a hole that borrows a
     /// temporary, or a scoped value borrows one itself.
@@ -771,8 +871,8 @@ impl Checker<'_> {
         };
         match &value.kind {
             HirExprKind::Format(format) => format.holes.iter().any(|hole| match &hole.value.kind {
-                HirExprKind::RefOf(inner) => !is_lasting(inner),
-                _ => false,
+                HirExprKind::RefOf(inner) if !is_lasting(inner) => true,
+                _ => self.borrows_temporary(&hole.value),
             }),
             HirExprKind::Call { args, .. } => args.iter().any(part),
             HirExprKind::Struct(values) => values.iter().any(part),
@@ -801,7 +901,16 @@ impl Checker<'_> {
                     self.is_scoped(arg.ty.id) && self.has_temporary_hole(arg)
                 }
             }),
-            HirExprKind::Retype(inner) => self.borrows_temporary(inner),
+            HirExprKind::Retype(inner) | HirExprKind::Bind { body: inner, .. } => {
+                self.borrows_temporary(inner)
+            }
+            HirExprKind::If { then, els, .. } => {
+                self.borrows_temporary(then) || self.borrows_temporary(els)
+            }
+            HirExprKind::Match { arms, els, .. } => {
+                arms.iter().any(|arm| self.borrows_temporary(&arm.value))
+                    || self.borrows_temporary(els)
+            }
             _ => false,
         }
     }
@@ -816,9 +925,15 @@ impl Checker<'_> {
             } => self.is_in_temporary(base),
             HirExprKind::Deref(reference) => self.borrows_temporary(reference),
             // A view made from a temporary view borrows what that one does.
-            _ if self.is_scoped(place.ty.id) => self.has_temporary_hole(place),
+            _ if self.is_mere_view(place.ty) => self.has_temporary_hole(place),
             _ => true,
         }
+    }
+
+    /// Whether `ty` is a scoped type with nothing to drop. One that has something may
+    /// own what a view made from it points at.
+    fn is_mere_view(&self, ty: TypeRef) -> bool {
+        self.is_scoped(ty.id) && !CopyRules::default().needs_drop(self, ty)
     }
 }
 
@@ -841,6 +956,31 @@ fn split_parts(parts: &[FStrPart]) -> (Vec<Vec<u8>>, Vec<(&Expr, Span)>) {
         }
     }
     (pieces, holes)
+}
+
+/// Whether `value` is an `if` or `match` value, or what a capture is bound for.
+fn is_choice(value: &HirExpr) -> bool {
+    matches!(
+        value.kind,
+        HirExprKind::Bind { .. } | HirExprKind::If { .. } | HirExprKind::Match { .. }
+    )
+}
+
+/// The declaration of `local`, which gets its value later.
+fn unset(local: LocalId, ty: TypeRef, span: Span) -> HirStmt {
+    HirStmt::Let {
+        local,
+        value: HirExpr::new(ty, span, HirExprKind::Unset),
+    }
+}
+
+/// `local = value`; the ownership pass says what was there.
+fn set(local: LocalId, value: HirExpr) -> HirStmt {
+    HirStmt::Assign {
+        place: local_expr(local, value.ty, value.span),
+        value,
+        old: HirOld::Full,
+    }
 }
 
 /// Whether a place outlives the statement that names it: a local, a

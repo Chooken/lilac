@@ -3626,6 +3626,22 @@ and a recording keeps 16. A `--link-arg` can ask for another kind. A program for
 searches a text 2.7 times slower (0.53 s instead of 0.20 s) and its code twice as large. Now only a build without optimizations does that. In Release a debugger shows
 the variables that the optimizer left.
 
+### A temporary of an arm lasts as long as what borrows it
+
+`print_line(if name == "" then "nobody" else make_name())` read freed memory: the arm made the `String` and a format with its address, dropped the
+`String` at its own end, and then called `print_line`. The same went for every view, format or reference that left an arm of a value `if` or `match`
+and pointed at something made in there. In a new local it was an error (`E072`), as an argument nobody looked.
+
+- **What others do.** C++ keeps [every temporary to the end of the full expression](https://en.cppreference.com/w/cpp/language/lifetime), those in one side of `?:` too, and
+  Clang has a flag for each that says if it is there. Rust drops them [at the end of the arm](https://doc.rust-lang.org/edition-guide/rust-2024/temporary-tail-expr-scope.html),
+  which makes this an error of its borrow checker, and needs [`super let`](https://doc.rust-lang.org/unstable-book/language-features/super-let.html) for what `format_args!` and `pin!` make.
+- **What is here.** Only those that the arm's value may point into last longer, so that locks and large values are still gone when their arm ends. They drop with the statement, if their arm ran:
+  a flag for each, and none where the compiler knows which arm it is. Which ones is decided by the rule that `E080` goes by, so nothing lasts that points at a capture of its arm.
+- **A new local may take one too.** `line: Format = if name == "" then "nobody" else make_name()` was `E072`. The choice is now a statement before the local, with a hidden local for each such temporary.
+- **Still `E072`:** an existing local or an out set to one, and such a choice in the condition of a value `if` that captures.
+- **Three more mistakes** came up. A view into what a scoped temporary owns (`view = make_shelf().view()`, with a list in the shelf) was no error, and pointed at a list that was gone. An arm's capture dropped before the arm's temporaries, so a temporary that reads the capture when it drops read freed memory. And a new local's format whose hole is a
+  reference into a temporary (`$"{make_list().get(0)}"`) pointed at a list that was gone.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied
