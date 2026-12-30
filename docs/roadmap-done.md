@@ -3409,9 +3409,17 @@ away. The answer is a list of places in the text. Nothing else is written again,
   they use when no declaration changes.
 - **What it can't do it says.** A value gets brackets where it needs them, a new name its `using`. A name that would hide
   another one is refused, and so is a function made of statements that leave a loop.
-MEASURED
+- **A thousand changes of each of 17 kinds**, made at random in the 125 files of `tests/standard`: each stayed in its place, to the last space, and its way back led back.
+  Of the 17,034 the compiler accepted 11,566, 2,175 were refused with a reason and 3,293 had problems, which it named. A random value in another one's place seldom fits.
+- **What was accepted compiles.** 1,763 accepted changes of `tests/standard`, The Lost Grammar and Waffle were made, and each project checked as a whole: none was wrong.
+- **How quick.** An edit takes 0.8 ms, and 99 of 100 less than 10. `ask_would_accept` took 0.1 to 1.4 s on average, by the kind of change, on a computer that was
+  busy. A rename takes the longest, since it changes declarations.
 - **VS Code** has "Make a function of this", "Give this a name" and "Turn this `if` around". The first two are only worked out when somebody picks them.
-- **Also:** `self` could be renamed in an editor, which broke the code. The type of a call that is all of an `if`'s condition is known now.
+- **What the random changes found in the compiler and the editor:** a variant in the arms of a `match` was no use of it, so a rename in VS Code left it out and broke the
+  code. `self` and `@from_values` could be renamed. A closure that was the first to use a type ended a build with `check-unused = false`. The type of a
+  call that is all of an `if`'s condition wasn't known.
+- **What it can't see:** when only functions change, a caller that keeps a reference which the function now breaks, and a thread that another function started. The check
+  after the change finds both.
 
 It has run on Windows only.
 
