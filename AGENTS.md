@@ -3273,6 +3273,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 bash scripts/test.sh
 ```
 
+Code under a `cfg` for another system is checked here too, with no linker, by `cargo clippy --workspace --exclude lilac-codegen-llvm
+--exclude lilac-cli --exclude lilac-bindgen --all-targets --target x86_64-unknown-linux-musl -- -D warnings`, and with
+`aarch64-apple-darwin`. A block for `target_env = "gnu"` isn't seen that way: take the condition away for a moment.
+
 The last is `cargo test --workspace` in four groups at once, which takes a third of the time.
 When one group takes much longer than the others, move a test file to another. What the tests
 write goes to `target/test-temp`, which each run empties first.

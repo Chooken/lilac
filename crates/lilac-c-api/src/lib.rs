@@ -10,7 +10,7 @@
 #![allow(unsafe_code)]
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,9 +42,9 @@ fn give_back() {
         const OPTIMIZE_RESOURCES: u32 = 3;
         #[link(name = "kernel32")]
         extern "system" {
-            fn GetProcessHeap() -> *mut c_void;
+            fn GetProcessHeap() -> *mut std::ffi::c_void;
             fn HeapSetInformation(
-                heap: *mut c_void,
+                heap: *mut std::ffi::c_void,
                 class: u32,
                 information: *const OptimizeResources,
                 length: usize,
@@ -73,7 +73,7 @@ fn give_back() {
     #[cfg(target_os = "macos")]
     {
         extern "C" {
-            fn malloc_zone_pressure_relief(zone: *mut c_void, goal: usize) -> usize;
+            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
         }
         // SAFETY: with no zone it is for all of them, and it may be called at any time, from any thread.
         unsafe {
