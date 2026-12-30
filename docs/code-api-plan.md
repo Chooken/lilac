@@ -308,7 +308,7 @@ code.apply(change) else -> why: String {
 | `move_before`, `move_after(node, other)`, `move_first`, `move_last(node, around)` | With its comments |
 | `remove(node)` | With its comments, and with one of the two empty lines around it |
 | `set_comment(node, text)`, `set_documentation(node, text)` | The `//` or `///` lines above it; an empty text takes them away |
-| `invert(node)` | Turns an `if` with an `else` around |
+| `invert(node)` | Turns an `if` with an `else` around: `count > 5` becomes `count <= 5`. A NaN is the one value for which both are false |
 
 ### How others do it
 
@@ -479,3 +479,7 @@ they come along: their word list is a file like any other.
    one) are for a person and not for a formatter.
 2. **A function's words for a card stay in its documentation**, as `/// Card:`. It needs nothing from Lilac, and
    the words are beside what they describe.
+3. **A comparison is turned around by its opposite** (2026-12-30): `count > 5` becomes `count <= 5`, for floats too. A NaN is the exception, the one value for
+   which both are false, and the documentation says so. `not (…)` is left for a type of a program's own that hasn't the other operator.
+4. **What is taken out is called `new_function` and `new_value`** until somebody gives it a name (2026-12-30).
+5. **`ask_rename` is asked of the file**, since a node belongs to one (2026-12-30).

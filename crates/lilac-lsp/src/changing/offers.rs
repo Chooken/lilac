@@ -16,11 +16,9 @@ use lsp_types::{
 };
 use serde_json::{json, Value};
 
+use super::invert;
 use super::text::{is_value, Code};
-use super::{
-    asks_for_failure, edited, extraction, files_read, known_of, stamp, AcceptJob, Edit, Extract,
-    FileChange, Way,
-};
+use super::{edited, extraction, files_read, known_of, stamp, AcceptJob, Extract, FileChange, Way};
 use crate::compile::Job;
 use crate::convert::LineIndex;
 use crate::handlers::file_for;
@@ -135,10 +133,8 @@ fn inversion(
         let start = code.place(*node).0;
         start <= at && at <= code.line_end(start)
     })?;
-    if known.is_some_and(|(retained, file)| asks_for_failure(retained, file, code, node)) {
-        return None;
-    }
-    let change = edited(uri.clone(), code, &[Edit::Invert(node)], None).ok()?;
+    let edit = invert::inversion(known, code, node).ok()?;
+    let change = edited(uri.clone(), code, &[edit], None).ok()?;
     Some(CodeAction {
         title: "Turn this `if` around".to_owned(),
         kind: Some(CodeActionKind::REFACTOR_REWRITE),

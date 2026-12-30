@@ -999,18 +999,12 @@ impl Server {
         let retained = retained
             .map(|retained| &**retained)
             .or(self.project.as_ref());
-        let edits = edits?;
+        let mut edits = edits?;
         let checked = retained
             .and_then(|retained| Some((retained, crate::handlers::file_for(retained, &uri)?)));
-        if let Some((retained, file)) = checked {
-            let fails = |edit: &changing::Edit| match edit {
-                changing::Edit::Invert(node) => {
-                    changing::asks_for_failure(retained, file, &code, *node)
-                }
-                _ => false,
-            };
-            if edits.iter().any(fails) {
-                return Err(changing::ASKS_FOR_FAILURE.to_owned());
+        for edit in &mut edits {
+            if let changing::Edit::Invert(node, _) = *edit {
+                *edit = changing::inversion(checked, &code, node)?;
             }
         }
         let checked = checked

@@ -83,6 +83,10 @@ CodeEdit: structure {
         CodeEdit.with_code("document", node, text)
 
     /// Turns an `if` with an `else` around: the other condition, and the two parts swapped.
+    ///
+    /// `count > 5` becomes `count <= 5`, for every type of number. A type of your own that hasn't
+    /// the other operator gets `not (…)`. A NaN (`Float.NAN`) is the one value for which `x > 5.0`
+    /// and `x <= 5.0` are both false, so for one the `if` goes the other way.
     invert: function (node: readonly Node) CodeEdit => CodeEdit.of("invert", node)
 
     private {

@@ -252,11 +252,11 @@ impl Project {
                     code.kind(node) == NodeKind::If && code.child(node, Part::Else).is_some()
                 };
                 let node = dice.pick(&nodes(&is_it))?;
-                if changing::asks_for_failure(&self.retained, file.id, &code, node) {
-                    return Some(Err(changing::ASKS_FOR_FAILURE.to_owned()));
-                }
                 allowed = Some(whole(node));
-                Edit::Invert(node)
+                match changing::inversion(Some((&self.retained, file.id)), &code, node) {
+                    Ok(edit) => edit,
+                    Err(why) => return Some(Err(why)),
+                }
             }
             "rename" => return self.rename(&code, file, dice),
             _ => return self.extract(kind, &code, file, dice),

@@ -1,4 +1,5 @@
 use super::edits::{change, Edit, Place};
+use super::invert::Opposite;
 use super::text::Code;
 use lilac_tree::{NodeKind, Tree};
 
@@ -476,7 +477,7 @@ fn comments_are_set_and_taken_away() {
 
 #[test]
 fn an_if_turns_around() {
-    let turn = |code: &Code| Edit::Invert(at(code, "if …"));
+    let turn = |code: &Code| Edit::Invert(at(code, "if …"), Opposite::Sign);
     let body = "    if a == b {\n        c()\n    } else {\n        // Not.\n        d()\n    }\n";
     let turned =
         "    if a != b {\n        // Not.\n        d()\n    } else {\n        c()\n    }\n";
@@ -501,6 +502,20 @@ fn an_if_turns_around() {
         "    if a {\n        b()\n    }\n",
         turn,
         "why: It has no `else`",
+    );
+    for (own, other) in [("<", ">="), (">", "<="), ("==", "!=")] {
+        let one = format!("    x = if a + 1 {own} b then c else d\n");
+        let turned = format!("    x = if a + 1 {other} b then d else c\n");
+        check(&one, turn, &turned);
+        check(&turned, turn, &one);
+        let around = |text: &str| text.replace("a + 1", "(a + 1").replace("b then", "b) then");
+        check(&around(&one), turn, &around(&turned));
+    }
+    let with_not = |code: &Code| Edit::Invert(at(code, "if …"), Opposite::Not);
+    check(
+        "    x = if a < b then c else d\n",
+        with_not,
+        "    x = if not (a < b) then d else c\n",
     );
 }
 

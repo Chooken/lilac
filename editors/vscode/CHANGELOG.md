@@ -4,7 +4,7 @@
 
 - "Make a function of this" for selected statements, and "Give this a name" for a selected value. The compiler checks
   the result before it is offered, and says why when it can't be done.
-- "Turn this `if` around" on the first line of an `if` with an `else`.
+- "Turn this `if` around" on the first line of an `if` with an `else`. `count > 5` becomes `count <= 5`; a NaN is the one value for which both are false.
 - Renaming says why a name can't be had: it exists there already, or would hide another one. Links in the documentation are
   renamed too.
 

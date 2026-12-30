@@ -5,6 +5,7 @@
 use lilac_tree::{NodeKind, Part};
 use serde_json::Value;
 
+use super::invert::{opposite_of, Opposite};
 use super::layout::{depth_of, Beside, Lines, What};
 #[cfg(test)]
 use super::text::Changed;
@@ -30,7 +31,7 @@ pub enum Edit {
     Remove(usize),
     Comment(usize, String),
     Document(usize, String),
-    Invert(usize),
+    Invert(usize, Opposite),
 }
 
 /// The longest line of a comment.
@@ -69,7 +70,7 @@ impl Edit {
             "remove" => Self::Remove(node),
             "comment" => Self::Comment(node, code()),
             "document" => Self::Document(node, code()),
-            "invert" => Self::Invert(node),
+            "invert" => Self::Invert(node, Opposite::Sign),
             other => return Err(format!("There is no edit called `{other}`")),
         })
     }
@@ -98,7 +99,7 @@ impl Edit {
             Self::Remove(node) => one(code.remove(*node)),
             Self::Comment(node, text) => one(code.comment(*node, text, false)),
             Self::Document(node, text) => one(code.comment(*node, text, true)),
-            Self::Invert(node) => code.invert(*node),
+            Self::Invert(node, opposite) => code.invert(*node, *opposite),
         }
     }
 }
@@ -895,7 +896,7 @@ impl Code<'_> {
 
     // ---- The other way round ----
 
-    fn invert(&self, node: usize) -> Result<Vec<Vec<Cut>>, String> {
+    fn invert(&self, node: usize, opposite: Opposite) -> Result<Vec<Vec<Cut>>, String> {
         if !matches!(self.kind(node), NodeKind::If | NodeKind::IfValue) {
             return Err("Only an `if` can be turned around".to_owned());
         }
@@ -922,52 +923,76 @@ impl Code<'_> {
             cut.wants[0].is_made = false;
             cut
         };
-        let ways = self.opposites(condition).into_iter().map(|condition_text| {
-            let is_block = self.kind(node) == NodeKind::If;
-            let kind = |part| {
-                if is_block {
-                    Wanted::Node(NodeKind::Block, part)
-                } else {
-                    Wanted::Value(part)
-                }
-            };
-            vec![
-                put(condition, condition_text, Wanted::Value(Part::Condition)),
-                put(body, self.of(other).to_owned(), kind(Part::Body)),
-                put(other, self.of(body).to_owned(), kind(Part::Else)),
-            ]
-        });
+        let ways = self
+            .opposites(condition, opposite)
+            .into_iter()
+            .map(|condition_text| {
+                let is_block = self.kind(node) == NodeKind::If;
+                let kind = |part| {
+                    if is_block {
+                        Wanted::Node(NodeKind::Block, part)
+                    } else {
+                        Wanted::Value(part)
+                    }
+                };
+                vec![
+                    put(condition, condition_text, Wanted::Value(Part::Condition)),
+                    put(body, self.of(other).to_owned(), kind(Part::Body)),
+                    put(other, self.of(body).to_owned(), kind(Part::Else)),
+                ]
+            });
         Ok(ways.collect())
     }
 
     /// What is true when the value `node` isn't.
-    fn opposites(&self, node: usize) -> Vec<String> {
+    fn opposites(&self, node: usize, how: Opposite) -> Vec<String> {
         let own = self.of(node);
         if self.kind(node) == NodeKind::Not {
             if let Some(value) = self.child(node, Part::Value) {
                 return vec![self.of(value).to_owned()];
             }
         }
-        if let (NodeKind::Binary, Some(left), Some(right)) = (
-            self.kind(node),
-            self.child(node, Part::Left),
-            self.child(node, Part::Right),
-        ) {
-            let (from, to) = (self.place(left).1, self.place(right).0);
-            let sign = &self.text[from..to];
-            // `<` has no opposite where a number may be none.
-            let other = match sign.trim() {
-                "==" => Some("!="),
-                "!=" => Some("=="),
-                _ => None,
-            };
-            if let Some(other) = other {
+        let inner = self.unwrapped(node);
+        if let Some((left, sign, right)) = self.comparison(inner).filter(|_| how == Opposite::Sign)
+        {
+            if let Some((other, _)) = opposite_of(sign.trim()) {
                 let sign = sign.replacen(sign.trim(), other, 1);
-                return vec![format!("{}{sign}{}", self.of(left), self.of(right))];
+                let turned = format!("{}{sign}{}", self.of(left), self.of(right));
+                // With the brackets around it, if it has any.
+                let ((start, end), (from, to)) = (self.place(node), self.place(inner));
+                let (before, after) = (&self.text[start..from], &self.text[to..end]);
+                return vec![format!("{before}{turned}{after}")];
             }
+        }
+        if self.kind(node) == NodeKind::Binary {
             return vec![format!("not ({own})")];
         }
         vec![format!("not {own}"), format!("not ({own})")]
+    }
+
+    /// What is in the brackets of `node`, if that is all it is.
+    pub(super) fn unwrapped(&self, node: usize) -> usize {
+        let mut inner = node;
+        while self.kind(inner) == NodeKind::Group {
+            match self.children(inner)[..] {
+                [only] => inner = only,
+                _ => break,
+            }
+        }
+        inner
+    }
+
+    /// The two sides of `node`, and what is between them.
+    pub(super) fn comparison(&self, node: usize) -> Option<(usize, &str, usize)> {
+        if self.kind(node) != NodeKind::Binary {
+            return None;
+        }
+        let (left, right) = (
+            self.child(node, Part::Left)?,
+            self.child(node, Part::Right)?,
+        );
+        let between = &self.text[self.place(left).1..self.place(right).0];
+        Some((left, between, right))
     }
 }
 

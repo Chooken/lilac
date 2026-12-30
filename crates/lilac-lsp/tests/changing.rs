@@ -514,6 +514,62 @@ main: function () nothing {
     assert_eq!(project.problems(&turn("if Lamp.new")), [""; 0]);
 }
 
+/// A comparison becomes its opposite, unless its type has no operator for that.
+#[test]
+fn a_comparison_has_an_opposite_where_its_type_has() {
+    let main = r"using Standard
+
+Rank: structure {
+    place: Int
+
+    @less_than: function (a: Rank, b: Rank) Bool => a.place < b.place
+}
+
+lowest[T]: function (a: T, b: T) lower: T {
+    lower = b
+    if @has_hook(@less_than, function (T, T) Bool) {
+        if a < b {
+            lower = a
+        } else {
+            lower = b
+        }
+    }
+}
+
+main: function () nothing {
+    count: Int = 0
+    speed: Float = 1.5
+    first: Rank = Rank { place = 1 }
+    second: Rank = Rank { place = 2 }
+    if first < second {
+        count = 1
+    } else {
+        count = 2
+    }
+    if speed > 1.0 {
+        count = 3
+    } else {
+        count = 4
+    }
+}
+";
+    let project = Project::start("opposites", main);
+    let turned = |head: &str| {
+        let start = main.find(head).expect("it is there");
+        let line = main[..start].rfind('\n').map_or(0, |line| line + 1);
+        let last = format!("\n{}}}\n", &main[line..start]);
+        let end = start + main[start..].find(&last).expect("its end") + last.len() - 1;
+        let node = project.node(MAIN_FILE, &main[start..end], &main[start..end]);
+        let edit = json!([{ "do": "invert", "node": node }]);
+        let reply = project.ask("lilac/change", MAIN_FILE, &json!({ "edits": edit }));
+        assert_eq!(project.problems(&reply), [""; 0]);
+        project.texts_with(&reply)[MAIN_FILE].clone()
+    };
+    assert!(turned("if speed").contains("if speed <= 1.0 {"));
+    assert!(turned("if first").contains("if not (first < second) {"));
+    assert!(turned("if a <").contains("if not (a < b) {"));
+}
+
 /// A function that starts a thread and then changes what it uses.
 #[test]
 fn a_change_may_not_let_threads_meet() {
@@ -647,8 +703,7 @@ main: function () nothing {
     let found = offers("if count > 5");
     assert_eq!(titles(&found), ["Turn this `if` around"]);
     let text = edited(&found[0]);
-    let turned =
-        "    if not (count > 5) {\n        count = 1\n    } else {\n        count = 0\n    }\n";
+    let turned = "    if count <= 5 {\n        count = 1\n    } else {\n        count = 0\n    }\n";
     assert!(text.contains(turned), "{text}");
     assert!(offers("count: Int").is_empty());
 }
