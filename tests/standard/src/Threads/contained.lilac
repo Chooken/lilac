@@ -180,13 +180,16 @@ test "who waits for a mutex is told" {
     locks: Shared[Locks] = Locks.new()
     holder: ContainedThread[Holder] = ContainedThread[Holder].start(Holder { locks = locks })
 
-    // Until the holder has it.
-    loop if locks.read().mutex.try_lock() -> guard: Sync.MutexGuard[Int] {
-        @move(guard).unlock()
-        sleep(1)
-    }
+    expect_broken_by("holder", {
+        // Until the holder has it. On a busy computer that may be over by now: then this is told
+        // the same.
+        loop if locks.read().mutex.try_lock() -> guard: Sync.MutexGuard[Int] {
+            @move(guard).unlock()
+            sleep(1)
+        }
 
-    expect_broken_by("holder", { locks.read().mutex.lock().value() += 1 })
+        locks.read().mutex.lock().value() += 1
+    })
 }
 
 /// Holds the mutex for a while, so others wait, and dies.
