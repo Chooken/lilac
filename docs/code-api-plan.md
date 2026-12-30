@@ -213,7 +213,8 @@ and the simplest set that was as good on the other half was kept.
 Why these: people name a variable after what it is for, and make it to use it. That a value has the type
 exactly matters less than one would think, since most of what is there does.
 
-How often what stands there is found, when it is asked for as if it weren't. The Lost Grammar wasn't looked at while finding the numbers:
+How often what stands there is found, when it is asked for as if it weren't, for every 12th value. The numbers were found on half of Waffle's
+files, so Waffle's own rows look a little better than they are. The Lost Grammar wasn't looked at while finding them:
 
 | | Asked | First | In the first five | In the first ten |
 |---|---:|---:|---:|---:|
@@ -234,11 +235,11 @@ A function that can fail isn't offered either, since it can't stand there withou
 |---|---:|
 | `ask_fits`, the middle one; 99 of 100 are quicker than | 1.2 ms; 8.6 ms |
 | All places in a file for a dragged value, the slowest file | 8 ms |
-| `ask_meaning` in the compiler, the slowest file | 38 ms |
-| A check, with what it keeps for this; without | 4.8 s; 4.3 s |
+| `ask_meaning` in the compiler, the slowest file | 37 ms |
+| A check, with what it keeps for this; without (the quickest of three) | 4.8 s; 4.3 s |
 | Memory at its highest, with; without | 1,394 MB; 1,353 MB |
 
-The times are from a computer that did other things as well. The very first questions after a check took up to 107 ms.
+The times are from a computer that did other things as well. The slowest `ask_fits` took 107 ms: the first question about a namespace's types looks them all up.
 
 ### Who changes it
 

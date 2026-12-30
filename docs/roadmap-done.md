@@ -3334,10 +3334,12 @@ place, where it is used and who changes it. All of it is what the compiler knows
   and that is said.
 - **99.7% of the 246,911 values in Waffle have a type.** The rest are generic code, and what is no value: file names to embed and
   the numbers of variants. A type that isn't known has a reason in plain words.
-- **What fits is in an order that was measured.** For 8,628 values of Waffle and 3,142 of The Lost Grammar, the list was asked for
-  as if they weren't there. The Lost Grammar had no part in finding the order: a variable there comes first in 69% and
-  among the first five in 92%, a member in 29% and 73%, a call in 23% and 62%.
-- **It takes 1 ms, and 99 of 100 questions less than 9 ms**, each project measured whole. All places for a dragged value in a file are there in 8 ms at most.
+- **What fits is in an order that was measured.** For every 12th value, 8,628 in Waffle and 3,142 in The Lost Grammar, the list was asked for
+  as if it weren't there. The Lost Grammar had no part in finding the order: a variable there comes first in 69% and
+  among the first five in 92%, a member in 29% and 73%, a call in 23% and 62%. That is of what the list has at all: 16% of the
+  calls and 21% of the members aren't in it.
+- **It takes 1 ms, and 99 of 100 questions less than 9 ms**, for 50 answers. The slowest took 107 ms. All places for a dragged value in a
+  file are there in 8 ms at most.
 - **A check takes about 9% longer with it** (0.4 s of 4.5 for all of Waffle) and 41 MB more, of 1,353. A build keeps nothing.
 - **A note leads to its card**: `file.ask_tree_of(text)`, `built.statement_at(line, column)`, `tree.same(node)`.
 - **Waffle's flow tool has all types from it**, on a copy so far, and a card of a function in another file says that function's own words.
