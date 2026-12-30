@@ -119,16 +119,23 @@ impl Tools {
             .args([format!("--mode={mode}"), format!("--target={target}")])
             .arg(format!("--build-dir={}", build.display()))
             .arg(repository().join("tests/standard")));
-        let name = "standard-test";
-        [
-            build.join(target).join(mode).join(name),
-            build.join(target).join(mode).join(format!("{name}.exe")),
-            build.join(mode).join(name),
-            build.join(mode).join(format!("{name}.exe")),
-        ]
-        .into_iter()
-        .find(|path| path.is_file())
-        .expect("the test program")
+        let folder = products(&build, target, mode);
+        ["standard-test", "standard-test.exe"]
+            .map(|name| folder.join(name))
+            .into_iter()
+            .find(|path| path.is_file())
+            .expect("the test program")
+    }
+}
+
+/// Where a build for `target` puts what it makes. One for this machine has no folder of the target's
+/// name.
+fn products(build: &Path, target: &str, mode: &str) -> PathBuf {
+    let folder = build.join(target).join(mode);
+    if folder.is_dir() {
+        folder
+    } else {
+        build.join(mode)
     }
 }
 
@@ -1082,10 +1089,8 @@ fn damaged_files_do_no_harm() {
             files.push(program);
         }
     }
-    let object = tools
-        .dir
-        .join("aarch64-apple-darwin/aarch64-apple-darwin/debug/obj/small.o");
-    files.push(object);
+    let mac = "aarch64-apple-darwin";
+    files.push(products(&tools.dir.join(mac), mac, "debug").join("obj/small.o"));
     let damage = tools.program("damage");
     let said = run(Command::new(damage).arg("250").args(&files));
     assert_eq!(said.lines().count(), files.len(), "{said}");
