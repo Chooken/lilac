@@ -180,6 +180,9 @@ join: function (thread: Thread) error: Optional[Error] {
 /// and `join` then finds it finished. The rest of the program goes on. Only
 /// for a thread from `spawn`.
 exit_thread: function () never {
+    if @atomic_load_relaxed_native(ref thread_noters) != 0x0 {
+        note_thread_ends()
+    }
     if CAN_CHECK {
         note_ended_thread()
     }
@@ -292,7 +295,13 @@ private {
     /// `entry(argument)`.
     thread_start: export "lilac_thread_start" function (start: ref unknown) result: ref unknown {
         block: ref StartBlock = start as ref StartBlock
+        if @atomic_load_relaxed_native(ref thread_noters) != 0x0 {
+            note_thread_begins()
+        }
         block.entry(block.argument)
+        if @atomic_load_relaxed_native(ref thread_noters) != 0x0 {
+            note_thread_ends()
+        }
         if CAN_CHECK {
             @atomic_sub_native(ref live_threads, 0x1)
         }

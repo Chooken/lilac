@@ -34,6 +34,7 @@ use_recorder: function (recorder: SharedRecorder) nothing {
     me.functions = @ptr_to_address(ref host_functions as ref unknown)
     me.noting_waits = @ptr_to_address(ref noting_waits as ref unknown)
     me.noters = @ptr_to_address(ref noters as ref unknown)
+    me.thread_noters = @ptr_to_address(ref thread_noters as ref unknown)
 
     list.lock.lock_briefly()
     me.next = list.first
@@ -120,11 +121,15 @@ private {
         functions: @bit_native
         noters: @bit_native
 
+        /// Whom threads tell that they begin and end, 0 for nobody.
+        thread_noters: @bit_native
+
         NONE: RecordingFacts => RecordingFacts {
             recording = 0x0
             noting_waits = 0x0
             functions = 0x0
             noters = 0x0
+            thread_noters = 0x0
         }
     }
 
@@ -143,6 +148,7 @@ private {
         /// allocators is noted by those.
         noting_waits: @bit_native
         noters: @bit_native
+        thread_noters: @bit_native
     }
 
     connected_libraries: RecorderList
@@ -181,6 +187,10 @@ private {
             @address_to_ptr(library.noting_waits) as ref @bit32,
             told.noting_waits
         )
+        @atomic_store_release_native(
+            @address_to_ptr(library.thread_noters) as ref @bit_native,
+            told.thread_noters
+        )
     }
 
     /// Tells the libraries that the program's recording is `number`, 0 for none.
@@ -194,6 +204,8 @@ private {
                 if number == 0x0 then 0x0 else @atomic_load_relaxed_32(ref noting_waits)
             functions = @ptr_to_address(ref recorder_functions as ref unknown)
             noters = @atomic_load_relaxed_native(ref noters)
+            thread_noters =
+                if number == 0x0 then 0x0 else @atomic_load_relaxed_native(ref thread_noters)
         }
 
         library: @bit_native = list.first

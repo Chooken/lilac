@@ -29,12 +29,14 @@ private {
     SECTION_SAMPLER: Byte => 14
     SECTION_ALLOCATIONS: Byte => 15
     SECTION_THREAD_ALLOCATIONS: Byte => 16
+    SECTION_WORK: Byte => 17
 
     write_profile: function (out: Io.Writer, cost: Float) nothing else error: Io.Error {
         // First, so that what writing the rest needs isn't in it.
         _quiet: Quiet = Quiet.begin()
         memory: MemoryReport = look_at_memory()
         allocations: AllocationReport = take_allocations()
+        work: WorkReport = WorkReport.take()
         snapshot: Snapshot = Snapshot.take()
         file: ProfileWriter = ProfileWriter { out = out, body = Bytes.ByteWriter.new() }
         out.write_bytes("LILACPRF") else fail
@@ -83,6 +85,9 @@ private {
 
         write_thread_allocations(ref file.body, allocations)
         file.end_section(SECTION_THREAD_ALLOCATIONS) else fail
+
+        write_work(ref file.body, work)
+        file.end_section(SECTION_WORK) else fail
 
         write_memory(ref file.body, memory)
         file.end_section(SECTION_MEMORY) else fail
@@ -266,6 +271,36 @@ private {
             out.int(thread.given_back_elsewhere)
             index += 1
         }
+    }
+
+    write_work: function (out: ref Bytes.ByteWriter, work: readonly WorkReport) nothing {
+        out.int(work.lasted)
+        out.int(work.cores)
+        write_done(ref out, work.program)
+        out.int(work.profiler.get_or(-1))
+        out.int(work.more_count)
+        write_done(ref out, work.more)
+        out.count(work.threads.get_count())
+
+        index: Int = 0
+        loop if index < work.threads.get_count() {
+            thread: readonly ThreadWork = ref work.threads.read(index)
+            // The number, as section 4 has it.
+            out.uint32((thread.track + 1).to_uint32_wrapping())
+            out.text(thread.name)
+            out.byte(if thread.has_ended then 1 else 0)
+            write_done(ref out, thread.work)
+            index += 1
+        }
+    }
+
+    /// -1 for what the system doesn't say.
+    write_done: function (out: ref Bytes.ByteWriter, work: readonly WorkDone) nothing {
+        out.int(work.worked.get_or(-1))
+        out.int(work.page_faults.get_or(-1))
+        out.int(work.disk_faults.get_or(-1))
+        out.int(work.lost_core.get_or(-1))
+        out.int(work.waited_for_core.get_or(-1))
     }
 
     write_memory: function (out: ref Bytes.ByteWriter, memory: readonly MemoryReport) nothing {

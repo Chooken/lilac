@@ -32,11 +32,21 @@ fn plugin(amount: u32) -> String {
 /// longer than a few samples.
 const MEASURES: &str = r#"using Standard
 using Standard.Profiling as Profiling
+using Standard.Threads
 
 value: thread_local Float = 1.5
 
+Helper: structure {
+    run: function (self) nothing {
+        set_name("the helper of the NAME one")
+        end: Int = Profiling.now() + 1000000
+        loop if Profiling.now() < end {}
+    }
+}
+
 work: export function () nothing {
     Profiling.begin_frame()
+    Thread[Helper].start(Helper {}).join()
     _part: Profiling.Part = Profiling.measure("the NAME one")
     Profiling.count("NAME", 7)
     end: Int = Profiling.now() + 100000000
@@ -162,6 +172,14 @@ main: function () nothing {
         }
     })
 
+    // A thread that a library starts says what it did when it ends, like the program's own.
+    helpers: Int = 0
+    recording.work().threads.view().for_each((thread) {
+        if thread.name.contains("the helper of the") and thread.has_ended {
+            helpers += 1
+        }
+    })
+    check(helpers == calls, "what the libraries' threads did")
     check(first == first_calls and other == calls - first_calls, "every part of the libraries")
     check(inside == calls, "all of them inside the program's parts")
     check(timeline.frames.get_count() == calls, "a frame each time")

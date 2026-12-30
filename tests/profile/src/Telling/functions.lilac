@@ -39,6 +39,7 @@ with_samples: function (
         timeline = timeline
         memory = .None
         allocations = Profiling.AllocationReport.NONE
+        work = .None
         is_whole = true
     }
 }

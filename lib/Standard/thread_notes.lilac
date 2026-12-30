@@ -1,0 +1,35 @@
+// What each thread tells a recording: that it begins, and right before it ends what it did all in all,
+// since nobody can ask for that later. Like `notes.lilac`, all of it is private to `Standard`: `Os` tells,
+// and `Profiling` says where. Whoever tells asks `thread_noters` where it stands, so that a program which
+// never records has nothing of it.
+
+private {
+    /// The address of the `ThreadNoters` to tell, 0 while nobody records. A library that records with its
+    /// program has the program's.
+    thread_noters: @bit_native = 0x0
+
+    /// What `Profiling` does when it is told, on the thread that it is about.
+    ThreadNoters: structure {
+        begins: ref function () nothing
+        ends: ref function () nothing
+    }
+
+    note_thread_begins: function () nothing {
+        address: @bit_native = @atomic_load_acquire_native(ref thread_noters)
+
+        // The recording may have ended just now.
+        if address != 0x0 {
+            told: ref ThreadNoters = @address_to_ptr(address) as ref ThreadNoters
+            told.begins()
+        }
+    }
+
+    note_thread_ends: function () nothing {
+        address: @bit_native = @atomic_load_acquire_native(ref thread_noters)
+
+        if address != 0x0 {
+            told: ref ThreadNoters = @address_to_ptr(address) as ref ThreadNoters
+            told.ends()
+        }
+    }
+}

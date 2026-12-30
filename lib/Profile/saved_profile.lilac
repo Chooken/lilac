@@ -28,6 +28,8 @@ SavedProfile: structure {
     memory: Optional[Profiling.MemoryReport]
     /// Who allocated what. Empty unless the recording asked for it.
     allocations: Profiling.AllocationReport
+    /// How much each thread worked, and the page faults. None in a file that an older version wrote.
+    work: Optional[Profiling.WorkReport]
     /// Whether the file has its end.
     is_whole: Bool
 
@@ -57,11 +59,18 @@ SavedProfile: structure {
         allocations: Profiling.AllocationReport = sections.allocations
         maker.find_tracks(ref allocations.threads)
 
+        work: Optional[Profiling.WorkReport] = sections.work
+
+        if work.get_ref() -> report: ref Profiling.WorkReport {
+            maker.find_workers(ref report.threads)
+        }
+
         profile = SavedProfile {
             program = sections.program
             timeline = maker.finish()
             memory = sections.memory
             allocations = @move(allocations)
+            work = @move(work)
             is_whole = sections.is_whole
         }
     }

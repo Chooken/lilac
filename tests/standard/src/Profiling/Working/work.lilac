@@ -1,0 +1,364 @@
+// How much each thread worked, by the system's own count: threads that do something known.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads
+
+/// Works until so much time went by, and says how long that was. With other programs beside it, a
+/// thread has a core for less than that.
+Busy: structure {
+    name: String
+    millis: Int
+    elapsed: Int
+
+    run: function (self) nothing {
+        set_name($"{self.name}")
+        began: Int = Profiling.now()
+
+        loop if self.elapsed < self.millis * 1000000 {
+            self.elapsed = Profiling.now() - began
+        }
+    }
+}
+
+busy: function (name: String, millis: Int) Busy =>
+    Busy { name = name, millis = millis, elapsed = 0 }
+
+work_named: function (
+    report: readonly Profiling.WorkReport,
+    name: String
+) found: Profiling.ThreadWork {
+    index: Int = 0
+    loop if index < report.threads.get_count() {
+        if report.threads.read(index).name == name {
+            found = report.threads.read(index)
+            return
+        }
+
+        index += 1
+    }
+
+    @panic($"no thread is called {name}:\n{report}")
+}
+
+/// What the threads did is part of what the program did.
+check_sums: function (report: readonly Profiling.WorkReport) nothing {
+    worked: Int = report.more.worked.get_or(0) + report.profiler.get_or(0)
+
+    report.threads.view().for_each((thread) {
+        worked += thread.work.worked.get_or(0)
+    })
+
+    // The two are asked one after the other, and macOS counts the program's in microseconds.
+    expect_with(
+        worked <= report.program.worked.get_or_panic() + 2000000,
+        $"threads have {worked}:\n{report}"
+    )
+}
+
+test "a thread that works has a core for as long as it worked, also when it is over" {
+    recording: Profiling.Recording = Profiling.start()
+    is_right: Bool = false
+
+    // Other programs may take the core for a while: then again.
+    tries: Int = 0
+    loop if tries < 50 and not is_right {
+        name: String = $"busy {tries}"
+        thread: Thread[Busy] = Thread[Busy].start(busy(name, 30))
+        elapsed: Int = thread.join().elapsed
+        report: Profiling.WorkReport = recording.work()
+        work: Profiling.ThreadWork = work_named(report, name)
+        expect(work.has_ended)
+
+        worked: Int = work.work.worked.get_or_panic()
+        // It began before it looked at the clock, by a little, and the length of a tick is measured.
+        expect_with(worked < elapsed + elapsed / 20 + 3000000, $"{worked} of {elapsed}")
+        check_sums(report)
+        is_right = worked > elapsed - elapsed / 10
+        tries += 1
+    }
+
+    expect_with(is_right, $"never nine of ten:\n{recording.work()}")
+}
+
+Sleeper: structure {
+    run: function (self) nothing {
+        set_name("sleeper")
+        sleep(100)
+    }
+}
+
+test "a thread that sleeps doesn't work, and doesn't lose its core for that" {
+    recording: Profiling.Recording = Profiling.start()
+    thread: Thread[Sleeper] = Thread[Sleeper].start(Sleeper {})
+    thread.join()
+
+    after: Profiling.ThreadWork = work_named(recording.work(), "sleeper")
+    expect(after.has_ended)
+    expect(after.work.worked.get_or_panic() < 20000000)
+    expect(after.work.lost_core.get_or(0) < 20)
+}
+
+/// Writes to pages that nobody used yet. A little at a time, since Linux may give two megabytes at once.
+Toucher: structure {
+    run: function (self) nothing {
+        set_name("toucher")
+
+        index: Int = 0
+        loop if index < 100 {
+            pages: ref unknown = Os.map_pages(0x10000) else {
+                @panic("no memory")
+            }
+
+            at: @bit_native = 0x0
+            loop if at != 0x10000 {
+                @store_u8(pages as ref @bit8, at, 0x1)
+                at = @i_add_native(at, @builtin.Target.page_size)
+            }
+
+            index += 1
+        }
+    }
+}
+
+test "a thread that goes on has done something until now" {
+    recording: Profiling.Recording = Profiling.start()
+    thread: Thread[Busy] = Thread[Busy].start(busy("going on", 300))
+
+    seen: Int = 0
+    // It gets its name and its core when there is one.
+    loop if seen == 0 {
+        recording.work().threads.view().for_each((each) {
+            if each.name == "going on" {
+                expect(not each.has_ended or thread.is_finished())
+                seen = each.work.worked.get_or_panic()
+            }
+        })
+    }
+
+    thread.join()
+    expect(work_named(recording.work(), "going on").work.worked.get_or_panic() >= seen)
+}
+
+test "each page that is used for the first time is a page fault" {
+    pages: Int = 100 * 0x10000 / (@builtin.Target.page_size as Int)
+    recording: Profiling.Recording = Profiling.start()
+    before: Int = recording.work().program.page_faults.get_or_panic()
+    Thread[Toucher].start(Toucher {}).join()
+    report: Profiling.WorkReport = recording.work()
+    faults: Int = report.program.page_faults.get_or_panic() - before
+    expect_with(faults >= pages, $"{faults} for {pages} pages")
+
+    if work_named(report, "toucher").work.page_faults.get() -> own: Int {
+        expect_with(own >= pages, $"{own} for {pages} pages")
+        expect(own <= report.program.page_faults.get_or_panic())
+    }
+}
+
+/// Numbers of a thread or a program, by whether they are there.
+check_known: function (
+    work: Profiling.WorkDone,
+    faults: Bool,
+    disk: Bool,
+    lost: Bool
+) nothing {
+    expect(work.worked.is_some())
+    expect_equal(work.page_faults.is_some(), faults)
+    expect_equal(work.disk_faults.is_some(), disk)
+    expect_equal(work.lost_core.is_some(), lost)
+}
+
+test "what a system doesn't say is none" {
+    recording: Profiling.Recording = Profiling.start()
+    Thread[Busy].start(busy("over", 1)).join()
+    report: Profiling.WorkReport = recording.work()
+    ended: Profiling.WorkDone = work_named(report, "over").work
+
+    if @builtin.Target.os == .Windows {
+        check_known(report.program, true, false, false)
+        check_known(ended, false, false, false)
+        expect(report.program.waited_for_core.is_none() and ended.waited_for_core.is_none())
+        expect(String.new($"{report}").contains(
+            "doesn't say how often its threads lost their core"
+        ))
+        expect(String.new($"{report}").contains("doesn't say how many read from a disk"))
+    } else if @builtin.Target.os == .Linux {
+        check_known(report.program, true, true, true)
+        check_known(ended, true, true, true)
+        expect(String.new($"{report}").contains("lost its core"))
+    } else {
+        check_known(report.program, true, true, false)
+        check_known(ended, false, false, false)
+        expect(report.program.waited_for_core.is_some() and ended.waited_for_core.is_none())
+        expect(String.new($"{report}").contains("for a free core"))
+    }
+}
+
+test "with more threads than cores, somebody loses one" {
+    recording: Profiling.Recording = Profiling.start()
+    cores: Int = Os.available_parallelism()
+    group: ThreadGroup[Busy] = ThreadGroup[Busy].new()
+
+    index: Int = 0
+    loop if index < cores * 3 {
+        group.start(busy($"one of many {index}", 200))
+        index += 1
+    }
+
+    group.join()
+    report: Profiling.WorkReport = recording.work()
+    check_sums(report)
+    // No more than there are.
+    expect(report.cores_used().get_or_panic() < cores as Float * 1.05)
+    expect(report.worked_elsewhere().get_or_panic() < report.program.worked.get_or_panic() / 10)
+
+    if @builtin.Target.os == .Linux {
+        lost: Int = 0
+        report.threads.view().for_each((thread) {
+            lost += thread.work.lost_core.get_or_panic()
+        })
+
+        expect_with(lost > 0, $"{report}")
+        expect(report.program.lost_core.get_or_panic() >= lost)
+
+        // Where the kernel counts it, two of three threads waited at any time.
+        first: Profiling.ThreadWork = work_named(report, "one of many 0")
+
+        if first.work.waited_for_core.get() -> waited: Int {
+            expect_with(waited > 0, $"{report}")
+        }
+    }
+
+    if @builtin.Target.os == .MacOs {
+        expect_with(report.program.waited_for_core.get_or_panic() > 0, $"{report}")
+    }
+}
+
+/// Is gone at once.
+Short: structure {
+    run: function (self) nothing {}
+}
+
+test "of thousands of threads the rest is one sum" {
+    recording: Profiling.Recording = Profiling.start()
+
+    round: Int = 0
+    loop if round < 50 {
+        group: ThreadGroup[Short] = ThreadGroup[Short].new()
+
+        index: Int = 0
+        loop if index < 100 {
+            group.start(Short {})
+            index += 1
+        }
+
+        group.join()
+        round += 1
+    }
+
+    report: Profiling.WorkReport = recording.work()
+    ended: Int = 0
+    report.threads.view().for_each((thread) {
+        ended += if thread.has_ended then 1 else 0
+    })
+
+    expect_equal(ended, 4096)
+    expect_equal(report.more_count, 5000 - 4096)
+    expect(report.more.worked.get_or_panic() > 0)
+    check_sums(report)
+    expect(String.new($"{report}").contains("904 more that ended"))
+}
+
+test "what was before the recording doesn't count" {
+    Thread[Busy].start(busy("before", 60)).join()
+    began: Int = Profiling.now()
+    loop if Profiling.now() - began < 60000000 {}
+
+    recording: Profiling.Recording = Profiling.start()
+    report: Profiling.WorkReport = recording.work()
+    // Both would have 60 more.
+    expect_with(report.program.worked.get_or_panic() < 40000000, $"{report}")
+    expect_with(report.threads.get(0).work.worked.get_or_panic() < 40000000, $"{report}")
+}
+
+test "the thread that takes samples is the profiler's own" {
+    if not Os.CAN_LOOK {
+        return
+    }
+
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    track: Int = -1
+
+    // On a full computer the profiler waits for its first turn like everybody: then again.
+    tries: Int = 0
+    loop if tries < 50 and track < 0 {
+        Thread[Busy].start(busy($"sampled {tries}", 50)).join()
+        track = work_named(recording.work(), $"sampled {tries}").track
+        tries += 1
+    }
+
+    // Its number in the timeline.
+    report: Profiling.WorkReport = recording.work()
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_with(track >= 0, $"{report}")
+    expect_equal(timeline.tracks.get(track).name, $"sampled {tries - 1}")
+    expect_with(report.profiler.get_or(0) > 0, $"{report}")
+    expect(String.new($"{report}").contains("was the profiler's"))
+}
+
+/// Ends in the middle of what it does.
+Failing: structure {
+    run: function (self) nothing {
+        set_name("failing")
+        began: Int = Profiling.now()
+        loop if Profiling.now() - began < 5000000 {}
+        @panic("on purpose")
+    }
+}
+
+test "a thread that ends with a panic has said what it did" {
+    recording: Profiling.Recording = Profiling.start()
+
+    if ContainedThread[Failing].start(Failing {}).join() -> _job: Failing {
+        @panic("it didn't panic")
+    }
+
+    work: Profiling.ThreadWork = work_named(recording.work(), "failing")
+    expect(work.has_ended)
+    expect(work.work.worked.get_or_panic() > 0)
+}
+
+/// Comes and goes, while recordings do.
+Restless: structure {
+    run: function (self) nothing {
+        index: Int = 0
+        loop if index < 200 {
+            Thread[Short].start(Short {}).join()
+            index += 1
+        }
+    }
+}
+
+test "recordings begin and end while threads do" {
+    group: ThreadGroup[Restless] = ThreadGroup[Restless].new()
+
+    index: Int = 0
+    loop if index < 6 {
+        group.start(Restless {})
+        index += 1
+    }
+
+    round: Int = 0
+    loop if round < 40 {
+        recording: Profiling.Recording = Profiling.start()
+        check_sums(recording.work())
+        round += 1
+    }
+
+    group.join()
+}

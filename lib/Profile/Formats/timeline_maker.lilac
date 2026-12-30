@@ -135,6 +135,14 @@ TimelineMaker: structure {
         })
     }
 
+    /// The same for what each thread worked. One that has no number is in no track.
+    find_workers: function (self, threads: ref List[Profiling.ThreadWork]) nothing {
+        threads.for_each((thread) {
+            thread.track = if thread.track == 0 then -1
+                else self.track_of(thread.track.to_uint32_wrapping())
+        })
+    }
+
     private {
         read_records: function (
             self,

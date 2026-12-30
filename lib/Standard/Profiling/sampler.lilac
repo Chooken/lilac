@@ -223,6 +223,7 @@ private {
         Os.hurry_this_thread()
         timer: Os.PaceTimer = Os.PaceTimer.new()
         me: @bit64 = Os.current_thread_id()
+        @atomic_store_relaxed_64(ref profilers_thread as ref unknown as ref @bit64, me)
 
         // It is none of the threads that a recording has.
         state.recording = current_recording()
@@ -246,6 +247,8 @@ private {
             wait_until(timer, next)
             sampler().use.lasted = now() - began
         }
+
+        @atomic_store_relaxed_64(ref profilers_thread as ref unknown as ref @bit64, 0x0)
     }
 
     vary: function (interval: Int) varied: Int {

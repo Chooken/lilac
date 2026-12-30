@@ -1,0 +1,136 @@
+// How much each thread worked, read again from a file.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+
+expect_same: function (read: Profiling.WorkDone, ours: Profiling.WorkDone) nothing {
+    expect_equal(read.page_faults.is_some(), ours.page_faults.is_some())
+    expect_equal(read.disk_faults.is_some(), ours.disk_faults.is_some())
+    expect_equal(read.lost_core.is_some(), ours.lost_core.is_some())
+    expect_equal(read.waited_for_core.is_some(), ours.waited_for_core.is_some())
+    // It is asked again each time, and the length of a tick measured.
+    expect(read.worked.get_or_panic() <= ours.worked.get_or_panic() * 21 / 20 + 1000000)
+}
+
+test "what the threads worked is that of the recording" {
+    recording: Profiling.Recording = record_something()
+    bytes: List[Byte] = save(recording)
+    ours: Profiling.WorkReport = recording.work()
+    profile: SavedProfile = read_back(bytes)
+    read: Profiling.WorkReport = profile.work.get_or_panic()
+
+    expect_equal(read.cores, ours.cores)
+    expect(read.lasted > 0 and read.lasted <= ours.lasted)
+    expect_same(read.program, ours.program)
+    expect_equal(read.more_count, 0)
+    expect(read.profiler.is_none())
+    is_found: Bool = false
+
+    read.threads.view().for_each((thread) {
+        if thread.has_ended {
+            expect_equal(thread.name, "the other")
+            expect_equal(profile.timeline.tracks.read(thread.track).name, "the other")
+            is_found = true
+        }
+    })
+
+    expect(is_found)
+}
+
+numbers: function (out: ref ByteWriter, work: List[Int]) nothing {
+    work.view().for_each((number) {
+        out.int(number)
+    })
+}
+
+/// A profile of two threads. `lost` is how often the second one lost its core.
+make_work: function (thread: Uint32, lost: Int) bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    out.uint64(0x46525043414C494C)
+    out.uint32(1)
+
+    threads: ByteWriter = ByteWriter.new()
+    threads.count(1)
+    threads.uint32(1)
+    threads.text("main")
+    section(ref out, 4, @move(threads))
+
+    work: ByteWriter = ByteWriter.new()
+    work.int(2000000000)
+    work.int(4)
+    numbers(ref work, List[Int] { 3000000000, 900, 2, 40, -1 })
+    work.int(-1)
+    work.int(1)
+    numbers(ref work, List[Int] { 100000000, -1, -1, 0, -1 })
+    work.count(2)
+    work.uint32(thread)
+    work.text("main")
+    work.byte(0)
+    numbers(ref work, List[Int] { 2000000000, 800, 2, -1, -1 })
+    work.uint32(0)
+    work.text("")
+    work.byte(1)
+    numbers(ref work, List[Int] { 800000000, 100, 0, lost, -1 })
+    section(ref out, 17, @move(work))
+    section(ref out, 7, ByteWriter.new())
+    bytes = out.bytes
+}
+
+test "a made up file says who worked, and what nobody knows" {
+    profile: SavedProfile = read_back(make_work(1, 40))
+    report: Profiling.WorkReport = profile.work.get_or_panic()
+    expect_equal(report.threads.get(0).track, 0)
+    expect_equal(report.threads.get(1).track, -1)
+    expect_equal(report.worked_elsewhere().get_or_panic(), 100000000)
+
+    expect_text(
+        $"{report}",
+        "The program worked 3.00 s in 2.00 s, 1.50 of 4 cores on average\n900 page faults, 2 of them read from a disk\nIts threads lost their core 40 times\n\nthread                          worked     page faults       from disk   lost its core\nmain                            2.00 s             800               2         unknown\nwithout a name (ended)       800.00 ms             100               0              40\n1 more that ended            100.00 ms         unknown         unknown               0\n100.00 ms more in threads that ended and said nothing\n"
+    )
+}
+
+test "a file from before has no such numbers, and one below -1 is damage" {
+    before: ByteWriter = ByteWriter.new()
+    before.uint64(0x46525043414C494C)
+    before.uint32(1)
+    section(ref before, 7, ByteWriter.new())
+    expect(read_back(before.bytes).work.is_none())
+
+    expect(refuses(make_work(1, -2)))
+    // A thread that the file doesn't list is one of the others.
+    expect_equal(
+        read_back(make_work(9, 1)).work.get_or_panic().threads.get(0).track,
+        1
+    )
+}
+
+test "damaged work gives a report or an error" {
+    bytes: List[Byte] = make_work(1, 40)
+    read: Int = 0
+
+    index: Int = 0
+    loop if index < bytes.get_count() {
+        kept: Byte = bytes.get(index)
+
+        List[Byte] { 0, 1, 127, 128, 255 }.view().for_each((byte) {
+            bytes.get(index) = byte
+
+            if SavedProfile.of_bytes(bytes) -> profile: SavedProfile {
+                if profile.work.get() -> report: Profiling.WorkReport {
+                    text: String = $"{report}"
+                    expect(text.contains("\n"))
+                    read += 1
+                }
+            }
+        })
+
+        bytes.get(index) = kept
+        index += 1
+    }
+
+    expect(read > 100)
+}

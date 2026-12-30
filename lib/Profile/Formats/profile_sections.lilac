@@ -54,6 +54,8 @@ ProfileSections: structure {
     files: Optional[List[Profiling.CodeFile]]
     sampler: Profiling.SamplerUse
     allocations: Profiling.AllocationReport
+    /// None in a file from before there was such a section.
+    work: Optional[Profiling.WorkReport]
     is_whole: Bool
 
     read: function (
@@ -78,6 +80,7 @@ ProfileSections: structure {
                 left_out = 0
             }
             allocations = Profiling.AllocationReport.NONE
+            work = .None
             is_whole = false
         }
 
@@ -219,6 +222,10 @@ ProfileSections: structure {
                 }
                 16 => {
                     self.allocations.threads = read_thread_allocations(ref input) else fail
+                }
+                17 => {
+                    work: Profiling.WorkReport = read_work(ref input) else fail
+                    self.work = .Some(work)
                 }
             } else {}
         }
@@ -622,6 +629,80 @@ private {
                 given_back_bytes = given_back_bytes
                 given_back_elsewhere = given_back_elsewhere
             })
+        }
+    }
+
+    /// The tracks are the numbers of the threads until `TimelineMaker` knows them.
+    read_work: function (
+        input: ref ByteReader
+    ) report: Profiling.WorkReport else error: ByteError {
+        lasted: Int = read_number(ref input) else fail
+        cores: Int = read_number(ref input) else fail
+        program: Profiling.WorkDone = read_done(ref input) else fail
+        profiler: Optional[Int] = read_said(ref input) else fail
+        more_count: Int = read_number(ref input) else fail
+        more: Profiling.WorkDone = read_done(ref input) else fail
+
+        report = Profiling.WorkReport {
+            lasted = lasted
+            cores = cores
+            program = program
+            profiler = profiler
+            threads = List[Profiling.ThreadWork].new()
+            more_count = more_count
+            more = more
+        }
+
+        // Each has 46 bytes at least, and a number 48 bits, so their sum is a number for any file that fits
+        // in memory.
+        left: Int = input.count(46) else fail
+        loop if left > 0 {
+            left -= 1
+            number: Uint32 = input.uint32() else fail
+            name: String = input.text() else fail
+            has_ended: Bool = input.bool() else fail
+            work: Profiling.WorkDone = read_done(ref input) else fail
+
+            report.threads.add(Profiling.ThreadWork {
+                track = number.to_int_wrapping()
+                name = name
+                has_ended = has_ended
+                work = work
+            })
+        }
+    }
+
+    read_done: function (
+        input: ref ByteReader
+    ) work: Profiling.WorkDone else error: ByteError {
+        worked: Optional[Int] = read_said(ref input) else fail
+        page_faults: Optional[Int] = read_said(ref input) else fail
+        disk_faults: Optional[Int] = read_said(ref input) else fail
+        lost_core: Optional[Int] = read_said(ref input) else fail
+        waited_for_core: Optional[Int] = read_said(ref input) else fail
+
+        work = Profiling.WorkDone {
+            worked = worked
+            page_faults = page_faults
+            disk_faults = disk_faults
+            lost_core = lost_core
+            waited_for_core = waited_for_core
+        }
+    }
+
+    /// A number that counts something, or -1 where the system didn't say it.
+    read_said: function (
+        input: ref ByteReader
+    ) number: Optional[Int] else error: ByteError {
+        place: Int = input.get_place()
+        read: Int = read_amount(ref input) else fail
+        number = .None
+
+        if read >= 0 {
+            number = .Some(read)
+        } else if read != -1 {
+            error = ByteError { at = place, problem = .BadNumber }
+            fail
         }
     }
 

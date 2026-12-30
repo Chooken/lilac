@@ -95,6 +95,9 @@ MADV_WILLNEED: @bit32 => 0x3
 MADV_DONTNEED: @bit32 => 0x4
 MADV_FREE: @bit32 => 0x5
 
+// `getrusage`: whose.
+RUSAGE_SELF: @bit32 => 0x0
+
 // Clocks.
 CLOCK_REALTIME: @bit32 => 0x0
 CLOCK_MONOTONIC_RAW: @bit32 => 0x4

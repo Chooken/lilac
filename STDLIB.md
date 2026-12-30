@@ -211,6 +211,8 @@ Where a program's time goes, by names that you give.
 - **`bytes_per_allocation_sample`** has it note who allocates: one allocation in about so many bytes, or each one for 1. **`recording.allocations()`** is an
   `AllocationReport`: an `AllocationSite` for each place and type, with how much was taken, what is still there, how long it lived and how much of it was
   never written, a `ThreadAllocations` for each thread, and a `LifeGroup` for each length of life. `since` says what changed.
+- **`recording.work()`** says how long each thread had a core, the page faults, and how often a thread lost its core, as the system counts it: a `WorkReport` of `ThreadWork`s, each with a `WorkDone`.
+  The threads that ended are in it. What the system doesn't say is `.None`.
 - **`watches_waits`** has it note who waits for a lock, a channel, a signal, a thread, a file or by its own wish (`WaitKind`). **`recording.waits()`** is a `WaitReport`:
   a `WaitPlace` for each lock and so on, with who kept the others waiting (`WaitBlame`), and a `ThreadWaits` for each thread. The timeline has each `ThreadWait` and
   `ThreadWake`.
@@ -360,7 +362,7 @@ How a program starts, ends and reports a panic: the hooks the compiler asks for
 One function per thing a system does, the same everywhere: files (`Handle`,
 `OpenMode`, `SeekFrom`), folders (`OpenFolder`, `FoundEntry`), pages of memory,
 how much memory the process has (`ProcessMemory`) and where (`MemoryRegion`, `RegionKind`), time, randomness, threads (`Thread`,
-`ThreadEntry`), looking at other threads (`OtherThread`, `ThreadActivity`, `StoppedThread`, `ProcessorLoad`), the file that code is from (`LoadedCode`),
+`ThreadEntry`), how much a thread or the program worked (`WorkCounts`), looking at other threads (`OtherThread`, `ThreadActivity`, `StoppedThread`, `ProcessorLoad`), the file that code is from (`LoadedCode`),
 waiting for a millisecond (`PaceTimer`), waiting on an address, the terminal (`TerminalSize`,
 `TerminalMode`), shared libraries (`LibraryHandle`), other programs (`ProgramStart`, `Program`,
 `StartError`) and pipes to them (`Pipe`, `PipeEnds`). `Error` names what went

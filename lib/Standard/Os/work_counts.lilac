@@ -1,0 +1,377 @@
+// What the system counts of each thread, and of the whole program: how long it had a core, how often
+// memory had to be brought in for it, and how often it lost its core. No system says all of it, and
+// what one doesn't say is none here, never 0.
+//
+// Two numbers are left out though a system has them. macOS says how often a program lost its core
+// (`ru_nivcsw`), but means all changes of threads less those of one kind of wait, so a thread that waits
+// for a lock counts too. And Windows counts how often a thread left its core without saying why.
+
+using Standard
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// What the system counted since the program or the thread began.
+WorkCounts: structure {
+    /// How long it had a core, in the program and in the system for it: in nanoseconds, or in ticks
+    /// where [counts_work_in_ticks] says so. Of another thread that runs just now macOS says what it was
+    /// when that thread had its turn, up to some milliseconds ago.
+    worked: Optional[Int]
+
+    /// How often it used memory that wasn't in its reach yet, so that the system had to put it there:
+    /// each page that is written to for the first time, those of a file, and those that were moved to disk.
+    page_faults: Optional[Int]
+
+    /// For how many of them something was read from a disk.
+    disk_faults: Optional[Int]
+
+    /// How often it was taken from its core though it had more to do. Linux counts it here too when a
+    /// thread let others go first (`yield_thread`).
+    lost_core: Optional[Int]
+
+    /// How long it could have run and no core was free, in nanoseconds.
+    waited_for_core: Optional[Int]
+
+    /// The system says nothing.
+    NONE: WorkCounts => WorkCounts {
+        worked = .None
+        page_faults = .None
+        disk_faults = .None
+        lost_core = .None
+        waited_for_core = .None
+    }
+}
+
+/// The counts of all threads together, those that ended too.
+program_counts: function () counts: WorkCounts {
+    counts = WorkCounts.NONE
+    work: @bit64 = process_work()
+
+    if work != 0x0 {
+        counts.worked = .Some(counted(work))
+    }
+
+    match PLATFORM {
+        .Windows => {
+            windows_faults(ref counts)
+        }
+        .Linux => {
+            linux_usage(Linux.RUSAGE_SELF, ref counts)
+        }
+        .Darwin => {
+            darwin_program(ref counts)
+        }
+    }
+}
+
+/// The counts of the thread that calls it.
+own_counts: function () counts: WorkCounts {
+    counts = WorkCounts.NONE
+
+    match PLATFORM {
+        .Windows => {
+            counts.worked = windows_thread_work(Windows.GetCurrentThread())
+        }
+        .Linux => {
+            linux_usage(Linux.RUSAGE_THREAD, ref counts)
+            counts.worked = .Some(counted(linux_clock(Linux.CLOCK_THREAD_CPUTIME_ID)))
+            counts.waited_for_core = linux_queued(current_thread_id())
+        }
+        .Darwin => {
+            work: @bit64 = MacOs.clock_gettime_nsec_np(MacOs.CLOCK_THREAD_CPUTIME_ID)
+
+            if work != 0x0 {
+                counts.worked = .Some(counted(work))
+            }
+        }
+    }
+}
+
+/// The counts of a thread that `each_thread` gave. Fails when it has ended.
+thread_counts: function (thread: OtherThread) counts: WorkCounts else nothing {
+    counts = WorkCounts.NONE
+
+    match PLATFORM {
+        .Windows => {
+            counts.worked = windows_thread_work(@address_to_ptr(thread.handle))
+        }
+        .Linux => {
+            work: @bit64 = thread_work(thread.id) else fail
+            counts.worked = .Some(counted(work))
+            linux_faults_of(thread.id, ref counts)
+            counts.lost_core = linux_lost_core(thread.id)
+            counts.waited_for_core = linux_queued(thread.id)
+        }
+        .Darwin => {
+            info: MacOs.thread_extended_info = extended_info(thread) else fail
+            counts.worked = .Some(counted(@i_add_64(info.pth_user_time, info.pth_system_time)))
+        }
+    }
+}
+
+private {
+    counted: function (number: @bit64) Int => (number as Uint64).to_int_wrapping()
+
+    // Windows. A program has one count of page faults, with those that read from a disk in it.
+
+    windows_faults: function (counts: ref WorkCounts) nothing {
+        memory: Windows.PROCESS_MEMORY_COUNTERS_EX = Windows.PROCESS_MEMORY_COUNTERS_EX {
+            cb = @truncate(@size_of(Windows.PROCESS_MEMORY_COUNTERS_EX))
+            PageFaultCount = 0x0
+            PeakWorkingSetSize = 0x0
+            WorkingSetSize = 0x0
+            QuotaPeakPagedPoolUsage = 0x0
+            QuotaPagedPoolUsage = 0x0
+            QuotaPeakNonPagedPoolUsage = 0x0
+            QuotaNonPagedPoolUsage = 0x0
+            PagefileUsage = 0x0
+            PeakPagefileUsage = 0x0
+            PrivateUsage = 0x0
+        }
+
+        if Windows.K32GetProcessMemoryInfo(
+            Windows.GetCurrentProcess(),
+            ref memory,
+            memory.cb
+        ) != Windows.FALSE {
+            counts.page_faults = .Some(counted(@extend_zero(memory.PageFaultCount)))
+        }
+    }
+
+    windows_thread_work: function (thread: ref unknown) work: Optional[Int] {
+        work = .None
+
+        if counts_work_in_ticks() {
+            ticks: @bit64 = 0x0
+
+            if Windows.QueryThreadCycleTime(thread, ref ticks) != Windows.FALSE {
+                work = .Some(counted(ticks))
+            }
+
+            return
+        }
+
+        began: Windows.FILETIME = Windows.FILETIME { dwLowDateTime = 0x0, dwHighDateTime = 0x0 }
+        ended: Windows.FILETIME = began
+        in_system: Windows.FILETIME = began
+        in_program: Windows.FILETIME = began
+
+        if Windows.GetThreadTimes(
+            thread,
+            ref began,
+            ref ended,
+            ref in_system,
+            ref in_program
+        ) != Windows.FALSE {
+            // In steps of 100 nanoseconds.
+            work = .Some(counted(@i_add_64(steps_of(in_system), steps_of(in_program))) * 100)
+        }
+    }
+
+    // Linux and macOS have the same `rusage`: two times, each of two words, then 14 numbers.
+
+    RUSAGE_SOFT_FAULTS: @bit_native => 0x8
+    RUSAGE_DISK_FAULTS: @bit_native => 0x9
+    RUSAGE_LOST_CORE: @bit_native => 0x11
+
+    take_faults: function (usage: readonly @array(@bit64, 18), counts: ref WorkCounts) nothing {
+        soft: Int = counted(@array_at(ref usage, RUSAGE_SOFT_FAULTS))
+        from_disk: Int = counted(@array_at(ref usage, RUSAGE_DISK_FAULTS))
+        counts.page_faults = .Some(soft + from_disk)
+        counts.disk_faults = .Some(from_disk)
+    }
+
+    linux_usage: function (who: @bit32, counts: ref WorkCounts) nothing {
+        usage: @array(@bit64, 18) = @array(@bit64, 18) {}
+
+        if not Linux.is_error(Linux.getrusage(who, ref usage as ref unknown)) {
+            take_faults(usage, ref counts)
+            counts.lost_core = .Some(counted(@array_at(ref usage, RUSAGE_LOST_CORE)))
+        }
+    }
+
+    /// A file that Linux has for a thread.
+    path_of_thread: function (id: @bit64, file: @byte_buffer) path: NumberedPath {
+        path = NumberedPath.new()
+        path.add_text("/proc/self/task/")
+        path.add_number(counted(id))
+        path.add_text(file)
+    }
+
+    /// Takes the numbers out of a text that has spaces and new lines between its words, a byte at a time.
+    NumberReader: structure {
+        /// How many words came before the one that it is in.
+        word: Int
+        value: Int
+        is_in_word: Bool
+
+        START: NumberReader => NumberReader { word = 0, value = 0, is_in_word = false }
+
+        /// Whether a word ended with this byte. `word` and `value` are of that one until the next byte.
+        take: function (self, byte: Byte) is_over: Bool {
+            is_over = false
+
+            if byte == SPACE or byte == NEWLINE or byte == TAB {
+                is_over = self.is_in_word
+                self.is_in_word = false
+                return
+            }
+
+            if not self.is_in_word {
+                self.is_in_word = true
+                self.value = 0
+            }
+
+            if byte >= DIGIT_ZERO and byte <= DIGIT_NINE {
+                self.value = self.value.wrapping_multiply(10).wrapping_add(byte as Int - 48)
+            }
+        }
+
+        pass: function (self) nothing {
+            self.word += 1
+        }
+    }
+
+    TAB: Byte => 9
+    CLOSING: Byte => 41
+
+    /// `/proc/self/task/12/stat` has a thread's name in brackets, in which anything can be, and then
+    /// numbers: the 8th has the page faults with no disk in it, and the 10th the others.
+    linux_faults_of: function (id: @bit64, counts: ref WorkCounts) nothing {
+        path: NumberedPath = path_of_thread(id, "/stat")
+        reader: NumberReader = NumberReader.START
+        soft: Int = -1
+        from_disk: Int = -1
+
+        read_bytes_of(
+            path.text() as @byte_buffer,
+            (byte) {
+                if byte == CLOSING {
+                    // The last one counts.
+                    reader = NumberReader.START
+                    return
+                }
+
+                if reader.take(byte) {
+                    if reader.word == 7 {
+                        soft = reader.value
+                    } else if reader.word == 9 {
+                        from_disk = reader.value
+                    }
+
+                    reader.pass()
+                }
+            }
+        ) else {
+            return
+        }
+
+        if soft >= 0 and from_disk >= 0 {
+            counts.page_faults = .Some(soft + from_disk)
+            counts.disk_faults = .Some(from_disk)
+        }
+    }
+
+    /// The last line of `/proc/self/task/12/status`: `nonvoluntary_ctxt_switches:     3`.
+    linux_lost_core: function (id: @bit64) count: Optional[Int] {
+        path: NumberedPath = path_of_thread(id, "/status")
+        reader: NumberReader = NumberReader.START
+        key: Uint64 = 0
+        length: Int = 0
+        found: Int = -1
+
+        read_bytes_of(
+            path.text() as @byte_buffer,
+            (byte) {
+                if reader.take(byte) and key == key_of("nonvolun") {
+                    found = reader.value
+                }
+
+                if byte == NEWLINE {
+                    key = 0
+                    length = 0
+                } else {
+                    if length < 8 {
+                        key = key.wrapping_multiply(256).wrapping_add(byte)
+                    }
+
+                    length += 1
+                }
+            }
+        ) else {
+            count = .None
+            return
+        }
+
+        count = if found < 0 then .None else .Some(found)
+    }
+
+    /// `/proc/self/task/12/schedstat`: how long it ran, how long it waited for a core, and how often it
+    /// had one. A kernel can be built without it, and then the file is missing, or says 0 of a thread that
+    /// ran.
+    linux_queued: function (id: @bit64) nanos: Optional[Int] {
+        path: NumberedPath = path_of_thread(id, "/schedstat")
+        reader: NumberReader = NumberReader.START
+        waited: Int = -1
+        turns: Int = 0
+
+        read_bytes_of(
+            path.text() as @byte_buffer,
+            (byte) {
+                if reader.take(byte) {
+                    if reader.word == 1 {
+                        waited = reader.value
+                    } else if reader.word == 2 {
+                        turns = reader.value
+                    }
+
+                    reader.pass()
+                }
+            }
+        ) else {
+            nanos = .None
+            return
+        }
+
+        nanos = if waited < 0 or turns == 0 then .None else .Some(waited)
+    }
+
+    // macOS.
+
+    /// Where they stand in `rusage_info_v4.numbers`. All three are in ticks of `mach_absolute_time`, and
+    /// the last has the time in which a thread could run, whether it had a core or not.
+    RUSAGE_USER_TIME: @bit_native => 0x0
+    RUSAGE_SYSTEM_TIME: @bit_native => 0x1
+    RUSAGE_RUNNABLE_TIME: @bit_native => 0x22
+
+    darwin_program: function (counts: ref WorkCounts) nothing {
+        usage: @array(@bit64, 18) = @array(@bit64, 18) {}
+
+        if MacOs.getrusage(MacOs.RUSAGE_SELF, ref usage as ref unknown) == 0x0 {
+            take_faults(usage, ref counts)
+        }
+
+        use: MacOs.rusage_info_v4 = MacOs.rusage_info_v4 {
+            ri_uuid = @array(@bit64, 2) {}
+            numbers = @array(@bit64, 35) {}
+        }
+        scale: MacOs.MachTimebaseInfo = MacOs.MachTimebaseInfo { numer = 0x0, denom = 0x0 }
+
+        if MacOs.proc_pid_rusage(MacOs.getpid(), RUSAGE_INFO_V4, ref use) != 0x0
+                or MacOs.mach_timebase_info(ref scale) != 0x0
+                or scale.denom == 0x0 {
+            return
+        }
+
+        ran: Int = counted(@array_at(ref use.numbers, RUSAGE_USER_TIME))
+            + counted(@array_at(ref use.numbers, RUSAGE_SYSTEM_TIME))
+        could_run: Int = counted(@array_at(ref use.numbers, RUSAGE_RUNNABLE_TIME))
+
+        // An older system leaves it at 0.
+        if could_run > 0 {
+            numer: Int = counted(@extend_zero(scale.numer))
+            denom: Int = counted(@extend_zero(scale.denom))
+            counts.waited_for_core = .Some((could_run - ran).max(0) * numer / denom)
+        }
+    }
+}

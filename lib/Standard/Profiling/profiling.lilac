@@ -48,6 +48,8 @@ start_with: function (options: RecordingOptions) recording: Recording {
         }
     }
 
+    begin_work()
+
     recording = Recording {
         cost = cost
         watches_memory = options.watches_memory or notes_blocks
@@ -253,6 +255,15 @@ Recording: structure {
         report = WaitReport.of(self.timeline())
     }
 
+    /// How long each thread had a core since the recording began, how often the system had to bring memory
+    /// in, and how often a thread lost its core: what the system says of that. The threads that ended are
+    /// in it too.
+    ///
+    ///     recording: Profiling.Recording = Profiling.start()
+    ///     load_level()
+    ///     print_line($"{recording.work()}")
+    work: function (self: readonly Recording) WorkReport => WorkReport.take()
+
     /// Everything that is kept, one thing after the other: for a program that draws it.
     timeline: function (self: readonly Recording) Timeline => Timeline.of_last(Float.MAX, self.cost)
 
@@ -290,6 +301,7 @@ Recording: structure {
 
     /// It ends once.
     @on_drop: function (self) nothing {
+        end_work()
         end_notes()
 
         if self.watches_memory {

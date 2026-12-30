@@ -152,6 +152,10 @@ MS_ASYNC: @bit32 => 0x1
 MS_INVALIDATE: @bit32 => 0x2
 MS_SYNC: @bit32 => 0x4
 
+// `getrusage`: whose.
+RUSAGE_SELF: @bit32 => 0x0
+RUSAGE_THREAD: @bit32 => 0x1
+
 // Clocks and `clock_nanosleep` flags.
 CLOCK_REALTIME: @bit32 => 0x0
 CLOCK_MONOTONIC: @bit32 => 0x1

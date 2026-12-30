@@ -1,0 +1,514 @@
+// How much each thread worked, as the system counts it, for people and for the file.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Terminal as Terminal
+using Standard.Threads as Threads
+
+/// What the system counted of a thread, or of the whole program, while somebody recorded. What it doesn't
+/// say is none, never 0:
+///
+/// - Windows says how long each thread worked, and the page faults of the program.
+/// - Linux says all of it for each thread. How long it waited for a core only where the kernel was built
+///   to count that.
+/// - macOS says how long each thread worked, and of the program the page faults and how long its threads
+///   waited for a core.
+WorkDone: structure {
+    /// How many nanoseconds it had a core.
+    worked: Optional[Int]
+    /// How often it used memory that the system had to put there first. Each page costs that when it is
+    /// used for the first time.
+    page_faults: Optional[Int]
+    /// For how many of those something was read from a disk, which takes a hundred times as long.
+    disk_faults: Optional[Int]
+    /// How often it was taken from its core though it had more to do: there were more threads than cores,
+    /// or its turn was over. Waiting doesn't count. On Linux `Os.yield_thread` does.
+    lost_core: Optional[Int]
+    /// How many nanoseconds it could have run and no core was free.
+    waited_for_core: Optional[Int]
+
+    /// The system said nothing.
+    NONE: WorkDone => WorkDone {
+        worked = .None
+        page_faults = .None
+        disk_faults = .None
+        lost_core = .None
+        waited_for_core = .None
+    }
+}
+
+/// [WorkDone] of one thread.
+ThreadWork: structure {
+    /// The index of the thread in [Timeline.tracks], -1 for one that isn't there: it has no parts and no
+    /// samples.
+    track: Int
+    /// What it is called, "" for nothing.
+    name: String
+    /// Whether it ended before somebody looked.
+    has_ended: Bool
+    work: WorkDone
+}
+
+/// Who worked how much since the recording began. [Recording.work] gives it, and in an
+/// f-string it is a table for people.
+WorkReport: structure {
+    /// How many nanoseconds the recording lasted, and how many threads can run at once.
+    lasted: Int
+    cores: Int
+    /// All threads together, the profiler's own and those that ended too.
+    program: WorkDone
+    /// How many nanoseconds of that the profiler's own thread had. None when there was none.
+    profiler: Optional[Int]
+    /// Each thread, the one that worked most first. One that a C library started is missing when it ended
+    /// before somebody looked.
+    threads: List[ThreadWork]
+    /// How many threads ended that aren't in the list, since there were more than 4,096, and their sum.
+    more_count: Int
+    more: WorkDone
+
+    /// How many cores the program had at work, on average. None where the system doesn't say.
+    cores_used: function (self: readonly WorkReport) cores: Optional[Float] {
+        cores = .None
+
+        if self.program.worked.get() -> worked: Int {
+            cores = .Some(worked as Float / self.lasted.max(1) as Float)
+        }
+    }
+
+    /// How many nanoseconds the program worked that none of these threads did: threads that ended and
+    /// couldn't say so. None where the system doesn't say.
+    worked_elsewhere: function (self: readonly WorkReport) nanos: Optional[Int] {
+        nanos = .None
+
+        if self.program.worked.get() -> all: Int {
+            known: Int = self.profiler.get_or(0) + self.more.worked.get_or(0)
+
+            self.threads.view().for_each((thread) {
+                known += thread.work.worked.get_or(0)
+            })
+
+            nanos = .Some((all - known).max(0))
+        }
+    }
+
+    @format: function (self: readonly WorkReport, out: ref Formatter) nothing {
+        self.write_program(ref out)
+
+        // A number that no thread has is no column.
+        columns: @array(Bool, 5) = @array(Bool, 5) {}
+        width: Int = 6
+
+        self.threads.view().for_each((thread) {
+            note_known(ref columns, thread.work)
+            width = width.max(Terminal.width($"{title_of(thread)}"))
+        })
+
+        width = width.min(40)
+        out.write($"{Terminal.pad("thread", width)}")
+        write_titles(ref out, columns)
+        out.write("\n")
+        shown: Int = 0
+
+        self.threads.view().for_each((thread) {
+            // Those that did nothing come last. Some systems keep a few such threads in each program.
+            if shown < MOST_THREADS_SHOWN and thread.work.worked.get_or(1) > 0 {
+                title: String = title_of(thread)
+                out.write($"{Terminal.pad($"{Terminal.truncate($"{title}", width)}", width)}")
+                write_columns(ref out, columns, thread.work)
+                shown += 1
+            }
+        })
+
+        if shown < self.threads.get_count() {
+            out.write($"and {self.threads.get_count() - shown} more that worked less\n")
+        }
+
+        if self.more_count > 0 {
+            out.write($"{Terminal.pad($"{self.more_count} more that ended", width)}")
+            write_columns(ref out, columns, self.more)
+        }
+
+        elsewhere: Int = self.worked_elsewhere().get_or(0)
+
+        if elsewhere > self.program.worked.get_or(0) / 100 {
+            out.write($"{time_text(elsewhere)} more in threads that ended and said nothing\n")
+        }
+    }
+
+    private {
+        write_program: function (self: readonly WorkReport, out: ref Formatter) nothing {
+            program: readonly WorkDone = ref self.program
+
+            if program.worked.get() -> worked: Int {
+                out.write($"The program worked {time_text(worked)} in {time_text(self.lasted)}")
+
+                if self.cores_used().get() -> used: Float {
+                    out.write($", {used.fixed(2)} of {self.cores} cores on average")
+                }
+
+                if self.profiler.get() -> nanos: Int {
+                    out.write($", and {time_text(nanos)} of it was the profiler's")
+                }
+
+                out.write("\n")
+            } else {
+                out.write("The system doesn't say how long the program worked\n")
+            }
+
+            if program.page_faults.get() -> faults: Int {
+                out.write($"{faults} page faults")
+
+                if program.disk_faults.get() -> from_disk: Int {
+                    out.write($", {from_disk} of them read from a disk\n")
+                } else {
+                    out.write("; the system doesn't say how many read from a disk\n")
+                }
+            } else {
+                out.write("The system doesn't say how many page faults there were\n")
+            }
+
+            if program.lost_core.get() -> times: Int {
+                out.write($"Its threads lost their core {times} times\n")
+            } else {
+                out.write("The system doesn't say how often its threads lost their core\n")
+            }
+
+            if program.waited_for_core.get() -> nanos: Int {
+                out.write($"Together they waited {time_text(nanos)} for a free core\n")
+            }
+
+            out.write("\n")
+        }
+    }
+
+    private {
+        take: function () report: WorkReport {
+            _quiet: Quiet = Quiet.begin()
+            look: WorkLook = WorkLook.take()
+            now: Moment = Moment.now()
+            scale: TickScale = TickScale.between(look.began, now)
+
+            report = WorkReport {
+                lasted = now.nanos.saturating_subtract(look.began.nanos).to_int_wrapping()
+                cores = Os.available_parallelism()
+                program = done_of(look.program, scale)
+                profiler = .None
+                threads = List[ThreadWork].new()
+                more_count = look.more_count
+                more = done_of(look.more, scale)
+            }
+
+            look.running.for_each((thread) {
+                if thread.is_profilers {
+                    report.profiler = done_of(thread.counts, scale).worked
+                } else {
+                    report.add(thread, false, scale)
+                }
+            })
+
+            look.ended.for_each((thread) {
+                report.add(thread, true, scale)
+            })
+
+            report.threads.sort_by((a, b) => a.work.worked.get_or(-1) > b.work.worked.get_or(-1))
+        }
+
+        add: function (
+            self,
+            thread: readonly SeenWork,
+            has_ended: Bool,
+            scale: TickScale
+        ) nothing {
+            self.threads.add(ThreadWork {
+                track = number_as_int(thread.number) - 1
+                name = $"{thread.name}"
+                has_ended = has_ended
+                work = done_of(thread.counts, scale)
+            })
+        }
+    }
+}
+
+private {
+    MOST_THREADS_SHOWN: Int => 20
+
+    done_of: function (counts: Os.WorkCounts, scale: TickScale) done: WorkDone {
+        done = WorkDone {
+            worked = counts.worked
+            page_faults = counts.page_faults
+            disk_faults = counts.disk_faults
+            lost_core = counts.lost_core
+            waited_for_core = counts.waited_for_core
+        }
+
+        if not Os.counts_work_in_ticks() {
+            return
+        }
+
+        if counts.worked.get() -> ticks: Int {
+            done.worked = .Some((ticks as Float * scale.nanos_per_tick).to_int_truncated())
+        }
+    }
+
+    /// A thread's counts since the recording began.
+    SeenWork: structure {
+        id: @bit64
+        number: @bit32
+        name: Threads.ThreadName
+
+        /// What it is called in the recording, where that says more than the system.
+        own_name: Threads.ThreadName
+        is_profilers: Bool
+        counts: Os.WorkCounts
+    }
+
+    /// The counts at one moment.
+    WorkLook: structure {
+        began: Moment
+        program: Os.WorkCounts
+        running: List[SeenWork]
+        ended: List[SeenWork]
+        more_count: Int
+        more: Os.WorkCounts
+
+        take: function () look: WorkLook {
+            look = WorkLook {
+                began = Moment { ticks = 0x0, nanos = 0 }
+                program = Os.WorkCounts.NONE
+                running = List[SeenWork].new()
+                ended = List[SeenWork].new()
+                more_count = 0
+                more = Os.WorkCounts.NONE
+            }
+
+            // The threads before the program, so that they never have more than it.
+            Os.each_thread((thread) is_kept: Bool {
+                is_kept = false
+                counts: Os.WorkCounts = Os.thread_counts(thread) else {
+                    return
+                }
+
+                look.running.add(SeenWork {
+                    id = thread.id
+                    number = 0x0
+                    name = system_name_of(thread)
+                    own_name = Threads.ThreadName.NONE
+                    is_profilers = thread.id == @atomic_load_relaxed_64(ref profilers_thread)
+                    counts = counts
+                })
+            })
+
+            recorder_lock.lock_briefly()
+            look.began = shared().began
+            recorder_lock.unlock()
+
+            before: Os.WorkCounts = look.see_notes()
+            look.program = counts_since(Os.program_counts(), before)
+            look.name_running()
+        }
+
+        private {
+            /// Takes off what was before the recording, and sees who ended: the program's counts from
+            /// before it.
+            see_notes: function (self) before: Os.WorkCounts {
+                // Room first: nothing may be allocated under the lock.
+                loop {
+                    work_lock.lock_briefly()
+                    count: Int = work().ended_count
+
+                    if count <= self.ended.get_capacity() {
+                        break
+                    }
+
+                    work_lock.unlock()
+                    self.ended.reserve(count + 16)
+                }
+
+                before = work().program
+                self.more_count = work().more_count
+                self.more = work().more
+
+                address: @bit_native = work().ended
+                loop if address != 0x0 {
+                    thread: readonly WatchedThread = ref watched_at(address)
+                    self.ended.add(SeenWork {
+                        id = thread.id
+                        number = thread.number
+                        name = thread.name
+                        own_name = Threads.ThreadName.NONE
+                        is_profilers = false
+                        counts = counts_since(thread.after, thread.before)
+                    })
+
+                    address = thread.next
+                }
+
+                index: Int = self.running.get_count()
+                loop if index > 0 {
+                    index -= 1
+                    seen: ref SeenWork = ref self.running.get(index)
+                    address = find_alive(seen.id)
+
+                    if address != 0x0 {
+                        old: Os.WorkCounts = watched_at(address).before
+
+                        // One that began later can have the number of a C library's that ended.
+                        if old.worked.get_or(0) <= seen.counts.worked.get_or(0) {
+                            seen.counts = counts_since(seen.counts, old)
+                        }
+                    } else if self.is_over(seen.id) {
+                        // It has said what it did, and is about to go.
+                        self.running.remove(index)
+                    }
+                }
+
+                work_lock.unlock()
+            }
+
+            is_over: function (self: readonly WorkLook, id: @bit64) is_over: Bool {
+                is_over = false
+
+                index: Int = 0
+                loop if index < self.ended.get_count() and not is_over {
+                    is_over = self.ended.read(index).id == id
+                    index += 1
+                }
+            }
+
+            /// Finds the numbers and names that they have in the recording.
+            name_running: function (self) nothing {
+                recorder_lock.lock_briefly()
+
+                index: Int = 0
+                loop if index < self.running.get_count() {
+                    seen: ref SeenWork = ref self.running.get(index)
+                    address: @bit_native = find_known(seen.id)
+
+                    if address != 0x0 {
+                        seen.number = thread_at(address).number
+                        seen.own_name = thread_at(address).name
+                    }
+
+                    index += 1
+                }
+
+                recorder_lock.unlock()
+                index = 0
+
+                loop if index < self.running.get_count() {
+                    seen: ref SeenWork = ref self.running.get(index)
+
+                    if seen.number != 0x0 and self.has_number(seen.number) {
+                        seen.number = 0x0
+                    } else if not seen.own_name.is_empty() {
+                        seen.name = seen.own_name
+                    }
+
+                    index += 1
+                }
+            }
+
+            /// Whether a thread that ended had this number: then another one has its place in the system
+            /// now.
+            has_number: function (self: readonly WorkLook, number: @bit32) is_there: Bool {
+                is_there = false
+
+                index: Int = 0
+                loop if index < self.ended.get_count() and not is_there {
+                    is_there = self.ended.read(index).number == number
+                    index += 1
+                }
+            }
+        }
+    }
+
+    system_name_of: function (thread: Os.OtherThread) name: Threads.ThreadName {
+        bytes: @array(Byte, 256) = @array(Byte, 256) {}
+        text: ref unknown = ref bytes as ref unknown
+        name = Threads.ThreadName.of_bytes(bytes_of(text, Os.thread_name(thread, text, 256)))
+    }
+
+    title_of: function (thread: readonly ThreadWork) title: String {
+        title = thread.name
+
+        if title == "" {
+            // As [Timeline] calls it, where it is there.
+            title = if thread.track < 0 then "without a name" else $"thread {thread.track + 1}"
+        }
+
+        if thread.has_ended {
+            title.add(" (ended)")
+        }
+    }
+
+    // The columns, in one order.
+
+    numbers_of: function (work: readonly WorkDone) numbers: @array(Optional[Int], 5) {
+        numbers = @array(Optional[Int], 5) {}
+        @array_at(ref numbers, 0x0) = work.worked
+        @array_at(ref numbers, 0x1) = work.page_faults
+        @array_at(ref numbers, 0x2) = work.disk_faults
+        @array_at(ref numbers, 0x3) = work.lost_core
+        @array_at(ref numbers, 0x4) = work.waited_for_core
+    }
+
+    note_known: function (columns: ref @array(Bool, 5), work: readonly WorkDone) nothing {
+        numbers: @array(Optional[Int], 5) = numbers_of(work)
+
+        index: Int = 0
+        loop if index < 5 {
+            if @array_at(ref numbers, index as @bit_native).is_some() {
+                @array_at(ref columns, index as @bit_native) = true
+            }
+
+            index += 1
+        }
+    }
+
+    write_titles: function (out: ref Formatter, columns: readonly @array(Bool, 5)) nothing {
+        index: Int = 0
+        loop if index < 5 {
+            if @array_at(ref columns, index as @bit_native) {
+                title: String = match index {
+                    0 => "worked"
+                    1 => "page faults"
+                    2 => "from disk"
+                    3 => "lost its core"
+                } else "waited for one"
+
+                write_right(ref out, $"{title}", COLUMN)
+            }
+
+            index += 1
+        }
+    }
+
+    write_columns: function (
+        out: ref Formatter,
+        columns: readonly @array(Bool, 5),
+        work: readonly WorkDone
+    ) nothing {
+        numbers: @array(Optional[Int], 5) = numbers_of(work)
+
+        index: Int = 0
+        loop if index < 5 {
+            if @array_at(ref columns, index as @bit_native) {
+                text: String = "unknown"
+
+                if @array_at(ref numbers, index as @bit_native).get() -> number: Int {
+                    is_time: Bool = index == 0 or index == 4
+                    text = if is_time then time_text(number) else $"{number}"
+                }
+
+                write_right(ref out, $"{text}", COLUMN)
+            }
+
+            index += 1
+        }
+
+        out.write("\n")
+    }
+
+    COLUMN: Int => 16
+}

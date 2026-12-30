@@ -37,6 +37,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   looked at it, whatever `most_memory` said: now it is twice that at most.
 - **Tests.** `tests/standard`'s `Profiling` (`samples.lilac`), `crates/lilac-cli/tests/sampling.rs` with `tests/sampling`, and `shared_library.rs`.
 
+## How much each thread worked: `Recording.work` (33.9)
+
+- **What.** `recording.work()` says how long each thread had a core, how many page faults there were, and how often a thread lost its core, by the system's own count. Printed, it is a
+  table. A thread that ended is in it. What the system doesn't say is `.None`: Windows has only the times, and the page faults of the program.
+- **In a file too**, and `Profile`'s `SavedProfile` has a field more, `work`.
+- **Below**, `Os` has `program_counts`, `own_counts` and `thread_counts`, and `process_work`.
+- **Tests.** `tests/standard`'s `Profiling.Working`, `tests/profile` (`Reading/work.lilac`), and `shared_library.rs`.
+
 ## Who allocates and who waits: `Recording.allocations` and `Recording.waits` (33.4)
 
 - **What.** With `bytes_per_allocation_sample` in the `RecordingOptions`, `recording.allocations()` says who allocated what, what is still there, how long it lived, and how much of it was

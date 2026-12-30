@@ -419,6 +419,12 @@ print_line($"{FunctionTimes.of(profile)}")
 For the names of the functions it needs the very program that ran, built in debug mode or with `--debug-info=on`. On Linux and macOS add
 `--frame-pointers=on`, or a sample doesn't say who called the function. That makes a program about 2% slower. `lilac profile` does both by itself.
 
+`recording.work()` says how long each thread really had a core, by the system's own count, and how many page faults there were. When threads that should be
+busy worked far less than the program ran, they waited, or there were more of them than cores.
+
+Sometimes a function does little and is slow all the same: the processor waits for memory, or guesses wrong at an `if`. A Lilac program can't see that by itself. Your
+system's own tools can, and they read Lilac's programs: `perf stat` on Linux, *CPU Counters* in Instruments on a Mac, and AMD uProf or Intel VTune on Windows.
+
 ### Where the memory goes
 
 `Profiling.look_at_memory()` says how much memory your program has right now, and whose it is:

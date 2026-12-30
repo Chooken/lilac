@@ -124,9 +124,9 @@ From that: the locks by the time lost at them, how many of the threads in a pool
 ## The computer
 
 - Processor time of the program and of each thread, cores used, page faults (memory touched for the first time, which a frame feels), and
-  how often a thread lost its core.
-- **Cache misses, wrong guesses at branches and instructions in a cycle**, by function, where the system lets a program ask: Linux mostly does, Windows
-  only an administrator, macOS doesn't. Where it can't, it says so and shows no zero. It comes last.
+  how often a thread lost its core: *How much each thread worked*, below.
+- **Cache misses, wrong guesses at branches and instructions in a cycle**, by function, where the system lets a program ask: some Linux
+  systems do, Windows only for an administrator, macOS only the instructions and cycles. Where it can't, it says so and shows no zero. **Not built**, and why: see below.
 - **Numbers over time** of one's own: `Profiling.count("enemies", 40)`, drawn above the frames.
 
 ## Numbers one can trust
@@ -198,7 +198,7 @@ another runtime can do the same.
    second later.
 8. **Waffle** (M, in its own repository): `Waffle.Profiling` keeps the card, its kinds and its advice. The window becomes a program
    of its own too, with pages for memory, waiting and the tree. *Done when* it shows a Lilac program that has nothing of Waffle, and the editor's profiler can do all it does today.
-9. **The processor's own counters** (M), where they can be had.
+9. **How much each thread worked** (M): processor time, page faults, lost cores. The processor's own counters were to come here, and are left out.
 
 1 and 2 need 30.3 (bytes), and 6 and 7 need 30.2 (starting a program). None waits for the others in stages 31 and 32. The names of `Profiling`'s functions are
 settled in step 1: `start`, `measure`, `measure_as`, `begin_frame`, `count`, `count_float`, `add_part` and `now`, and a `Recording` with `report`, `timeline`, `save` and
@@ -509,3 +509,90 @@ off by 11% for the same work, where the count of cycles was off by 1%.
 **Ending a program.** [samply](https://docs.rs/crate/samply/0.13.1/source/src/shared/ctrl_c.rs) (read) goes on when Ctrl+C is pressed, and the program ends. The same here, but the program records itself, so it must
 end by itself too: on Windows [a function is called on a new thread](https://learn.microsoft.com/en-us/windows/console/handlerroutine) (read), with no limit to what it does. On Linux and macOS
 all threads keep the signal from themselves, and one takes it when it looks, so no handler runs at all.
+
+## The processor's own counters (looked up on 2026-12-30, for step 9)
+
+**Needed:** why work is slow, not only where: more instructions, or slower ones, because of memory or wrong guesses. Without administrator rights, without
+anything to install, and no number that says more than is known.
+
+**What each system gives a normal program**
+
+| | What | What stands in the way |
+|---|---|---|
+| Windows | Nothing. [`QueryThreadCycleTime`](https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-querythreadcycletime) (read) says "cycles" and means ticks of a clock. [`EnableThreadProfiling`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-enablethreadprofiling) (read) needs a driver that sets the counters up | The system's own trace has them, for [administrators](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracea) (read). [pmctrace](https://raw.githubusercontent.com/gmh5225/pmctrace/main/README.md) (read) gets them so while a program runs, and calls it careful abuse |
+| Linux | [`perf_event_open`](https://man7.org/linux/man-pages/man2/perf_event_open.2.html) (read): instructions, cycles, wrong guesses and cache misses of one's own threads, outside the kernel, at [level 2](https://docs.kernel.org/admin-guide/sysctl/kernel.html), the kernel's default | Ubuntu has a level 4 of [its own](https://lists.snapcraft.io/archives/kernel-team/2025-November/164446.html) that refuses them without a right for it (read; that it is the default there, and 3 on Debian, is from memory). Virtual machines often have none |
+| macOS | Instructions and cycles, no more: [`proc_pid_rusage`](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/resource.h) for the program, and [`thread_selfcounts`](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/sys/resource_private.h) for a thread, large and small cores apart. The [kernel's code](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/kern/sys_recount.c) asks for no right (all read) | The one for threads is in a private header, so it may go. [Not in a virtual machine](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/doc/observability/recount.md). Cache misses and wrong guesses need root |
+
+Measured here (Windows 11, Ryzen 7700X, no administrator):
+
+- `QueryThreadCycleTime` takes 297 ns and counts 0.997 ticks for each tick of the steady clock, while the core did 1.33 cycles. So instructions in a cycle worked out from it would be a third too high.
+- `EnableThreadProfiling` says that all went well, and has no counters. Reading one directly (`rdpmc`) is refused.
+
+**What others show**
+
+| | What | What we learn |
+|---|---|---|
+| [Tracy](https://github.com/wolfpld/tracy/blob/master/manual/tracy.tex) (that part read) | Instructions in a cycle, and the shares of wrong guesses and of cache misses. Linux only. It also weighs a share by how many there were, since 10 misses of 10 don't matter | It warns that they are two random counts, so there may be more wrong guesses than branches |
+| [Instruments](https://developer.apple.com/tutorials/data/documentation/xcode/addressing-cpu-bottlenecks.md) (read) | No raw counts at first: useful, waiting for instructions, waiting for data, thrown away. Then what to do about it | The best answer there is, from counters that only Apple's tool may use. It says to mend everything else first |
+| [PerfView](https://learn.microsoft.com/en-us/archive/blogs/vancem/perfview-hard-core-cpu-investigations-using-cpu-counters-on-windows-10) (read) | Its author finds the number of instructions the most useful: 10% slower with 10% more of them is another problem than with as many | This is the question that people act on |
+| [Rust's own measurements](https://internals.rust-lang.org/t/what-is-perf-rust-lang-org-measuring-and-why-is-instructions-u-the-default/9815) (read) | Two runs of the same: instructions mostly within 0.2%, time often off by more than 1%, and by up to 9.7% | Instructions are for comparing two versions |
+| [Blink](https://www.usenix.org/system/files/osdi26-devsot.pdf), 2026 (parts read), and [Weaver](https://web.eece.maine.edu/~vweaver/projects/perf_events/overhead/2015_ispass_overhead.pdf), 2015 (parts read) | A sample by a counter lands on the wrong function, each time the same way. Reading a counter through the kernel takes thousands of cycles on old processors | |
+
+VTune and Superluminal weren't found out: VTune's page wasn't read, and nothing was found on counters in Superluminal.
+
+**What could be said, and what not**
+
+- **The program, and each thread: yes.** One reading at the beginning and one at the end. It costs nothing while the program runs.
+- **A part: hardly.** Two readings for each, and a part may cost 50 ns. On macOS and through the kernel on Linux each is a system call.
+- **A function: no, not with our samples.** What was counted between two looks a millisecond apart belongs to every function that ran then. Two that take turns quicker than that would both show the
+  average, and look alike when one waits for memory all the time. It takes the kernel's own samples, by counter: Linux only, a second sampler, and Blink's mistake.
+
+**So that a number isn't read as more than it is:** a counter that was shared out (`time_running` less than `time_enabled`) is left out, not scaled up. Large and small cores have a line each, never one average. "Cache misses" names which cache, or isn't
+shown, as the kernel's general name means another one on each processor. No "good" or "bad" beside instructions in a cycle: a lock that spins has many. Where there are none, one sentence says why, and no zero.
+
+**Ways to go on**
+
+| | What | Size | Where |
+|---|---|---|---|
+| A | No counters. This section says why, and the book names the tools of each system | none | |
+| B | Instructions and cycles of the program, for `--compare`: "12% fewer instructions", or "as many, but slower ones" | S to M | macOS and Linux, on real machines that allow it |
+| C | B, and wrong guesses and cache misses by function with the kernel's own sampler | L | Linux, where it is allowed |
+| D | The system's trace, started as administrator | L | Windows |
+| E | The first line of *The computer* instead, which no step has built: processor time of the program and each thread, page faults, and how often a thread lost its core | S to M | all three, with no rights |
+
+**Decided** (2026-12-30): A and E. Counters would show nothing on Windows, where Waffle is made, nor most likely on an Ubuntu as it comes, and CI runs in virtual machines, so nobody would notice when they break.
+**B comes when somebody measures on a Mac or on Linux.** E answers a question that a frame does feel, everywhere.
+
+## How much each thread worked (looked up and measured on 2026-12-30, step 9)
+
+`recording.work()` says it, section 17 of a file has it, and `SavedProfile.work` in `Profile`. What a system doesn't say is none, never 0.
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| **Worked**: how long it had a core | Each thread, by `QueryThreadCycleTime` and the length of a tick | Each thread, by its own clock | Each thread. Of another one that runs just now, as of its last turn |
+| **Page faults**: memory that the system had to put there first | The program | Each thread | The program |
+| ... of those that read from a disk | no | Each thread | The program |
+| **Lost its core** though it had more to do | no | Each thread. `yield_thread` counts too | no |
+| **Waited for a core** | no | Each thread, if the kernel was built to count it | The program: the time it could run, less the time it did |
+
+**Numbers that exist and would mislead,** so they are left out:
+
+- *Windows' times* (`GetThreadTimes`) go up 64 times a second. A thread that worked 10 ms had 0, one with 20 ms had 31. By cycles they had 10.06 and 19.40. Only Windows on Arm, whose cycles are the core's real ones, falls back on them.
+- *macOS's involuntary changes of threads* (`ru_nivcsw`) are [all changes less those of one kind of wait](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_resource.c) (read), so a thread that waits for a lock counts as one that lost its core.
+- *Windows' count of changes* for a thread doesn't say why. Its trace does, for administrators.
+- *Page faults that read from a disk* are in a [structure of Windows'](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) whose field is said to be reserved.
+
+Linux counts a `sched_yield` as a lost core, since [its thread could still run](https://github.com/torvalds/linux/blob/v6.12/kernel/sched/core.c) (read).
+
+**A thread that ends** says what it did right before (`thread_notes.lilac`), since nobody can ask later. So each one is there that `Os` started, a contained one that panics and a library's too. After 4,096 the
+others are one sum. A thread that a C library started can't say it: the report has its work as "threads that ended and said nothing", from the program's count.
+
+**What it costs.** A program that never records is as large as before, to the byte. A recorded thread costs what it did (65 µs to start and end one, and no difference beside that). A look takes 38 µs, and 6 more for each thread. A part costs nothing more.
+
+**What `lilac profile` should say** (33.6; not built yet, `WorkReport` has the numbers):
+
+- Under "Its 9 threads worked for 1.23 s", when it was more than one: "3.4 of 16 cores on average".
+- "12,345 page faults, 3 of them read from a disk", in the memory's table. Under *Worth a look* when there are more than 1,000 in a frame, or more than 100 from a disk: "memory is given back and taken again".
+- "Its threads waited 210 ms for a core" where the system says it, and under *Worth a look* when that is more than a tenth of their work: "there are more busy threads than cores".
+- A table of threads only with `--threads`: `WorkReport`'s own.
+- Nothing about what the system doesn't say, but for `--threads`, where one line says so.

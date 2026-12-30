@@ -51,6 +51,7 @@ ResumeThread: extern function (hThread: ref unknown) previous: @bit32
 /// `lpContext` is a `CONTEXT`, at a multiple of 16.
 GetThreadContext: extern function (hThread: ref unknown, lpContext: ref unknown) ok: @bit32
 QueryThreadCycleTime: extern function (ThreadHandle: ref unknown, CycleTime: ref @bit64) ok: @bit32
+GetThreadTimes: extern function (hThread: ref unknown, lpCreationTime: ref FILETIME, lpExitTime: ref FILETIME, lpKernelTime: ref FILETIME, lpUserTime: ref FILETIME) ok: @bit32
 
 WaitForSingleObject: extern function (hHandle: ref unknown, dwMilliseconds: @bit32) result: @bit32
 WaitForMultipleObjects: extern function (nCount: @bit32, lpHandles: ref unknown, bWaitAll: @bit32, dwMilliseconds: @bit32) result: @bit32

@@ -3712,6 +3712,16 @@ and a recording keeps 16. A `--link-arg` can ask for another kind. A program for
 searches a text 2.7 times slower (0.53 s instead of 0.20 s) and its code twice as large. Now only a build without optimizations does that. In Release a debugger shows
 the variables that the optimizer left.
 
+### 33.9 How much each thread worked
+
+`recording.work()`, and section 17 of a profile: how long each thread had a core, page faults, and how often a thread lost its core, by the system's own count.
+
+- **Each system says another part of it**, and what one doesn't say is none, never 0. Two numbers that exist were left out, since they mean something else (the plan has them).
+- **A thread that ended is there**, since it says what it did right before. After 4,096 the others are one sum.
+- **Exact to a few hundredths of a millisecond on Windows**: a thread that worked 10 ms had 10.06. Windows' own times said 0.
+- **It costs nothing** for a program that never records, and 38 µs and 6 for each thread when somebody looks.
+- **The processor's counters** (instructions, cache misses), which were this step, are left out: a normal program gets none on Windows.
+
 ### A temporary of an arm lasts as long as what borrows it
 
 `print_line(if name == "" then "nobody" else make_name())` read freed memory: the arm made the `String` and a format with its address, dropped the

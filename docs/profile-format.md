@@ -31,6 +31,7 @@ versions add there. A change that an old reader would misread gets a new version
 | 14 | The sampler | 8 bytes each: how many times somebody looked at the threads, samples, threads that didn't answer, nanoseconds that threads were stopped over all of them, nanoseconds that the looking lasted, and (added later) how many times a thread was due and left alone, since stops had cost it too much |
 | 15 | Allocations | see below. Only when they were noted |
 | 16 | The threads' allocations | a count, then for each: the thread's number (4 bytes), and how many bytes it took, gave back, and gave back that another thread had taken |
+| 17 | The work of the threads | see below |
 
 ## The clock
 
@@ -70,6 +71,18 @@ One in some was noted, picked by chance, and stands for others: all numbers but 
   how long those lived that were given back, on average and at most, in nanoseconds.
 
 Memory that was moved to grow counts as given back and taken again. What was taken before the recording isn't here.
+
+## The work of the threads
+
+What the system counted since the recording began. Numbers have 8 bytes, and -1 is for what it doesn't say: don't show a 0 for that. *Five numbers* are always: nanoseconds that it
+had a core, page faults, how many of those read from a disk, how often it was taken from its core though it had more to do, and nanoseconds that it could have run and no core was free.
+
+- How many nanoseconds the recording lasted, and how many threads can run at once.
+- Five numbers of the whole program. How many nanoseconds of its work were the profiler's own thread's.
+- How many threads ended that aren't listed, and their five numbers together.
+- A count, then each thread: its number (4 bytes, 0 when it isn't in section 4), its name, a text, 1 if it ended and else 0 (1 byte), and its five numbers.
+
+What the program worked and no thread here did was in threads that ended and couldn't say so.
 
 ## Records
 

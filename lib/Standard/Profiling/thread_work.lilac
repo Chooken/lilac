@@ -1,0 +1,330 @@
+// What each thread did while somebody records, as the system counts it: `WorkReport` (`work_report.lilac`)
+// is made of this.
+//
+// The system knows a thread's counts until it ends. So each thread that `Os` started says what they were
+// right before that. One that a C library started can't say it: what it did is in the program's counts and
+// in no thread's. The counts go on from a thread's beginning, so those from before the recording are kept
+// to take them off.
+//
+// It is all behind a lock of its own, since threads that come and go have nothing to do with those that
+// record. It is taken by `lock_briefly`, so nothing under it may panic, and memory is pages.
+
+using Standard
+using Standard.Os as Os
+using Standard.Sync as Sync
+using Standard.Threads as Threads
+
+private {
+    /// A thread that ran while somebody recorded.
+    WatchedThread: structure {
+        /// The one before it in its list, 0 for none.
+        next: @bit_native
+
+        /// What `Os.current_thread_id` says in it. Once it has ended, another one may have that.
+        id: @bit64
+
+        /// Its number in the recording, 0 when it has none.
+        number: @bit32
+
+        name: Threads.ThreadName
+
+        /// Its counts when the recording began, or none, and when it ended.
+        before: Os.WorkCounts
+        after: Os.WorkCounts
+    }
+
+    /// Behind `work_lock`.
+    WorkNotes: structure {
+        is_on: Bool
+
+        /// The program's counts when the recording began.
+        program: Os.WorkCounts
+
+        /// The threads that nobody saw end, those that said that they do, and places to use again.
+        alive: @bit_native
+        ended: @bit_native
+        free: @bit_native
+        alive_count: Int
+        ended_count: Int
+
+        /// Threads that ended when there were `MOST_ENDED` already, all in one.
+        more_count: Int
+        more: Os.WorkCounts
+
+        /// Pages with room for more. Each begins with the address of the ones before.
+        pages: @bit_native
+        used: Int
+    }
+
+    /// Of so many threads that ended each is kept.
+    MOST_ENDED: Int => 4096
+
+    WORK_PAGES_SIZE: Int => 0x10000
+
+    work_lock: Sync.RawMutex
+    work_notes: WorkNotes
+
+    /// The thread that takes the samples, 0 for none. It is none of the program's.
+    profilers_thread: @bit64 = 0x0
+
+    /// `work_notes`, to use with `work_lock` held.
+    work: function () ref WorkNotes => ref work_notes as ref unknown as ref WorkNotes
+
+    watched_at: function (address: @bit_native) thread: ref WatchedThread {
+        thread = @address_to_ptr(address) as ref WatchedThread
+    }
+
+    recording_thread_noters: ThreadNoters = ThreadNoters {
+        begins = ref note_beginning
+        ends = ref note_end
+    }
+
+    /// From now on what threads do counts. Somebody records.
+    begin_work: function () nothing {
+        program: Os.WorkCounts = Os.program_counts()
+        work_lock.lock_briefly()
+
+        work() = WorkNotes {
+            is_on = true
+            program = program
+            alive = 0x0
+            ended = 0x0
+            free = 0x0
+            alive_count = 0
+            ended_count = 0
+            more_count = 0
+            more = Os.WorkCounts.NONE
+            pages = 0x0
+            used = 0
+        }
+
+        work_lock.unlock()
+
+        // First the threads that begin from now on, so that none is missed.
+        tell_threads(@ptr_to_address(ref recording_thread_noters as ref unknown))
+
+        Os.each_thread((thread) is_kept: Bool {
+            is_kept = false
+            counts: Os.WorkCounts = Os.thread_counts(thread) else {
+                return
+            }
+
+            work_lock.lock_briefly()
+
+            if find_alive(thread.id) == 0x0 {
+                add_alive(thread.id, counts)
+            }
+
+            work_lock.unlock()
+        })
+    }
+
+    /// Gives back what was kept. A thread that is just about to tell something finds that it is off.
+    end_work: function () nothing {
+        tell_threads(0x0)
+        work_lock.lock_briefly()
+        work().is_on = false
+        pages: @bit_native = work().pages
+        work().pages = 0x0
+        work_lock.unlock()
+
+        loop if pages != 0x0 {
+            before: @bit_native = @address_to_ptr(pages) as ref @bit_native
+            unmap_table(pages, WORK_PAGES_SIZE)
+            pages = before
+        }
+    }
+
+    tell_threads: function (noters: @bit_native) nothing {
+        @atomic_store_release_native(
+            ref thread_noters as ref unknown as ref @bit_native,
+            noters
+        )
+        tell_libraries(current_recording())
+    }
+
+    note_beginning: function () nothing {
+        id: @bit64 = Os.current_thread_id()
+        work_lock.lock_briefly()
+
+        if work().is_on {
+            // One that had this number ended, and nobody saw it.
+            before: @bit_native = take_alive(id)
+
+            if before != 0x0 {
+                give_place_back(before)
+            }
+
+            add_alive(id, Os.WorkCounts.NONE)
+        }
+
+        work_lock.unlock()
+    }
+
+    note_end: function () nothing {
+        id: @bit64 = Os.current_thread_id()
+        name: Threads.ThreadName = name_of_this_thread()
+        number: @bit32 = if state.recording == current_recording() then state.number else 0x0
+
+        // It wrote nothing itself, but may have samples.
+        if number == 0x0 and is_sampling() {
+            recorder_lock.lock_briefly()
+            known: @bit_native = find_known(id)
+
+            if known != 0x0 {
+                number = thread_at(known).number
+            }
+
+            recorder_lock.unlock()
+        }
+
+        // Last, so that as little as can be is missing.
+        counts: Os.WorkCounts = Os.own_counts()
+        work_lock.lock_briefly()
+        address: @bit_native = if work().is_on then take_alive(id) else 0x0
+
+        if address != 0x0 {
+            thread: ref WatchedThread = ref watched_at(address)
+
+            if work().ended_count == MOST_ENDED {
+                work().more = sum_of(work().more, counts_since(counts, thread.before))
+                work().more_count += 1
+                give_place_back(address)
+            } else {
+                thread.number = number
+                thread.name = name
+                thread.after = counts
+                thread.next = work().ended
+                work().ended = address
+                work().ended_count += 1
+            }
+        }
+
+        work_lock.unlock()
+    }
+
+    /// The `KnownThread` that the system calls `id`, the newest: 0 for none. With `recorder_lock` held.
+    find_known: function (id: @bit64) address: @bit_native {
+        address = threads().first
+
+        loop if address != 0x0 and thread_at(address).id != id {
+            address = thread_at(address).next
+        }
+    }
+
+    find_alive: function (id: @bit64) address: @bit_native {
+        address = work().alive
+
+        loop if address != 0x0 and watched_at(address).id != id {
+            address = watched_at(address).next
+        }
+    }
+
+    /// Takes the thread out of its list; 0 when it isn't there.
+    take_alive: function (id: @bit64) address: @bit_native {
+        before: @bit_native = 0x0
+        address = work().alive
+
+        loop if address != 0x0 and watched_at(address).id != id {
+            before = address
+            address = watched_at(address).next
+        }
+
+        if address == 0x0 {
+            return
+        }
+
+        if before == 0x0 {
+            work().alive = watched_at(address).next
+        } else {
+            watched_at(before).next = watched_at(address).next
+        }
+
+        work().alive_count -= 1
+    }
+
+    /// With no memory left the thread isn't watched, like one that a C library started.
+    add_alive: function (id: @bit64, before: Os.WorkCounts) nothing {
+        address: @bit_native = take_place()
+
+        if address == 0x0 {
+            return
+        }
+
+        @write(
+            ref watched_at(address),
+            WatchedThread {
+                next = work().alive
+                id = id
+                number = 0x0
+                name = Threads.ThreadName.NONE
+                before = before
+                after = Os.WorkCounts.NONE
+            }
+        )
+
+        work().alive = address
+        work().alive_count += 1
+    }
+
+    take_place: function () address: @bit_native {
+        address = work().free
+
+        if address != 0x0 {
+            work().free = watched_at(address).next
+            return
+        }
+
+        if work().pages == 0x0 or work().used + @size_of(WatchedThread) > WORK_PAGES_SIZE {
+            pages: @bit_native = map_notes(WORK_PAGES_SIZE)
+
+            if pages == 0x0 {
+                return
+            }
+
+            before: ref @bit_native = @address_to_ptr(pages) as ref @bit_native
+            before = work().pages
+            work().pages = pages
+            work().used = 16
+        }
+
+        address = at_offset(work().pages, work().used)
+        work().used += @size_of(WatchedThread)
+    }
+
+    give_place_back: function (address: @bit_native) nothing {
+        watched_at(address).next = work().free
+        work().free = address
+    }
+
+    // What the system doesn't say stays that way.
+
+    counts_since: function (after: Os.WorkCounts, before: Os.WorkCounts) Os.WorkCounts =>
+        Os.WorkCounts {
+            worked = count_since(after.worked, before.worked)
+            page_faults = count_since(after.page_faults, before.page_faults)
+            disk_faults = count_since(after.disk_faults, before.disk_faults)
+            lost_core = count_since(after.lost_core, before.lost_core)
+            waited_for_core = count_since(after.waited_for_core, before.waited_for_core)
+        }
+
+    count_since: function (after: Optional[Int], before: Optional[Int]) count: Optional[Int] {
+        count = .None
+
+        if after.get() -> known: Int {
+            count = .Some((known - before.get_or(0)).max(0))
+        }
+    }
+
+    sum_of: function (a: Os.WorkCounts, b: Os.WorkCounts) Os.WorkCounts => Os.WorkCounts {
+        worked = sum_of_two(a.worked, b.worked)
+        page_faults = sum_of_two(a.page_faults, b.page_faults)
+        disk_faults = sum_of_two(a.disk_faults, b.disk_faults)
+        lost_core = sum_of_two(a.lost_core, b.lost_core)
+        waited_for_core = sum_of_two(a.waited_for_core, b.waited_for_core)
+    }
+
+    sum_of_two: function (a: Optional[Int], b: Optional[Int]) sum: Optional[Int] {
+        sum = if a.is_none() and b.is_none() then .None else .Some(a.get_or(0) + b.get_or(0))
+    }
+}

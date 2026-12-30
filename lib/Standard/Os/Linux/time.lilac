@@ -6,6 +6,9 @@ Timespec: structure {
     tv_nsec: @bit64
 }
 
+/// `usage` has 144 bytes: a `struct rusage`.
+getrusage: function (who: @bit32, usage: ref unknown) @bit_native => system_call(call_number(98, 165), @extend_sign(who), @ptr_to_address(usage), 0x0, 0x0, 0x0, 0x0)
+
 clock_gettime: function (clockid: @bit32, tp: ref Timespec) @bit_native => system_call(call_number(228, 113), @extend_sign(clockid), @ptr_to_address(ref tp as ref unknown), 0x0, 0x0, 0x0, 0x0)
 
 clock_getres: function (clockid: @bit32, res: ref Timespec) @bit_native => system_call(call_number(229, 114), @extend_sign(clockid), @ptr_to_address(ref res as ref unknown), 0x0, 0x0, 0x0, 0x0)
