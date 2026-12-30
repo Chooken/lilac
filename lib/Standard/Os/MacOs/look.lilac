@@ -44,6 +44,17 @@ thread_info: extern function (
     thread_info_outCnt: ref @bit32
 ) result: @bit32
 
+/// The computer, as a port that is given back.
+mach_host_self: extern function () host: @bit32
+
+/// The count is in units of four bytes. Who asks more than some ten times a second gets old numbers.
+host_statistics: extern function (
+    host_priv: @bit32,
+    flavor: @bit32,
+    host_info_out: ref unknown,
+    host_info_outCnt: ref @bit32
+) result: @bit32
+
 /// 0 for a thread that is none of the C library's.
 pthread_from_mach_thread_np: extern function (thread: @bit32) pthread: @bit_native
 
@@ -68,8 +79,17 @@ dladdr: extern function (addr: ref unknown, info: ref Dl_info) found: @bit32
 THREAD_IDENTIFIER_INFO: @bit32 => 0x4
 THREAD_EXTENDED_INFO: @bit32 => 0x5
 TH_STATE_RUNNING: @bit32 => 0x1
+HOST_CPU_LOAD_INFO: @bit32 => 0x3
 x86_THREAD_STATE64: @bit32 => 0x4
 ARM_THREAD_STATE64: @bit32 => 0x6
+
+/// What all processors did since the system began, in ticks. They wrap around.
+host_cpu_load_info: structure {
+    user: @bit32
+    system: @bit32
+    idle: @bit32
+    nice: @bit32
+}
 
 thread_identifier_info: structure {
     thread_id: @bit64

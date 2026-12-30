@@ -61,6 +61,10 @@ StoppedThread: structure {
     /// for unknown.
     runs: @bit64
 
+    /// How many nanoseconds it had worked on a processor until then, over all its life. 0 for
+    /// unknown: only macOS needs it, where one that waits for a processor counts as running.
+    worked: @bit64
+
     /// How many nanoseconds it was kept from its work. On Linux without what the signal costs.
     held: Int
 
@@ -79,9 +83,29 @@ StoppedThread: structure {
             registers = @array(@bit_native, 16) {}
             link = 0x0
             runs = 0x0
+            worked = 0x0
             held = 0
             at = 0x0
             at_nanos = 0x0
+        }
+    }
+}
+
+/// How much all processors did since the system began, in units that say nothing by themselves. They
+/// wrap around, so only what is between two of them counts.
+ProcessorLoad: structure {
+    all: @bit32
+    idle: @bit32
+}
+
+/// Asked where a thread that was stopped may lose its turn to others and nothing tells how long for,
+/// which is on macOS. Elsewhere it stays the same.
+processor_load: function () load: ProcessorLoad {
+    load = ProcessorLoad { all = 0x0, idle = 0x0 }
+
+    match PLATFORM {
+        .Darwin => {
+            load = darwin_load()
         }
     }
 }

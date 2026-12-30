@@ -354,7 +354,7 @@ How a program starts, ends and reports a panic: the hooks the compiler asks for
 One function per thing a system does, the same everywhere: files (`Handle`,
 `OpenMode`, `SeekFrom`), folders (`OpenFolder`, `FoundEntry`), pages of memory,
 how much memory the process has (`ProcessMemory`) and where (`MemoryRegion`, `RegionKind`), time, randomness, threads (`Thread`,
-`ThreadEntry`), looking at other threads (`OtherThread`, `ThreadActivity`, `StoppedThread`), the file that code is from (`LoadedCode`),
+`ThreadEntry`), looking at other threads (`OtherThread`, `ThreadActivity`, `StoppedThread`, `ProcessorLoad`), the file that code is from (`LoadedCode`),
 waiting for a millisecond (`PaceTimer`), waiting on an address, the terminal (`TerminalSize`,
 `TerminalMode`), shared libraries (`LibraryHandle`), other programs (`ProgramStart`, `Program`,
 `StartError`) and pipes to them (`Pipe`, `PipeEnds`). `Error` names what went

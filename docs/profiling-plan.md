@@ -337,7 +337,16 @@ until the thread itself has answered, and a thread that is stopped has lost its 
   that one had 23 of 100 where 34 were right, since the long pause often ended in the other. With the average over some 64 stops it was 33.0 to 33.4 for 33.3 to 33.9, with three of four looks left out.
 
 **On Linux** nobody is stopped. A thread answers once it has a processor anyway, so only its handler counts, by the processor's counter. **On macOS** `thread_get_state` needs nothing of the stopped thread as far as we know (from memory), so a stop is short. But a thread may lose its
-turn when it goes on, as on Windows, and there is no priority to lend it that lasts. That wasn't measured: nothing of this has run on a Mac.
+turn when it goes on, as on Windows, and there is no priority to lend it that lasts.
+
+**What a Mac showed** (2026-12-30, Apple M1 with 8 cores, macOS 15.7.3):
+
+- *The shares went wrong beside other tests*, up to 15.6 where 10 is right, in 5 of 20 runs. macOS says that a thread runs while it waits for a processor, so its samples stood for that time too, all at one place. On Windows, with
+  a queued thread treated the same way, 12 of 12 runs were wrong beside 40 busy threads, by up to 11, and 12 of 12 were right without that. Now a sample there stands for what the thread worked, by the kernel's account, which is read while the thread stands still. One that did nothing since the last
+  sample has none.
+- *A sample's length and its time were of two moments*, so the samples of the last 10 ms added up to 10.39. Both are now of the moment when the thread stood still, on every system.
+- *Sampling cost 5.0 of 100* (3.9 to 6.0) with 16 busy threads beside it, and 1.3 without: some 94 µs for each stop, of which the thread stood still for less than 30. The rest is most likely the turn that it loses. Nobody says how long that takes, so where less than a tenth
+  of all processors' time is left over, a stop is taken to cost four times as long as the thread stood still. That should make 2 of 100. It hasn't run on a Mac yet.
 
 ## Decided
 

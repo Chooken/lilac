@@ -89,7 +89,7 @@ Somebody looked where a thread was, about as often as was asked for, at times th
 made from, and so on to where the thread began. To know how long a function worked, add up the nanoseconds of all samples in it. To know how long it
 worked with all that it called, add those of the samples that have it on the way. For a function that calls itself, count each sample once.
 
-Its time is when the thread went on after it was stopped, and it stands for the time before that. The same thread's parts are in another log, and a clock may tick as seldom as every 42 ns, so a sample with
+Its time is when the thread went on after it was stopped, and it stands for the time before that, back to the last look. On macOS it stands for what the thread worked in that time, which is less when it waited for a processor. The same thread's parts are in another log, and a clock may tick as seldom as every 42 ns, so a sample with
 the very time at which a part begins or ends may be from either side of it. Samples with the same time are in the order in which they were taken.
 
 A sample of 0 nanoseconds is a thread that waited. It is there until its next sample: a thread that doesn't run in between isn't looked at again.

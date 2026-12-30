@@ -3571,9 +3571,10 @@ the functions (33.5).
 - **A library that was loaded** records with its program now.
 - **A mistake of 33.1 that turned up:** while somebody looked at a recording, no memory of it was used again. Quick threads and a slow look made 8.6 GB of a recording that may have 1 MB. Now it
   is twice what was allowed at most, and what is too much goes when the look is over.
-- **A mistake that only a Mac showed:** the structure that macOS fills in with the process's memory was 8 bytes too short, so each look at the memory (33.2) wrote over something on the stack. Four tests crashed.
-- **It has run on Windows only.** On Linux and macOS it is linked and never ran. The Linux handler for x86-64 ran on Windows with a made-up signal, and the one for Arm was only read. CI
-  will run the tests on all three.
+- **A mistake that only a Mac showed:** the structure that macOS fills in with the process's memory was 8 bytes too short, so each look at the memory (33.2) wrote over something on the stack. Three tests crashed each time.
+- **On a Mac** (Apple M1) the shares are right, but beside other tests they were wrong in 5 of 20 runs: a thread that waits for a processor counted as working. Samples there now go by the time that it really worked. Sampling cost 1.3 of 100, and 5.0 with 16
+  busy threads beside it. It now takes fewer samples then, which should make 2. Both changes have yet to run there.
+- **On Linux** only CI has run it.
 - **What it can't say.** On a computer with more to do than it has cores, a sampled program loses some of its turns. Linux keeps 15 bytes of a thread's name. A stack
   deeper than 256 KiB is cut off. An arena of a library that was loaded isn't in the program's look at the memory.
 

@@ -127,6 +127,11 @@ private {
             ) == 0x0
         }
 
+        // While it runs the kernel only knows what it had worked when it entered it last.
+        if extended_info(thread) -> info: MacOs.thread_extended_info {
+            stopped.worked = @i_add_64(info.pth_user_time, info.pth_system_time)
+        }
+
         stopped.at = processor_ticks()
         stopped.at_nanos = monotonic_nanos()
         MacOs.thread_resume(port)
@@ -138,6 +143,35 @@ private {
         }
 
         stopped.copied = if is_copied then count else 0
+    }
+
+    darwin_load: function () load: ProcessorLoad {
+        load = ProcessorLoad { all = 0x0, idle = 0x0 }
+
+        ticks: MacOs.host_cpu_load_info = MacOs.host_cpu_load_info {
+            user = 0x0
+            system = 0x0
+            idle = 0x0
+            nice = 0x0
+        }
+
+        count: @bit32 = 0x4
+        host: @bit32 = MacOs.mach_host_self()
+
+        if MacOs.host_statistics(
+            host,
+            MacOs.HOST_CPU_LOAD_INFO,
+            ref ticks as ref unknown,
+            ref count
+        ) == 0x0 {
+            load.idle = ticks.idle
+            load.all = @i_add_32(
+                @i_add_32(ticks.user, ticks.system),
+                @i_add_32(ticks.idle, ticks.nice)
+            )
+        }
+
+        MacOs.mach_port_deallocate(MacOs.mach_task_self(), host)
     }
 
     has_state_of: function (port: @bit32, state: ref unknown) has_state: Bool {
