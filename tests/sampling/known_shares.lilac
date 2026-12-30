@@ -257,8 +257,9 @@ depth_of: function (timeline: readonly Profiling.Timeline, call: Int) depth: Int
     }
 }
 
-/// Which of the steps the call is in, or was made from: a step begins at most this far before it.
-LONGEST_STEP: Int => 256
+/// Which of the steps the call is in, or was made from. It is in the function that begins closest
+/// before it, of those that a worker is in: how long each is depends on the processor.
+LONGEST_STEP: Int => 4096
 
 step_of: function (
     timeline: readonly Profiling.Timeline,
@@ -277,6 +278,10 @@ step_of: function (
         }
 
         nearest: Int = LONGEST_STEP
+        nearest = distance_from(ref work as ref unknown, address, nearest)
+        nearest = distance_from(ref deep as ref unknown, address, nearest)
+        nearest = distance_from(ref Worker.run as ref unknown, address, nearest)
+        is_step: Bool = false
 
         candidate: Int = 0
         loop if candidate < steps.get_count() {
@@ -285,12 +290,13 @@ step_of: function (
             if distance >= 0 and distance < nearest {
                 nearest = distance
                 index = candidate
+                is_step = true
             }
 
             candidate += 1
         }
 
-        if nearest < LONGEST_STEP {
+        if is_step {
             return
         }
 
@@ -298,4 +304,13 @@ step_of: function (
     }
 
     fail
+}
+
+/// How far `address` is behind the beginning of a function, if that is less than `nearest`.
+distance_from: function (start: ref unknown, address: Int, nearest: Int) distance: Int {
+    distance = address - address_of(start)
+
+    if distance < 0 or distance > nearest {
+        distance = nearest
+    }
 }

@@ -151,14 +151,20 @@ is_in_costly: function (timeline: readonly Profiling.Timeline, call: Int) is_in:
             address += timeline.files.read(found.file).address
         }
 
+        // In the function that begins closest before it, of those that a worker is in.
         distance: Int = address - address_of(ref costly as ref unknown)
-        other: Int = address - address_of(ref cheap as ref unknown)
-
-        // Both are shorter than that, and may lie one behind the other.
-        is_in = distance >= 0 and distance < 1024 and (other < 0 or other > distance)
+        is_in = distance >= 0 and distance < 4096
+            and not begins_between(ref cheap as ref unknown, address, distance)
+            and not begins_between(ref work as ref unknown, address, distance)
+            and not begins_between(ref Worker.run as ref unknown, address, distance)
+            and not begins_between(ref Worker.repeat as ref unknown, address, distance)
         next = found.caller
     }
 }
+
+/// Whether a function begins less than `distance` before `address`.
+begins_between: function (start: ref unknown, address: Int, distance: Int) Bool =>
+    address_of(start) <= address and address - address_of(start) < distance
 
 address_of: function (place: ref unknown) address: Int {
     native: @bit_native = @ptr_to_address(place)
