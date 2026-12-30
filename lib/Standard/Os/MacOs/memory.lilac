@@ -18,8 +18,8 @@ proc_pidinfo: extern function (pid: @bit32, flavor: @bit32, arg: @bit64, buffer:
 
 rusage_info_v4: structure {
     ri_uuid: @array(@bit64, 2)
-    /// The numbers from `ri_user_time` on, 34 of them.
-    numbers: @array(@bit64, 34)
+    /// The numbers from `ri_user_time` on, 35 of them: the system fills in all of it.
+    numbers: @array(@bit64, 35)
 }
 
 proc_regioninfo: structure {

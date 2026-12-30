@@ -463,7 +463,7 @@ private {
     darwin_process_memory: function () memory: ProcessMemory else nothing {
         use: MacOs.rusage_info_v4 = MacOs.rusage_info_v4 {
             ri_uuid = @array(@bit64, 2) {}
-            numbers = @array(@bit64, 34) {}
+            numbers = @array(@bit64, 35) {}
         }
 
         if MacOs.proc_pid_rusage(MacOs.getpid(), RUSAGE_INFO_V4, ref use) != 0x0 {

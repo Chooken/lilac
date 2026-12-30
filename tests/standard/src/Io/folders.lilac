@@ -331,4 +331,10 @@ test "the raw structures have the sizes C gives them" {
     expect_equal(@size_of(Os.Linux.Statx) as Int, 256)
     expect_equal(@size_of(Os.MacOs.FileStatus) as Int, 144)
     expect_equal(@size_of(Os.MacOs.dirent) as Int, 1048)
+
+    // The system fills these in whole, whatever we have.
+    expect_equal(@size_of(Os.MacOs.rusage_info_v4) as Int, 296)
+    expect_equal(@size_of(Os.MacOs.proc_regioninfo) as Int, 96)
+    expect_equal(@size_of(Os.MacOs.thread_extended_info) as Int, 112)
+    expect_equal(@size_of(Os.MacOs.thread_identifier_info) as Int, 24)
 }
