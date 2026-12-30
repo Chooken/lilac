@@ -2125,14 +2125,24 @@
   analysis (`Config::keep_analysis` is `Keep::Partial`; the CLI's is
   `Keep::Nothing`). `Analysis` owns the resolver output, the type table
   and the HIR, which lowering borrowed before they moved in, so keeping it
-  copies nothing; the bodies of uninstantiated generics
-  (`Analysis::templates`, apart from the lowered `hir.funcs`) feed
-  highlighting and hovers. Every compile goes through
+  copies nothing. Every compile goes through
   `Session::begin_load` and `run_loaded`, which drop the last compile's
   analysis and report the Load stage. URIs are compared via
   `roots::canonical_file_uri`, which on macOS and Windows also spells the
   path in the disk's case (`disk_case`), so an editor that kept a file's
   old case after a case-only rename still finds its compile.
+- What the server keeps of a check (`docs/code-api-plan.md`, "What the library keeps in memory"): `Retained::build_with` makes
+  the lists that questions are answered from (`index.rs`, `meaning::Index`), **takes the checker's own lists for them and then drops all bodies**
+  (`hir.funcs`, `templates`: 370 MB for Waffle's editor). A new question about a body needs a note in `AnalysisIndex`, small and
+  each once, not the body.
+- `Config::only_checks` is for a compile whose module nobody reads: each function keeps only what `uncalled_failures`,
+  `prune_unreachable` and the `check_live_*` checks look at (`lilac_ir::keep_checked_part`), and nothing is verified or
+  instrumented. **A new check after lowering has to find there what it reads**; `tests/only_checks.rs` compares both.
+- All compiles of a server share the trees of files that didn't change (`Server::parsed`, a `ParsedFiles` that any thread may use), found by the path and the
+  file's number. `forget_old_trees` lets go of the others.
+- The last check answers until the next one is there. Then it is freed on the thread that checks (`Order::LetGo`), before the next check begins: it takes up to a
+  second, for which every request had to wait. After it `Server::tidy` runs: `lilac-c-api` has the system give back what is free there.
+- Lists in trees and bodies are made with no room to spare (`fitted` in the parser, `shrink_to_fit` in the checker): a `Vec`'s first item makes room for four.
 - A diagnostic with a trace is also published at each call site in it, in
   that site's file (`convert::trace_diagnostics`), linking back to the
   error, and the error lists the sites as related information. So a
@@ -2406,7 +2416,8 @@
 - **An edit is a list of `Cut`s, places in the text, and all else is never written again.** `Code::apply` parses the result and wants the old tree
   but for what the edit says (`Want`): each untouched node in its place, no new mistake, and new code that is what was asked for. An edit that isn't sure
   gives several ways, the best first, and that decides: there is no table of what needs brackets. New code is laid out by `lilac-format` in a small file of its own
-  between its neighbours (`layout.rs`).
+  between its neighbours (`layout.rs`). Several edits are one change, each about the text as it was: those before are told which nodes leave (`leaving`), and
+  neighbours that leave together share the empty lines between them (`run_of`).
 - **A change that keeps what the code means has to keep it or be refused**: `rename.rs` looks at each use for what the new name would hide or be
   hidden by, and what `extract.rs` makes is checked by the compiler before it is offered.
 - `accepting.rs` checks the texts as they would be. When only functions differ, it checks those alone (`Options::focus`, which has all else wait
@@ -3238,8 +3249,8 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   gets a new owner against one only looked at: when lowering copies somewhere new,
   change both. A new intrinsic that reads or writes where it is told goes in `raw_memory`.
   The language server uses the same findings for `lilac.copyHints`
-  (off by default). `Retained.copies` groups them by file on the first
-  hover or `lilac/copyHints` request for that analysis. Each decoration
+  (off by default). A check finds them only when it is on (`Job::copy_hints`), so
+  turning it on begins one. Each decoration
   gets the report range and `Finding.ownership`. The extension keeps its
   underlines on a null reply (stale version) and asks again on
   `lilac/copiesChanged`.

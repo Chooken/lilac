@@ -131,10 +131,13 @@ pub(crate) fn smallest_expr(
     file: FileId,
     byte: usize,
 ) -> Option<(Span, TypeRef)> {
-    index
+    let first = index
         .exprs
+        .partition_point(|(span, _)| span.file.0 < file.0);
+    index.exprs[first..]
         .iter()
-        .filter(|(span, _)| span.file == file && contains(*span, byte))
+        .take_while(|(span, _)| span.file == file && span.lo.0 as usize <= byte)
+        .filter(|(span, _)| contains(*span, byte))
         .min_by_key(|(span, _)| (span.hi.0 - span.lo.0, span.lo.0))
         .copied()
 }
@@ -496,25 +499,16 @@ fn semantic_type(kind: SemanticKind) -> (u32, u32) {
     }
 }
 
-/// The copy report is shared by hovers and decorations for this analysis.
-fn copies(retained: &Retained, file: FileId) -> &[lilac_driver::Finding] {
-    let by_file = retained.copies.get_or_init(|| {
-        let mut files = lilac_span::hash::HashMap::default();
-        for finding in retained.session.findings(lilac_driver::Report::Copies) {
-            files
-                .entry(finding.span.file)
-                .or_insert_with(Vec::new)
-                .push(finding);
-        }
-        files
-    });
-    by_file.get(&file).map_or(&[], Vec::as_slice)
+/// The copy report of `file`, when this analysis has one.
+fn copies(retained: &Retained, file: FileId) -> Option<&[lilac_driver::Finding]> {
+    let by_file = retained.copies.as_ref()?;
+    Some(by_file.get(&file).map_or(&[], Vec::as_slice))
 }
 
 pub(crate) fn copy_hints(retained: &Retained, uri: &Url) -> Option<Vec<serde_json::Value>> {
     let file = file_for(retained, uri)?;
     Some(
-        copies(retained, file)
+        copies(retained, file)?
             .iter()
             .filter_map(|finding| {
                 let range = span_range(&retained.session.source_map, finding.span)?;
@@ -530,7 +524,7 @@ pub(crate) fn copy_hover(retained: &Retained, uri: &Url, position: Position) -> 
     let file = file_for(retained, uri)?;
     let source = retained.session.source_map.file(file)?;
     let byte = LineIndex::of(source).offset(position)?;
-    for finding in copies(retained, file) {
+    for finding in copies(retained, file).unwrap_or_default() {
         let span = finding.span;
         if byte < span.lo.0 as usize || byte >= span.hi.0 as usize {
             continue;

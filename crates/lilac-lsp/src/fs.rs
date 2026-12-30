@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use lilac_module::Fs;
+use lilac_module::{Fs, ParsedFiles};
 use lilac_span::hash::HashMap;
 
 /// Filesystem whose `read` prefers an open document's text. A path the
@@ -64,6 +64,35 @@ impl Fs for OverlayFs<'_> {
         } else {
             Err(error)
         }
+    }
+}
+
+/// The same with the trees of earlier loads.
+#[derive(Debug)]
+pub struct KeepingFs<'a> {
+    pub files: OverlayFs<'a>,
+    pub parsed: ParsedFiles,
+}
+
+impl Fs for KeepingFs<'_> {
+    fn read(&mut self, path: &Path) -> io::Result<String> {
+        self.files.read(path)
+    }
+
+    fn read_bytes(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.files.read_bytes(path)
+    }
+
+    fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<PathBuf>> {
+        self.files.list_dir(dir)
+    }
+
+    fn canonicalize(&mut self, path: &Path) -> io::Result<PathBuf> {
+        self.files.canonicalize(path)
+    }
+
+    fn parsed(&mut self) -> Option<&mut ParsedFiles> {
+        Some(&mut self.parsed)
     }
 }
 

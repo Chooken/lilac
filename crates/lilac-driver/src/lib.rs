@@ -357,6 +357,9 @@ pub struct Config {
     /// test` and the editor). A mounted library's are left to the library. They
     /// report what cannot be compiled in functions that nothing calls yet, too.
     pub check_arms: bool,
+    /// Whether the compile is for its problems alone: the module it gives has
+    /// no more in it than the checks read, for a fraction of the memory.
+    pub only_checks: bool,
     /// What a compile keeps for editor tooling, and so whether it runs
     /// past errors.
     pub keep_analysis: Keep,
@@ -433,6 +436,7 @@ impl Default for Config {
             library: false,
             testing: false,
             check_arms: false,
+            only_checks: false,
             keep_analysis: Keep::Nothing,
             progress: None,
             cancel: None,
@@ -894,7 +898,10 @@ impl Session {
             types,
             &self.source_map,
             self.config.target,
-            self.config.optimize.has_runtime_checks(),
+            lilac_lower::Asked {
+                runtime_checks: self.config.optimize.has_runtime_checks(),
+                only_checked: self.config.only_checks,
+            },
             self.config.cancel.as_deref(),
         );
         if self.cancelled() {
@@ -925,6 +932,10 @@ impl Session {
         );
         self.report(Stage::Verify, StageEvent::Begin);
         self.check_failures(&lir, &lowered, uncalled)?;
+        if self.config.only_checks {
+            self.report(Stage::Verify, DONE);
+            return Ok(lir);
+        }
         if !lir.roots.is_empty() {
             lilac_ir::settle_unwritten_globals(&mut lir);
         }

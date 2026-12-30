@@ -550,6 +550,93 @@ fn several_edits_are_one_change() {
     );
 }
 
+/// `body` without all that `gone` say.
+#[track_caller]
+fn check_without(body: &str, gone: &[&str], wanted: &str) {
+    let found = after(&function(body), |code| {
+        gone.iter()
+            .map(|says| Edit::Remove(at(code, says)))
+            .collect()
+    });
+    assert_eq!(found, function(wanted), "\n{found}");
+}
+
+#[test]
+fn neighbours_go_together() {
+    let body = "    b()\n\n    c()\n\n    d()\n\n    e()\n";
+    check_without(body, &["c()", "d()"], "    b()\n\n    e()\n");
+    check_without(body, &["d()", "c()"], "    b()\n\n    e()\n");
+    check_without(body, &["d()", "e()"], "    b()\n\n    c()\n");
+    check_without(body, &["b()", "c()"], "    d()\n\n    e()\n");
+    check_without(body, &["b()", "d()"], "    c()\n\n    e()\n");
+    check_without(body, &["c()", "d()", "e()"], "    b()\n");
+    let close = "    b()\n    c()\n    d()\n\n    e()\n";
+    check_without(close, &["c()", "d()"], "    b()\n\n    e()\n");
+    let noted = "    b()\n\n    // Of c.\n    c()  // Too.\n\n    // Of nobody.\n\n    d()\n";
+    check_without(noted, &["c()", "d()"], "    b()\n\n    // Of nobody.\n");
+    let all = after(&function(body), |code| {
+        ["b()", "c()", "d()", "e()"]
+            .map(|says| Edit::Remove(at(code, says)))
+            .into()
+    });
+    assert_eq!(all, "go: function () nothing {}\n");
+
+    let call = "    f(a, b, c)\n";
+    check_without(call, &["b", "c"], "    f(a)\n");
+    check_without(call, &["a", "b"], "    f(c)\n");
+    check_without(call, &["a", "c"], "    f(b)\n");
+    check_without(call, &["a", "b", "c"], "    f()\n");
+}
+
+#[test]
+fn neighbours_go_somewhere_together() {
+    let body = "    if a {\n        b()\n    }\n\n    c()\n\n    d()\n";
+    let found = after(&function(body), |code| {
+        let place = Place::After(at(code, "b()"));
+        vec![
+            Edit::Move(at(code, "c()"), place),
+            Edit::Move(at(code, "d()"), place),
+        ]
+    });
+    let wanted = "    if a {\n        b()\n        c()\n        d()\n    }\n";
+    assert_eq!(found, function(wanted), "\n{found}");
+    // One goes away and the one behind it is changed.
+    let found = after(&function(body), |code| {
+        vec![
+            Edit::Remove(at(code, "c()")),
+            Edit::Replace(at(code, "d()"), "e()".to_owned()),
+            Edit::Insert(Place::After(at(code, "d()")), "g()".to_owned()),
+        ]
+    });
+    let wanted = "    if a {\n        b()\n    }\n\n    e()\n    g()\n";
+    assert_eq!(found, function(wanted), "\n{found}");
+}
+
+#[test]
+fn what_shares_a_line_stays_as_it_is() {
+    let insert = |place: fn(usize) -> Place, says: &'static str| {
+        move |code: &Code| Edit::Insert(place(at(code, says)), "z()".to_owned())
+    };
+    // Half written, so its brace is where one types.
+    let text = "a: function () nothing {\n    b( 1 )\n\n    if x } else {\n    c( 1 )\n}\n";
+    let found = one(text, insert(Place::Before, "b( 1 )"));
+    assert_eq!(found, text.replace("    b( 1 )\n", "    z()\n    b( 1 )\n"));
+    let found = one(text, insert(Place::After, "b( 1 )"));
+    assert_eq!(found, text.replace("    b( 1 )\n", "    b( 1 )\n    z()\n"));
+    let found = one(text, insert(Place::After, "if x"));
+    assert_eq!(found, text.replace("if x }", "if x\n    z()\n}"));
+
+    let text = "a: function () nothing { b( 1 )\n    c( 2 )\n\n    d( 3 ) }\n";
+    let found = one(text, insert(Place::Before, "b( 1 )"));
+    assert_eq!(found, text.replace("{ b", "{\n    z()\n    b"));
+    let found = one(text, insert(Place::After, "b( 1 )"));
+    assert_eq!(found, text.replace("    c", "    z()\n    c"));
+    let found = one(text, insert(Place::After, "d( 3 )"));
+    assert_eq!(found, text.replace("3 ) }", "3 )\n    z()\n}"));
+    let found = one(text, insert(Place::Before, "d( 3 )"));
+    assert_eq!(found, text.replace("    d", "    z()\n    d"));
+}
+
 #[test]
 fn the_files_own_ways_stay() {
     let text = "go: function () nothing {\r\n\tif a {\r\n\t\tb()\r\n\t}\r\n}\r\n";

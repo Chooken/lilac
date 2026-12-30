@@ -10,7 +10,7 @@
 #![allow(unsafe_code)]
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, CString};
+use std::ffi::{c_char, c_void, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +29,59 @@ static LAST: AtomicU64 = AtomicU64::new(0);
 /// Raised when what is in the header changes.
 const VERSION: u32 = 5;
 
+/// Has the system's allocator give back the memory that it holds and nobody uses. After a check that is as
+/// much again as what is used, and it would keep that until the program ends.
+fn give_back() {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct OptimizeResources {
+            version: u32,
+            flags: u32,
+        }
+        const OPTIMIZE_RESOURCES: u32 = 3;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetProcessHeap() -> *mut c_void;
+            fn HeapSetInformation(
+                heap: *mut c_void,
+                class: u32,
+                information: *const OptimizeResources,
+                length: usize,
+            ) -> i32;
+        }
+        let asked = OptimizeResources {
+            version: 1,
+            flags: 0,
+        };
+        // SAFETY: the heap lives as long as the process, and the call only reads `asked`. It changes nothing
+        // that is in use.
+        unsafe {
+            HeapSetInformation(GetProcessHeap(), OPTIMIZE_RESOURCES, &raw const asked, 8);
+        }
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(left: usize) -> i32;
+        }
+        // SAFETY: it may be called at any time, from any thread.
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut c_void, goal: usize) -> usize;
+        }
+        // SAFETY: with no zone it is for all of them, and it may be called at any time, from any thread.
+        unsafe {
+            malloc_zone_pressure_relief(null_mut(), 0);
+        }
+    }
+}
+
 // SAFETY, of every `no_mangle` here: no other library has names that begin with
 // `lilac_compiler_`.
 
@@ -42,7 +95,7 @@ pub extern "C" fn lilac_compiler_version() -> u32 {
 #[no_mangle]
 pub extern "C" fn lilac_compiler_open() -> u64 {
     caught(0, || {
-        let Ok(workspace) = Workspace::open() else {
+        let Ok(workspace) = Workspace::open_with(give_back) else {
             return 0;
         };
         let number = LAST.fetch_add(1, Ordering::Relaxed) + 1;

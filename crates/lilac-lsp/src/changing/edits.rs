@@ -77,8 +77,13 @@ impl Edit {
 
     /// Its cuts in `code`, once they are known to do nothing else.
     pub fn cuts(&self, code: &Code) -> Result<Vec<Cut>, String> {
+        self.cuts_with(code, &[])
+    }
+
+    /// The same when all of `leaving` go in the same change.
+    fn cuts_with(&self, code: &Code, leaving: &[usize]) -> Result<Vec<Cut>, String> {
         let mut why = None;
-        for cuts in self.ways(code)? {
+        for cuts in self.ways(code, leaving)? {
             match code.apply(&cuts) {
                 Ok(_) => return Ok(cuts),
                 Err(reason) => why = why.or(Some(reason)),
@@ -88,27 +93,40 @@ impl Edit {
     }
 
     /// The ways to do it, the best first: the later ones have brackets.
-    fn ways(&self, code: &Code) -> Result<Vec<Vec<Cut>>, String> {
+    fn ways(&self, code: &Code, leaving: &[usize]) -> Result<Vec<Vec<Cut>>, String> {
         let one = |cuts: Result<Vec<Cut>, String>| cuts.map(|cuts| vec![cuts]);
         match self {
             Self::Replace(node, new) => code.replace(*node, new),
             Self::ReplaceHead(node, new) => one(code.replace_head(*node, new)),
             Self::Wrap(first, last, new) => code.wrap(*first, *last, new),
             Self::Insert(place, new) => one(code.insert(*place, new)),
-            Self::Move(node, place) => one(code.move_to(*node, *place)),
-            Self::Remove(node) => one(code.remove(*node)),
+            Self::Move(node, place) => one(code.move_to(*node, *place, leaving)),
+            Self::Remove(node) => one(code.remove(*node, leaving)),
             Self::Comment(node, text) => one(code.comment(*node, text, false)),
             Self::Document(node, text) => one(code.comment(*node, text, true)),
             Self::Invert(node, opposite) => code.invert(*node, *opposite),
+        }
+    }
+
+    /// The node that is no longer where it was after it.
+    fn leaving(&self, code: &Code) -> Option<usize> {
+        match self {
+            Self::Remove(node) => Some(*node),
+            Self::Move(node, place) => {
+                let gap = code.gap(*place).ok()?;
+                (!code.is_beside(*node, &gap)).then_some(*node)
+            }
+            _ => None,
         }
     }
 }
 
 /// All of `edits` at once. Each is about `code` as it is.
 pub fn cuts_of(code: &Code, edits: &[Edit]) -> Result<Vec<Cut>, String> {
+    let leaving: Vec<usize> = edits.iter().filter_map(|edit| edit.leaving(code)).collect();
     let mut cuts = Vec::new();
     for edit in edits {
-        cuts.extend(edit.cuts(code)?);
+        cuts.extend(edit.cuts_with(code, &leaving)?);
     }
     Ok(cuts)
 }
@@ -411,14 +429,22 @@ impl Code<'_> {
         let body = gap.around;
         let wanted = Wanted::Steps(self.kind(body));
         let row = self.children(body);
-        let is_alone = |node: usize| self.lines_of(node, node).is_some();
-        let is_in_lines = row.iter().all(|node| is_alone(*node));
-
-        if row.is_empty() || !is_in_lines {
+        let has_lines = self
+            .inside(body)
+            .is_none_or(|(open, close)| body == 0 || self.text[open..close].contains('\n'));
+        if row.is_empty() || !has_lines {
             return self.open_body(gap, &row, new, wanted);
         }
-        let beside = gap.before.or(gap.after).expect("it has some");
-        let lead = self.lead(self.place(beside).0);
+        let begins_line = |node: &usize| {
+            let (start, _) = self.place(*node);
+            self.lead(start).len() == start - self.line_start(start)
+        };
+        let near = gap.before.iter().chain(&gap.after).chain(&row);
+        let lead = match near.copied().find(begins_line) {
+            Some(beside) => self.lead(self.place(beside).0).to_owned(),
+            None => format!("{}{}", self.lead(self.place(body).0), self.unit),
+        };
+        let lead = lead.as_str();
         let own = |node: Option<usize>| node.map(|node| self.of(node));
         let lines = self.lay_out_steps(
             new,
@@ -430,12 +456,14 @@ impl Code<'_> {
             },
         );
         let at = match (place, gap.before, gap.after) {
-            (Place::Before(_) | Place::First(_), _, Some(after)) => self.lines_of(after, after),
-            (_, Some(before), _) => self.lines_of(before, before).map(|(_, end)| (end, end)),
-            (_, _, Some(after)) => self.lines_of(after, after),
+            (Place::Before(_) | Place::First(_), _, Some(after)) => self.line_of_first(after),
+            (_, Some(before), _) => self.line_behind(before),
+            (_, _, Some(after)) => self.line_of_first(after),
             _ => None,
         };
-        let at = at.expect("they are in lines").0;
+        let Some(at) = at else {
+            return self.insert_in_line(gap, &lines, whole, lead, wanted);
+        };
 
         let is_apart_before = self.before_gap(at) < at;
         let is_apart_after = self.after_gap(at) > at && at < self.text.len();
@@ -456,6 +484,55 @@ impl Code<'_> {
             text.push_str(self.newline);
         }
         let mut cut = Cut::new(at, at, text);
+        cut.wants.push(Want {
+            start,
+            end,
+            kind: wanted,
+            is_made: true,
+        });
+        Ok(vec![cut])
+    }
+
+    /// Puts statements between two things that share a line, which so end up on lines of their own.
+    /// Both stay as they are.
+    fn insert_in_line(
+        &self,
+        gap: &Gap,
+        lines: &Lines,
+        whole: Option<(&str, &str)>,
+        lead: &str,
+        wanted: Wanted,
+    ) -> Result<Vec<Cut>, String> {
+        let body = gap.around;
+        let (open, close) = match self.inside(body) {
+            Some(inside) if body != 0 => inside,
+            _ => (0, self.text.len()),
+        };
+        let from = gap.before.map_or(open, |node| self.place(node).1);
+        let to = gap.after.map_or(close, |node| self.place(node).0);
+        if self.has_comment(from, to) || !self.text[from..to].trim().is_empty() {
+            return Err(SHARES.to_owned());
+        }
+
+        let mut text = self.newline.to_owned();
+        if gap.before.is_some() && lines.is_apart_before {
+            text.push_str(self.newline);
+        }
+        let start = text.len();
+        match whole {
+            Some((whole, old)) => text.push_str(&self.led(whole, old, lead)),
+            None => text.push_str(&joined(&lines.written, lead, self.newline)),
+        }
+        let end = text.len();
+        if gap.after.is_some() {
+            if lines.is_apart_after {
+                text.push_str(self.newline);
+            }
+            text.push_str(lead);
+        } else if body != 0 {
+            text.push_str(self.lead(self.place(body).0));
+        }
+        let mut cut = Cut::new(from, to, text);
         cut.wants.push(Want {
             start,
             end,
@@ -633,12 +710,12 @@ impl Code<'_> {
 
     // ---- Away, and somewhere else ----
 
-    fn remove(&self, node: usize) -> Result<Vec<Cut>, String> {
+    fn remove(&self, node: usize, leaving: &[usize]) -> Result<Vec<Cut>, String> {
         if node == 0 {
             return Err("All of a file can't be taken out of it".to_owned());
         }
         if self.is_step(node) {
-            return Ok(vec![self.without_step(node)]);
+            return Ok(vec![self.without_step(node, leaving)]);
         }
         let around = self.parent(node);
         let (start, end) = self.place(node);
@@ -674,22 +751,30 @@ impl Code<'_> {
             );
         }
 
-        let at = row.iter().position(|other| *other == node).unwrap_or(0);
-        if let Some(next) = row.get(at + 1) {
+        // Those that go together are one cut, which is the first one's.
+        let (first, last) = run_of(&row, node, leaving, |_, _| true);
+        if row[first] != node {
+            return Ok(Vec::new());
+        }
+        let end = self.place(row[last]).1.max(end);
+        if self.has_comment(start, end) && first < last {
+            return Err(SHARES.to_owned());
+        }
+        if let Some(next) = row.get(last + 1) {
             let next = self.place(*next).0;
             if self.has_comment(end, next) {
                 return Err(SHARES.to_owned());
             }
             return Ok(vec![Cut::new(start, next, "")]);
         }
-        if let Some(before) = at.checked_sub(1).map(|at| row[at]) {
+        if let Some(before) = first.checked_sub(1).map(|at| row[at]) {
             let before = self.place(before).1;
             if self.has_comment(before, start) {
                 return Err(SHARES.to_owned());
             }
             return Ok(vec![Cut::new(before, end, "")]);
         }
-        // The only one, with the comma behind it.
+        // All there are, with the comma behind them.
         let (open, close) = self
             .inside(around)
             .filter(|(open, close)| *open <= start && end <= *close)
@@ -702,21 +787,42 @@ impl Code<'_> {
         Ok(vec![Cut::new(start, end, "")])
     }
 
-    /// What goes with a statement: its lines, and one of the gaps around them.
-    fn without_step(&self, node: usize) -> Cut {
+    /// What goes with a statement: its lines, and one of the gaps around them. Of several of `leaving` that
+    /// follow each other, each takes the gap before it, and the outer ones what one alone would.
+    fn without_step(&self, node: usize, leaving: &[usize]) -> Cut {
         let body = self.parent(node);
         let row = self.children(body);
-        if let ([_], Some((open, close)), true) = (&row[..], self.inside(body), body != 0) {
-            let inner = self
-                .lines_of(node, node)
-                .unwrap_or_else(|| self.place(node));
+        let (first, last) = run_of(&row, node, leaving, |one, other| {
+            match (self.lines_of(one, one), self.lines_of(other, other)) {
+                (Some((_, end)), Some((start, _))) => self.text[end..start].trim().is_empty(),
+                _ => false,
+            }
+        });
+        let of = |node: usize| {
+            self.lines_of(node, node)
+                .unwrap_or_else(|| self.place(node))
+        };
+        let own = |start: usize, end: usize| {
+            let at = row.iter().position(|other| *other == node).unwrap_or(first);
+            let start = if at == first {
+                start
+            } else {
+                of(row[at - 1]).1
+            };
+            Cut::new(start, if at == last { end } else { of(node).1 }, "")
+        };
+        if let (true, Some((open, close)), true) =
+            (last - first + 1 == row.len(), self.inside(body), body != 0)
+        {
+            let inner = (of(row[first]).0, of(row[last]).1);
             let is_all = self.text[open..inner.0.max(open)].trim().is_empty()
                 && self.text[inner.1.min(close)..close].trim().is_empty();
             if is_all {
-                return Cut::new(open, close, "");
+                return own(open, close);
             }
         }
-        let Some((start, end)) = self.lines_of(node, node) else {
+        let run = (self.lines_of(node, node)).map(|_| (of(row[first]).0, of(row[last]).1));
+        let Some((start, end)) = run else {
             let (start, end) = self.place(node);
             let spaces =
                 self.text[end..].len() - self.text[end..].trim_start_matches([' ', '\t']).len();
@@ -724,24 +830,36 @@ impl Code<'_> {
         };
         let before = self.before_gap(start);
         let after = self.after_gap(end);
-        let is_first = row.first() == Some(&node)
-            && !self.has_comment(self.inside(body).map_or(0, |(open, _)| open), start);
-        let is_last = row.last() == Some(&node)
+        let is_first =
+            first == 0 && !self.has_comment(self.inside(body).map_or(0, |(open, _)| open), start);
+        let is_last = last + 1 == row.len()
             && !self.has_comment(
                 end,
                 self.inside(body)
                     .map_or(self.text.len(), |(_, close)| close),
             );
         if is_last {
-            Cut::new(before, end, "")
+            own(before, end)
         } else if is_first || before < start {
-            Cut::new(start, after, "")
+            own(start, after)
         } else {
-            Cut::new(start, end, "")
+            own(start, end)
         }
     }
 
-    fn move_to(&self, node: usize, place: Place) -> Result<Vec<Cut>, String> {
+    /// Whether `node` stays among the same neighbours when it goes to `gap`, but for changing places
+    /// with one.
+    fn is_beside(&self, node: usize, gap: &Gap) -> bool {
+        let row = self.row_of(node);
+        let near = |other: Option<usize>| {
+            let at = row.iter().position(|own| Some(*own) == other)?;
+            let own = row.iter().position(|own| *own == node)?;
+            Some(at.abs_diff(own) <= 1)
+        };
+        near(gap.before) == Some(true) || near(gap.after) == Some(true)
+    }
+
+    fn move_to(&self, node: usize, place: Place, leaving: &[usize]) -> Result<Vec<Cut>, String> {
         let (Place::Before(other) | Place::After(other) | Place::First(other) | Place::Last(other)) =
             place;
         if self.is_inside(other, node) {
@@ -790,12 +908,12 @@ impl Code<'_> {
 
         let own = self.of(node);
         if !is_step {
-            let mut cuts = self.remove(node)?;
+            let mut cuts = self.remove(node, leaving)?;
             cuts.extend(self.insert_part(place, &gap, own)?);
             return Ok(cuts);
         }
         let whole = self.lines_of(node, node);
-        let mut cuts = vec![self.without_step(node)];
+        let mut cuts = vec![self.without_step(node, leaving)];
         let lead = self.lead(self.place(node).0);
         let whole = whole.map(|(start, end)| (&self.text[start..end], lead));
         cuts.extend(self.insert_step(place, &gap, own, whole)?);
@@ -994,6 +1112,26 @@ impl Code<'_> {
         let between = &self.text[self.place(left).1..self.place(right).0];
         Some((left, between, right))
     }
+}
+
+/// The first and the last of those in `row` around `node` that are in `leaving`, as places in the row.
+/// `is_together` says whether nothing but white space is between two neighbours.
+fn run_of(
+    row: &[usize],
+    node: usize,
+    leaving: &[usize],
+    is_together: impl Fn(usize, usize) -> bool,
+) -> (usize, usize) {
+    let own = row.iter().position(|other| *other == node).unwrap_or(0);
+    let goes = |at: usize| row.get(at).is_some_and(|node| leaving.contains(node));
+    let (mut first, mut last) = (own, own);
+    while first > 0 && goes(first - 1) && is_together(row[first - 1], row[first]) {
+        first -= 1;
+    }
+    while goes(last + 1) && is_together(row[last], row[last + 1]) {
+        last += 1;
+    }
+    (first, last)
 }
 
 /// Whether `text` can be the name of something.

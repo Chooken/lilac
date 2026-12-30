@@ -30,13 +30,22 @@ impl Workspace {
     ///
     /// When the system starts no thread.
     pub fn open() -> io::Result<Self> {
+        Self::open_with(|| {})
+    }
+
+    /// [`Workspace::open`], with what has the memory allocator give back what it has free.
+    ///
+    /// # Errors
+    ///
+    /// When the system starts no thread.
+    pub fn open_with(tidy: fn()) -> io::Result<Self> {
         let (connection, client) = Connection::memory();
         let closing = Arc::new(AtomicBool::new(false));
         let seen = Arc::clone(&closing);
         let server = std::thread::Builder::new()
             .name("lilac-workspace".to_owned())
             .stack_size(lilac_driver::COMPILE_STACK_BYTES)
-            .spawn(move || serve(connection, seen))?;
+            .spawn(move || serve(connection, seen, tidy))?;
         Ok(Self {
             to_server: Mutex::new(Some(client.sender)),
             from_server: client.receiver,
@@ -100,7 +109,7 @@ impl Drop for Workspace {
 
 /// Answers until the client is gone. A panic is an error for the client to show, and the
 /// server goes on with what it had.
-fn serve(connection: Connection, closing: Arc<AtomicBool>) {
+fn serve(connection: Connection, closing: Arc<AtomicBool>, tidy: fn()) {
     let client = connection.sender.clone();
     let mut server = match guarded(|| crate::start(connection)) {
         Ok(Ok(server)) => server,
@@ -117,7 +126,7 @@ fn serve(connection: Connection, closing: Arc<AtomicBool>) {
             return;
         }
     };
-    server.close_with(closing);
+    server.close_with(closing, tidy);
     while let Err(panic) = guarded(|| server.main_loop()) {
         server.report_panic(&panic);
     }

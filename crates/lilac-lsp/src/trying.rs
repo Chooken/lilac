@@ -117,16 +117,16 @@ pub struct TryWorker {
 }
 
 impl TryWorker {
-    /// Starts the thread. `None` when the system has none left.
+    /// Starts the thread, whose compiles share the trees `parsed` with others. `None` when the system has none left.
     #[must_use]
-    pub fn start() -> Option<Self> {
+    pub fn start(parsed: &ParsedFiles) -> Option<Self> {
+        let mut parsed = parsed.clone();
         let (jobs, job_receiver) = crossbeam_channel::unbounded::<Question>();
         let (result_sender, results) = crossbeam_channel::unbounded();
         let thread = std::thread::Builder::new()
             .name("lilac-try".to_owned())
             .stack_size(lilac_driver::COMPILE_STACK_BYTES)
             .spawn(move || {
-                let mut parsed = ParsedFiles::default();
                 for Question { id, cancel, work } in job_receiver {
                     let is_wanted = !cancel.load(Ordering::Relaxed);
                     let result = guarded(|| if is_wanted { work(&mut parsed) } else { None });

@@ -409,19 +409,13 @@ impl Checker<'_> {
                 }
                 self.note_begins(span, &mut stmts);
                 self.check_stmts(&mut fcx, &block.stmts, &mut stmts);
-                Some(HirBlock {
-                    stmts,
-                    span: block.span,
-                })
+                Some(HirBlock::new(stmts, block.span))
             }
             // `=> exit(1)` of a function that never returns is a statement.
             Some(FuncBody::Inline(expr)) if decl.never => {
                 let mut stmts = Vec::new();
                 self.check_expr_stmt(&mut fcx, expr, &mut stmts);
-                Some(HirBlock {
-                    stmts,
-                    span: expr.span(),
-                })
+                Some(HirBlock::new(stmts, expr.span()))
             }
             Some(FuncBody::Inline(expr)) => Some(self.check_inline_body(&mut fcx, expr, &returns)),
         };
@@ -485,10 +479,7 @@ impl Checker<'_> {
         let mut stmts = Vec::new();
         self.check_stmts(fcx, &block.stmts, &mut stmts);
         fcx.close();
-        HirBlock {
-            stmts,
-            span: block.span,
-        }
+        HirBlock::new(stmts, block.span)
     }
 
     /// Checks a block's statements in order. The rest of the block after a
@@ -535,10 +526,7 @@ impl Checker<'_> {
         self.check_stmt(fcx, stmt, &mut stmts);
         self.note_made(fcx, stmt, from, &mut stmts);
         fcx.close();
-        HirBlock {
-            stmts,
-            span: stmt.span(),
-        }
+        HirBlock::new(stmts, stmt.span())
     }
 
     /// Records a use of `local` at `span` for the editor: its token and

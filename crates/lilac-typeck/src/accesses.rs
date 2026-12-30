@@ -712,6 +712,7 @@ impl Writer<'_> {
             out.push(stmt);
             out.extend(after.get(&at).and_then(|calls| self.calls(calls)));
         }
+        out.shrink_to_fit();
         block.stmts = out;
     }
 }

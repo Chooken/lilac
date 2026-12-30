@@ -568,6 +568,7 @@ impl Checker<'_> {
         }
         let skip = hir_args.len().min(params.len());
         hir_args.extend(self.check_args(fcx, &params[skip..], args, span)?);
+        hir_args.shrink_to_fit();
         let mut outs = returns;
         if let Some(failures) = failures {
             if fcx.handled != Some(span) {

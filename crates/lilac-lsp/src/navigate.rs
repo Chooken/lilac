@@ -19,7 +19,7 @@ use lsp_types::{
 use crate::changing;
 use crate::convert::{span_range, LineIndex};
 use crate::handlers::{contains, file_for, smallest_expr};
-use crate::index::{DefInfo, Retained};
+use crate::index::{place, DefInfo, Retained};
 use crate::roots::url_to_path;
 
 /// What a name denotes.
@@ -299,11 +299,9 @@ pub fn type_definition(retained: &Retained, uri: &Url, position: Position) -> Op
                 .iter()
                 .filter(|site| site.decl == decl)
                 .find_map(|site| {
-                    index
-                        .exprs
-                        .iter()
-                        .find(|(span, _)| *span == site.span)
-                        .map(|(_, ty)| *ty)
+                    let exprs = &index.exprs;
+                    let own = exprs.binary_search_by_key(&place(site.span), |(at, _)| place(*at));
+                    own.ok().map(|at| exprs[at].1)
                 })
                 .or_else(at_cursor)
         } else {

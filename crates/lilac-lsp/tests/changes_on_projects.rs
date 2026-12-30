@@ -36,7 +36,7 @@ use lilac_tree::{NodeKind, Part, Tree};
 use lsp_types::Url;
 use serde_json::Value;
 
-const KINDS: [&str; 17] = [
+const KINDS: [&str; 18] = [
     "replace",
     "replace_head",
     "wrap",
@@ -48,6 +48,7 @@ const KINDS: [&str; 17] = [
     "move_beside",
     "move_into",
     "remove",
+    "remove_several",
     "set_comment",
     "set_documentation",
     "invert",
@@ -138,6 +139,7 @@ impl Project {
         };
         let number = dice.roll(100_000);
         let mut allowed;
+        let mut others = Vec::new();
         let edit = match kind {
             "replace" => {
                 let node = dice.pick(&nodes(&is_value))?;
@@ -231,6 +233,22 @@ impl Project {
                 allowed = Some(whole(node));
                 Edit::Remove(node)
             }
+            "remove_several" => {
+                let is_it = |node: usize| code.is_step(node) || code.part(node) == Part::Argument;
+                let mut row = vec![dice.pick(&nodes(&is_it))?];
+                let around = code.parent(row[0]);
+                while let Some(next) = code.children(around).into_iter().find(|node| {
+                    *node > row[row.len() - 1] && code.part(*node) == code.part(row[0])
+                }) {
+                    row.push(next);
+                    if dice.roll(3) == 0 {
+                        break;
+                    }
+                }
+                allowed = Some((whole(row[0]).0, whole(row[row.len() - 1]).1));
+                others = row[1..].iter().map(|node| Edit::Remove(*node)).collect();
+                Edit::Remove(row[0])
+            }
             "set_comment" | "set_documentation" => {
                 let is_document = kind == "set_documentation";
                 let is_it = |node: usize| {
@@ -287,7 +305,8 @@ impl Project {
         let resolved = &self.retained.session.analysis()?.resolved;
         let known = Some((resolved, file.id));
         let start = Instant::now();
-        let made = edited(file.uri.clone(), &code, std::slice::from_ref(&edit), known);
+        let edits: Vec<Edit> = others.into_iter().chain([edit.clone()]).collect();
+        let made = edited(file.uri.clone(), &code, &edits, known);
         self.times.borrow_mut().push(start.elapsed().as_secs_f64());
         if let (Err(_), Edit::Replace(node, _) | Edit::Wrap(node, ..)) = (&made, &edit) {
             if std::env::var_os("LILAC_CHANGE_SHOW").is_some() {

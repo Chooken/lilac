@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 
 pub use accepting::{files_read, known_of, AcceptJob, Known, NewText, Way};
 pub use edits::{Edit, Place};
+pub(crate) use invert::Opposites;
 pub use invert::{inversion, Opposite};
 pub use offers::{offers, ExtractJob};
 pub use rename::{renamable, rename, Renamed};

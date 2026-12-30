@@ -1,8 +1,12 @@
 //! What the last check knows of an `if` that is to be turned around.
 
-use lilac_hir::{HirCallee, HirExpr, HirExprKind};
-use lilac_span::FileId;
+use lilac_driver::Analysis;
+use lilac_hir::HirCallee;
+use lilac_resolve::{DefId, Resolved};
+use lilac_span::hash::HashMap;
+use lilac_span::{FileId, Span};
 use lilac_tree::{NodeKind, Part};
+use lilac_ty::FuncSig;
 
 use super::edits::Edit;
 use super::text::Code;
@@ -90,36 +94,61 @@ fn lacks_opposite(retained: &Retained, file: FileId, code: &Code, condition: usi
     let Some((_, sign, _)) = code.comparison(condition) else {
         return false;
     };
-    let (Some((_, Some([own, other]))), Some(analysis)) =
-        (opposite_of(sign.trim()), retained.session.analysis())
-    else {
+    if !matches!(opposite_of(sign.trim()), Some((_, Some(_)))) {
         return false;
-    };
-    let resolved = &analysis.resolved;
-    let has_other = |callee: &HirCallee| match callee {
-        HirCallee::Func(key) if resolved.def(key.def).name == own => {
-            let params = |def| Some(&analysis.sigs.get(def)?.params);
-            let wanted = params(&key.def);
-            let mut others = resolved.hooks.iter();
-            Some(others.any(|hook| resolved.def(*hook).name == other && params(hook) == wanted))
-        }
-        // What a test says of a parameter's type is only this operator.
-        HirCallee::Assumed { name, .. } if name == own => Some(false),
-        _ => None,
-    };
-
-    let (start, end) = code.place(condition);
-    let mut lacks = false;
-    let funcs = analysis.hir.funcs.iter().chain(&analysis.templates);
-    for body in funcs.filter_map(|func| func.body.as_ref()) {
-        body.walk_exprs(&mut |expr: &HirExpr| {
-            let span = expr.span;
-            if span.file == file && (span.lo.0 as usize, span.hi.0 as usize) == (start, end) {
-                if let HirExprKind::Call { callee, .. } = &expr.kind {
-                    lacks |= has_other(callee) == Some(false);
-                }
-            }
-        });
     }
-    lacks
+    let (start, end) = code.place(condition);
+    let place = (file.0, start, end);
+    let of = |span: &Span| (span.file.0, span.lo.0 as usize, span.hi.0 as usize);
+    let found = retained
+        .index
+        .without_opposite
+        .binary_search_by_key(&place, of);
+    found.is_ok()
+}
+
+/// Which comparisons have an opposite, found once for each.
+pub struct Opposites<'a> {
+    resolved: &'a Resolved,
+    sigs: &'a HashMap<DefId, FuncSig>,
+    lack: HashMap<DefId, bool>,
+}
+
+impl<'a> Opposites<'a> {
+    pub fn new(analysis: &'a Analysis) -> Self {
+        Self {
+            resolved: &analysis.resolved,
+            sigs: &analysis.sigs,
+            lack: HashMap::default(),
+        }
+    }
+
+    /// Whether `callee` compares, and its type hasn't the opposite operator.
+    pub fn lacks_one(&mut self, callee: &HirCallee) -> bool {
+        let opposite = |name: &str| {
+            let hooks = ["<", ">=", ">", "<="]
+                .iter()
+                .filter_map(|sign| opposite_of(sign)?.1);
+            hooks
+                .into_iter()
+                .find_map(|[own, other]| (own == name).then_some(other))
+        };
+        match callee {
+            HirCallee::Func(key) => {
+                let (resolved, sigs) = (self.resolved, self.sigs);
+                *self.lack.entry(key.def).or_insert_with(|| {
+                    let Some(other) = opposite(&resolved.def(key.def).name) else {
+                        return false;
+                    };
+                    let params = |def| Some(&sigs.get(def)?.params);
+                    let wanted = params(&key.def);
+                    let mut others = resolved.hooks.iter();
+                    !others.any(|hook| resolved.def(*hook).name == other && params(hook) == wanted)
+                })
+            }
+            // What a test says of a parameter's type is only this operator.
+            HirCallee::Assumed { name, .. } => opposite(name).is_some(),
+            _ => false,
+        }
+    }
 }

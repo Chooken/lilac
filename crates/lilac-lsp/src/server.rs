@@ -20,7 +20,7 @@ use lsp_types::{
 use crate::changing::{
     self, known_of, AcceptJob, Code, Extract, ExtractJob, FileChange, NewText, Way,
 };
-use crate::compile::{self, Job, Outcome, Worker};
+use crate::compile::{self, Job, Old, Order, Outcome, Worker};
 use crate::documents::{Document, Documents, Edit};
 use crate::index::Retained;
 use crate::manifest::{self, ManifestFile};
@@ -120,6 +120,8 @@ pub struct Server {
     /// Set by whoever wants the server to end now: messages that still wait are
     /// left.
     closing: Arc<AtomicBool>,
+    /// Called once much was freed.
+    tidy: fn(),
     /// The generation whose compiler panic the user was told about; cleared
     /// by the next compile that finishes, so a run of failing compiles says
     /// it once.
@@ -146,6 +148,8 @@ pub struct Server {
     ir_view: IrView,
     /// What `lilac/tree` was asked for.
     trees: Trees,
+    /// The syntax trees of the files, which every compile of theirs shares.
+    parsed: ParsedFiles,
     options: Options,
 }
 
@@ -254,6 +258,7 @@ impl Server {
             worker: compile::spawn_worker(),
             tries: None,
             closing: Arc::new(AtomicBool::new(false)),
+            tidy: || {},
             reported_panic: None,
             published: HashSet::default(),
             shutdown: false,
@@ -264,6 +269,7 @@ impl Server {
             parked: Vec::new(),
             ir_view: IrView::Unused,
             trees: Trees::default(),
+            parsed: ParsedFiles::default(),
             options,
         };
         server.read_manifest();
@@ -405,9 +411,11 @@ impl Server {
         }
     }
 
-    /// Has [`Server::main_loop`] end once `closing` is set.
-    pub fn close_with(&mut self, closing: Arc<AtomicBool>) {
+    /// Has [`Server::main_loop`] end once `closing` is set, and calls `tidy`, on another thread, after
+    /// something large was freed: a program that goes on for hours wants that memory back.
+    pub fn close_with(&mut self, closing: Arc<AtomicBool>, tidy: fn()) {
         self.closing = closing;
+        self.tidy = tidy;
     }
 
     /// Tells the client of a panic outside a compile and outside a request, after
@@ -865,7 +873,7 @@ impl Server {
         let path = uri.and_then(|uri| self.path_of(&uri));
         let wanted = path.and_then(|path| Wanted::from_json(path, &request.params));
         if self.tries.is_none() {
-            self.tries = TryWorker::start();
+            self.tries = TryWorker::start(&self.parsed);
         }
         let (Some(wanted), Some(root), Some(tries)) = (wanted, &self.root, &mut self.tries) else {
             let response = Response::new_ok(request.id, serde_json::Value::Null);
@@ -889,7 +897,7 @@ impl Server {
     /// Works out what `codeAction/resolve` asks for, on the thread that tries functions.
     fn start_offer(&mut self, request: Request) {
         if self.tries.is_none() {
-            self.tries = TryWorker::start();
+            self.tries = TryWorker::start(&self.parsed);
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let mut check = self.compile_job(&cancel);
@@ -924,7 +932,7 @@ impl Server {
             Err(panic) => return self.answer(request, Err(panic)),
         };
         if self.tries.is_none() {
-            self.tries = TryWorker::start();
+            self.tries = TryWorker::start(&self.parsed);
         }
         let (Some(root), Some(tries)) = (&self.root, &mut self.tries) else {
             let reason = "It is in no project".to_owned();
@@ -1162,6 +1170,8 @@ impl Server {
             ),
         };
         let _ = self.connection.sender.send(Message::Response(response));
+        self.forget_old_trees();
+        self.let_go(Old::default());
     }
 
     /// The `lilac/tree` reply ([`crate::trees`]): `null` for a file that can't be read.
@@ -1331,6 +1341,10 @@ impl Server {
                         if self.editor.copy_hints != enabled {
                             self.editor.copy_hints = enabled;
                             self.refresh_copy_hints();
+                            if enabled {
+                                // The last check didn't look for them.
+                                self.touch();
+                            }
                         }
                     }
                     if let Some(libraries) = params
@@ -1405,7 +1419,8 @@ impl Server {
         self.deadline = None;
         let cancel = Arc::new(AtomicBool::new(false));
         let job = self.compile_job(&cancel);
-        if self.worker.jobs.send(job).is_ok() {
+        let order = Order::Compile(Box::new(job));
+        if self.worker.orders.send(order).is_ok() {
             self.running = Some(cancel);
         }
     }
@@ -1426,6 +1441,8 @@ impl Server {
             capture_lir: self.ir_view != IrView::Unused,
             bundled: self.options.bundled.clone(),
             keep_meaning: self.options.keep_meaning,
+            parsed: self.parsed.clone(),
+            copy_hints: self.editor.copy_hints,
             planted: self.options.planted.clone(),
         }
     }
@@ -1463,8 +1480,13 @@ impl Server {
         };
         self.reported_panic = None;
         self.compiled = Some(generation);
-        self.project = compiled.project;
-        self.per_file = compiled.per_file;
+        let old = Old {
+            project: std::mem::replace(&mut self.project, compiled.project),
+            per_file: std::mem::replace(&mut self.per_file, compiled.per_file),
+        };
+        self.forget_old_trees();
+        // Freeing it here would keep every request waiting, and before the next compile is soon enough.
+        self.let_go(old);
         // Compiles finish in order, so no older one answers again.
         for (uri, version) in &compiled.versions {
             self.documents.forget_edits(uri, *version);
@@ -1509,6 +1531,21 @@ impl Server {
                 params: serde_json::Value::Null,
             }));
         }
+    }
+
+    /// Has `old` freed on the thread that compiles.
+    fn let_go(&self, old: Old) {
+        let order = Order::LetGo(Box::new(old), self.tidy);
+        let _ = self.worker.orders.send(order);
+    }
+
+    /// Lets go of the trees that no analysis is made of: of texts that are gone, and what trying a
+    /// function needed.
+    fn forget_old_trees(&self) {
+        let units = self.per_file.values().map(|unit| &**unit);
+        let all = self.project.iter().chain(units);
+        self.parsed
+            .keep(all.flat_map(|unit| unit.session.project_files()));
     }
 
     /// Says that the check of `generation` ended, or that it `failed` by a mistake of
@@ -1610,6 +1647,8 @@ mod tests {
             capture_lir: server.ir_view != IrView::Unused,
             bundled: None,
             keep_meaning: false,
+            parsed: ParsedFiles::default(),
+            copy_hints: server.editor.copy_hints,
             planted: None,
         }
     }
@@ -1654,10 +1693,16 @@ mod tests {
                     Message::Notification(req) if req.method == "lilac/copiesChanged")));
             };
             assert_eq!(hints(&server, 1), serde_json::json!([]));
-            assert!(server.retained_for(&uri).unwrap().copies.get().is_none());
+            assert!(server.retained_for(&uri).unwrap().copies.is_none());
             toggle(&mut server, true);
+            assert!(hints(&server, 1).is_null(), "the last check didn't look");
+            let compiled = job(&server).run().unwrap();
+            server.finish_compile(compiled.generation, Outcome::Compiled(Box::new(compiled)));
             let retained = server.retained_for(&uri).unwrap();
-            let report = retained.session.findings(lilac_driver::Report::Copies);
+            let mut session = lilac_driver::Session::new();
+            session.config.keep_analysis = lilac_driver::Keep::Partial;
+            let _ = session.compile_lir(&uri.to_file_path().unwrap().to_string_lossy(), &program);
+            let report = session.findings(lilac_driver::Report::Copies);
             let all = hints(&server, 1);
             assert_eq!(report.len(), if program.contains("@move") { 2 } else { 3 });
             assert_eq!(all.as_array().unwrap().len(), report.len());
@@ -1969,6 +2014,52 @@ mod tests {
                 .map(|error| error.code),
             Some(REQUEST_CANCELLED)
         );
+    }
+
+    /// Two checks have one tree of a file between them, and what a text that is gone was read as goes.
+    #[test]
+    fn checks_share_the_trees_of_files_that_stay() {
+        let (connection, _client) = Connection::memory();
+        let mut server = Server::new(connection, None, Vec::new(), false);
+        let folder = std::env::temp_dir().join("lilac-lsp-shared-trees");
+        let _ = std::fs::create_dir_all(folder.join("A"));
+        std::fs::write(
+            folder.join("A/other.lilac"),
+            "other: function () nothing {}\n",
+        )
+        .unwrap();
+        std::fs::write(folder.join("main.lilac"), "").unwrap();
+        let uri = Url::from_file_path(folder.join("main.lilac")).expect("uri");
+        let mut check = |version: i32, text: &str| {
+            if version == 1 {
+                open(&mut server, &uri, text);
+            } else {
+                change(&mut server, &uri, version, text);
+            }
+            let mut job = job(&server);
+            job.root = Some(folder.clone());
+            job.parsed = server.parsed.clone();
+            let compiled = job.run().expect("not cancelled");
+            server.finish_compile(compiled.generation, Outcome::Compiled(Box::new(compiled)));
+            let analysis = server.project.as_ref().unwrap().session.analysis().unwrap();
+            let decl = |name: &str| {
+                let mut defs = analysis.resolved.defs.iter();
+                let def = defs.find(|def| def.name == name).expect(name);
+                let lilac_resolve::DefKind::Func(decl) = &def.kind else {
+                    panic!("a function");
+                };
+                Arc::clone(decl)
+            };
+            (decl("main"), decl("other"))
+        };
+        let (main, other) = check(1, "main: function () nothing {}\n");
+        let (next_main, next_other) = check(2, "main: function () nothing {\n}\n");
+        assert!(Arc::ptr_eq(&other, &next_other));
+        assert!(!Arc::ptr_eq(&main, &next_main));
+        // The worker may still be freeing the first check.
+        while Arc::strong_count(&main) > 1 {
+            std::thread::yield_now();
+        }
     }
 
     /// A cancelled compile installs and publishes nothing: the previous

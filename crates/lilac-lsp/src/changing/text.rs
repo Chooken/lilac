@@ -231,11 +231,20 @@ impl<'a> Code<'a> {
     /// The whole lines of what is from `first` to `last`, with the comments above and behind.
     /// `None` when it shares one with something else.
     pub fn lines_of(&self, first: usize, last: usize) -> Option<(usize, usize)> {
-        let begin = self.first_comment(first);
-        if !self.begins_line(begin) {
-            return None;
-        }
-        let mut end = self.tree.nodes[last].end as usize;
+        Some((self.line_of_first(first)?, self.line_behind(last)?))
+    }
+
+    /// Where the lines of `node` begin, with the comments above. `None` when something else is before
+    /// it on its line.
+    pub fn line_of_first(&self, node: usize) -> Option<usize> {
+        let begin = self.first_comment(node);
+        self.begins_line(begin)
+            .then(|| self.line_start(self.piece_start(begin)))
+    }
+
+    /// Where the lines of `node` end, with the comment behind it. `None` when something else is there.
+    pub fn line_behind(&self, node: usize) -> Option<usize> {
+        let mut end = self.tree.nodes[node].end as usize;
         let line = self.line_end(self.piece_end(end - 1));
         if end < self.tree.pieces.len() && self.piece_start(end) < line && self.is_comment(end) {
             end += 1;
@@ -243,7 +252,7 @@ impl<'a> Code<'a> {
         if end < self.tree.pieces.len() && self.piece_start(end) < line {
             return None;
         }
-        Some((self.line_start(self.piece_start(begin)), line))
+        Some(line)
     }
 
     /// The first byte of the empty lines before `at`, which begins a line.

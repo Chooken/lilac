@@ -7,7 +7,7 @@ use lilac_span::Span;
 
 use crate::stmt::starts_stmt;
 use crate::types::named_type;
-use crate::{join_spans, Chain, Parser};
+use crate::{fitted, join_spans, Chain, Parser};
 
 impl Parser {
     pub(crate) fn parse_expr(
@@ -364,7 +364,7 @@ impl Parser {
             span: join_spans(callee_span, close_span),
             callee: Box::new(callee),
             generic_args,
-            args,
+            args: fitted(args),
         })
     }
 
@@ -600,7 +600,7 @@ impl Parser {
         let span = join_spans(ty.span, close.span);
         Ok(Expr::StructLit {
             ty: Box::new(ty),
-            fields,
+            fields: fitted(fields),
             span,
         })
     }
@@ -657,7 +657,7 @@ impl Parser {
         let span = join_spans(ty.span, close.span);
         Ok(Expr::Listed {
             ty: Box::new(ty),
-            values,
+            values: fitted(values),
             span,
         })
     }

@@ -3423,6 +3423,31 @@ away. The answer is a list of places in the text. Nothing else is written again,
 
 It has run on Windows only.
 
+### 32.10 What Waffle's move onto 32.4 found (M)
+
+**Done** (2026-12-30). Two mistakes in changes, the memory of the compiler's library, and the waits while a check ran. The plan is
+`docs/code-api-plan.md`, "What the library keeps in memory".
+
+- **Neighbours can go in one change.** Taking away two statements with an empty line between them was refused, since both took that line along. The same went for
+  two arguments of a call.
+- **A statement that shares its line with a brace stays as it is** when something is put into its block (`if x } else {`, half typed). The whole
+  block was written anew.
+
+With Waffle's editor open, 949 files, as the same program asked both versions of the library:
+
+@TABLE@
+
+- **Most of what it held nobody asked for.** The checked bodies of all functions (369 MB) were kept for lists that were made from them at once, the lists were
+  there twice, and lists in trees and bodies had room for four things and held one.
+- **A check keeps no code of the program any more**: 661 MB, of which the checks after it need a tenth. `lilac build` makes it as before.
+- **Checks share the trees of files that didn't change**, and so do `ask_would_accept` and trying a function.
+- **Windows kept what was freed**, up to 1 GB of it, at random. The library asks for it back after each check.
+- **The waits were the old check being freed** on the thread that answers. An answer never waited for the check itself: changes are made from the text alone. Now that
+  happens on the thread that checks.
+- `lilac.copyHints` in VS Code begins a check when it is turned on, since the bodies that it is found in are gone.
+
+The memory was measured on Windows only. The calls that have Linux and macOS give memory back are written and not tried.
+
 ### 32.5 Trying a function (L)
 
 **Done** (2026-12-30). `file.ask_try(place, List[String] { "4.0", "\"a lamp\"" })` runs a function without a build, and says what it gave, what each

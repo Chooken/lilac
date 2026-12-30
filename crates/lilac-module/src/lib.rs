@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use renames::Renames;
 
@@ -73,11 +73,15 @@ pub trait Fs {
 }
 
 /// What the files of earlier loads parsed to ([`Fs::parsed`]). One whose text is
-/// as it was is not parsed again.
-#[derive(Debug, Default)]
+/// as it was is not parsed again. A clone is another way to the same files, so
+/// loads on several threads have one tree of each between them.
+#[derive(Clone, Debug, Default)]
 pub struct ParsedFiles {
-    by_path: HashMap<PathBuf, ParsedFile>,
+    by_place: Arc<Mutex<ParsedByPlace>>,
 }
+
+/// By the path and the file's number, since a tree says where it is by that.
+type ParsedByPlace = HashMap<(PathBuf, FileId), Arc<ParsedFile>>;
 
 #[derive(Debug)]
 struct ParsedFile {
@@ -94,7 +98,7 @@ impl ParsedFiles {
     /// is parsed again.
     #[allow(clippy::too_many_arguments)]
     fn parse(
-        &mut self,
+        &self,
         name: &str,
         display: &str,
         path: &Path,
@@ -103,11 +107,10 @@ impl ParsedFiles {
         src: &str,
         sources: &mut SourceMap,
     ) -> FileUnit {
-        let known = self.by_path.get(path).filter(|known| {
-            known.unit.file == sources.next_file()
-                && known.ns_path == ns_path
-                && known.source.name == display
-                && known.source.src == src
+        let place = (path.to_path_buf(), sources.next_file());
+        let known = self.all().get(&place).cloned();
+        let known = known.filter(|known| {
+            known.ns_path == ns_path && known.source.name == display && known.source.src == src
         });
         if let Some(known) = known {
             sources.add_shared(known.source.clone());
@@ -124,9 +127,23 @@ impl ParsedFiles {
                 ns_path: ns_path.to_owned(),
                 unit: unit.clone(),
             };
-            self.by_path.insert(path.to_path_buf(), parsed);
+            self.all().insert(place, Arc::new(parsed));
         }
         unit
+    }
+
+    /// Forgets all but `files`, which are those of the loads that may come again.
+    pub fn keep<'a>(&self, files: impl IntoIterator<Item = &'a (FileId, PathBuf)>) {
+        let kept: HashSet<(&Path, FileId)> = files
+            .into_iter()
+            .map(|(file, path)| (path.as_path(), *file))
+            .collect();
+        self.all()
+            .retain(|(path, file), _| kept.contains(&(path.as_path(), *file)));
+    }
+
+    fn all(&self) -> MutexGuard<'_, ParsedByPlace> {
+        self.by_place.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -2352,8 +2369,8 @@ mod tests {
     /// A file parses once, until its text or its number changes.
     #[test]
     fn an_unchanged_file_is_not_parsed_again() {
-        let mut parsed = ParsedFiles::default();
-        let mut parse = |src: &str, before: usize| {
+        let parsed = ParsedFiles::default();
+        let parse = |src: &str, before: usize| {
             let mut sources = SourceMap::new();
             for _ in 0..before {
                 sources.add_file("other.lilac", "");
@@ -2371,5 +2388,11 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &parse("using *.C\n", 0)), "its text");
         let numbered = parse("using *.C\n", 2);
         assert_eq!(numbered.items[0].span.file, FileId(2), "its number");
+        // Both stay until somebody says which is used.
+        let first = parse("using *.C\n", 0);
+        assert!(Arc::ptr_eq(&numbered, &parse("using *.C\n", 2)));
+        parsed.keep(&[(FileId(2), PathBuf::from("A/one.lilac"))]);
+        assert!(Arc::ptr_eq(&numbered, &parse("using *.C\n", 2)));
+        assert!(!Arc::ptr_eq(&first, &parse("using *.C\n", 0)));
     }
 }

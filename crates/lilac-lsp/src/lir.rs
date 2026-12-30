@@ -66,11 +66,12 @@ mod tests {
         let uri = Url::parse("file:///c:/t.lilac").expect("uri");
         let other = Url::parse("file:///c:/other.lilac").expect("uri");
         // Two files: `files` must carry every FileId, not just the opened one.
-        let retained = Retained::build_with_stages(
+        let retained = Retained::build_with(
             session,
             HashMap::from_iter([(FileId(0), uri.clone()), (FileId(1), other.clone())]),
             HashMap::from_iter([(uri.clone(), FileId(0)), (other.clone(), FileId(1))]),
             stages,
+            false,
         );
 
         let value = lir_payload(&retained, &uri, "final").expect("payload");

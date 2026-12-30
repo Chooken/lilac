@@ -552,6 +552,7 @@ pub fn build(
     seen.extend(sources.into_seen());
     if let Some(watch) = watch {
         watch.last = plan.session.last.take();
+        watch.parsed.keep(plan.session.project_files());
         watch.note(&plan.build_dir, seen.clone());
     }
     let module = compiled?;

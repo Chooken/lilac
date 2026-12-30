@@ -365,6 +365,7 @@ impl Checker<'_> {
             held: pass.held,
             lent: pass.lent,
         };
+        stmts.shrink_to_fit();
         body.stmts = stmts;
         func.body = Some(body);
         decided
@@ -743,6 +744,8 @@ impl Pass<'_, '_> {
             let drops = self.frame_drops(self.frames.len() - 1, end);
             push_drops(&mut stmts, drops, end);
         }
+        // Most blocks have one or two, and the first alone makes room for four.
+        stmts.shrink_to_fit();
         block.stmts = stmts;
         self.close_frame();
     }

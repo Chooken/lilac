@@ -502,6 +502,7 @@ impl Checker<'_> {
             // `check_variadic_arg` reported it.
             return Err(self.diags.already_reported());
         }
+        hir_args.shrink_to_fit();
         let can_fail = self
             .res
             .def(def)

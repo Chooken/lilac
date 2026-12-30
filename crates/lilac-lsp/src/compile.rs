@@ -17,6 +17,7 @@ use lilac_error::{Diagnostic, Diags, ErrorGuaranteed};
 use lilac_ir::LirModule;
 use lilac_lex::{Lexer, TokenKind};
 use lilac_manifest::{Overrides, Settings};
+use lilac_module::ParsedFiles;
 use lilac_parse::Parser;
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::FileId;
@@ -24,7 +25,7 @@ use lsp_types::{Diagnostic as LspDiagnostic, Url};
 
 use crate::convert::{to_lsp_diagnostic, trace_diagnostics};
 use crate::documents::Documents;
-use crate::fs::OverlayFs;
+use crate::fs::{KeepingFs, OverlayFs};
 use crate::hints;
 use crate::index::{LirStages, Retained};
 use crate::manifest;
@@ -59,6 +60,10 @@ pub struct Job {
     pub bundled: Option<PathBuf>,
     /// Whether to keep what values are ([`lilac_hir::Meaning`]).
     pub keep_meaning: bool,
+    /// The trees of the files as earlier compiles had them.
+    pub parsed: ParsedFiles,
+    /// Whether to find what is copied where, which an editor may show.
+    pub copy_hints: bool,
     /// For tests ([`lilac_driver::Config::planted`]).
     pub planted: Option<(Planted, String)>,
 }
@@ -93,12 +98,27 @@ pub enum Outcome {
     Panicked(String),
 }
 
+/// What the server has no use for any more, which takes a while to free.
+#[derive(Default)]
+pub struct Old {
+    pub project: Option<Retained>,
+    pub per_file: HashMap<Url, Arc<Retained>>,
+}
+
+/// What the compile thread is told to do.
+pub enum Order {
+    /// Compile. The outcome comes back.
+    Compile(Box<Job>),
+    /// Free this, then call the function ([`Server::close_with`](crate::server::Server::close_with)).
+    LetGo(Box<Old>, fn()),
+}
+
 /// The compile thread: it runs each job it receives and sends back its
 /// [`Outcome`] (the server keeps its previous analysis when the compile was
 /// cancelled or the compiler panicked).
 pub struct Worker {
-    /// Jobs for it.
-    pub jobs: Sender<Job>,
+    /// Orders for it, done one after the other.
+    pub orders: Sender<Order>,
     /// How each ended, by its generation.
     pub results: Receiver<(u64, Outcome)>,
     thread: JoinHandle<()>,
@@ -107,7 +127,7 @@ pub struct Worker {
 impl Worker {
     /// Ends the thread, once the job it is at has stopped.
     pub fn stop(self) {
-        drop(self.jobs);
+        drop(self.orders);
         // Its panics were results.
         let _ = self.thread.join();
     }
@@ -120,13 +140,21 @@ impl Worker {
 /// When the operating system cannot start a thread.
 #[must_use]
 pub fn spawn_worker() -> Worker {
-    let (jobs, job_receiver) = crossbeam_channel::unbounded::<Job>();
+    let (orders, order_receiver) = crossbeam_channel::unbounded::<Order>();
     let (result_sender, results) = crossbeam_channel::unbounded();
     let thread = std::thread::Builder::new()
         .name("lilac-compile".to_owned())
         .stack_size(lilac_driver::COMPILE_STACK_BYTES)
         .spawn(move || {
-            for job in job_receiver {
+            for order in order_receiver {
+                let job = match order {
+                    Order::Compile(job) => job,
+                    Order::LetGo(old, tidy) => {
+                        drop(old);
+                        tidy();
+                        continue;
+                    }
+                };
                 let generation = job.generation;
                 let outcome = match guarded(|| job.run()) {
                     Ok(Some(compiled)) => Outcome::Compiled(Box::new(compiled)),
@@ -140,7 +168,7 @@ pub fn spawn_worker() -> Worker {
         })
         .expect("spawning the compile thread");
     Worker {
-        jobs,
+        orders,
         results,
         thread,
     }
@@ -172,7 +200,10 @@ impl Job {
         let project = match &self.root {
             Some(root) => {
                 let mut session = self.new_session(&self.settings);
-                let mut fs = OverlayFs { overlay: &overlay };
+                let mut fs = KeepingFs {
+                    files: OverlayFs { overlay: &overlay },
+                    parsed: self.parsed.clone(),
+                };
                 let mut capture = Capture::new(self.capture_lir);
                 let result =
                     session.compile_project_with_stages(root, &mut fs, &mut |name, lir| {
@@ -186,6 +217,7 @@ impl Job {
                 Some(retain(
                     session,
                     capture.finish(result),
+                    self.copy_hints,
                     anchor.as_ref(),
                     &mut covered,
                     &mut by_uri,
@@ -317,7 +349,10 @@ impl Job {
                 continue;
             }
             let mut session = self.new_session(&settings);
-            let mut fs = OverlayFs { overlay };
+            let mut fs = KeepingFs {
+                files: OverlayFs { overlay },
+                parsed: self.parsed.clone(),
+            };
             let mut capture = Capture::new(self.capture_lir);
             let result = session.compile_project_with_stages(&root, &mut fs, &mut |name, lir| {
                 capture.stage(name, lir);
@@ -326,7 +361,14 @@ impl Job {
                 return None;
             }
             let stages = capture.finish(result);
-            let retained = Arc::new(retain(session, stages, Some(&file.uri), covered, by_uri));
+            let retained = Arc::new(retain(
+                session,
+                stages,
+                self.copy_hints,
+                Some(&file.uri),
+                covered,
+                by_uri,
+            ));
             for uri in retained.uri_files.keys() {
                 per_file
                     .entry(canonical_file_uri(uri))
@@ -379,7 +421,10 @@ impl Job {
             let mut session = self.new_session(&self.settings);
             let mut capture = Capture::new(self.capture_lir);
             let mut on_stage = |name, lir: &LirModule| capture.stage(name, lir);
-            let mut fs = OverlayFs { overlay };
+            let mut fs = KeepingFs {
+                files: OverlayFs { overlay },
+                parsed: self.parsed.clone(),
+            };
             let result = match &unit {
                 Unit::Namespace(namespace) => {
                     let root = self.root.clone().unwrap_or_default();
@@ -403,12 +448,28 @@ impl Job {
             }
             let stages = capture.finish(result);
             let retained = Arc::new(match &unit {
-                Unit::Namespace(_) => retain(session, stages, uris.iter().min(), covered, by_uri),
+                Unit::Namespace(_) => retain(
+                    session,
+                    stages,
+                    self.copy_hints,
+                    uris.iter().min(),
+                    covered,
+                    by_uri,
+                ),
                 Unit::Folder(dir) => {
                     let anchor = self.unit_anchor(dir, &uris.iter().collect::<Vec<_>>());
-                    retain(session, stages, anchor.as_ref(), covered, by_uri)
+                    retain(
+                        session,
+                        stages,
+                        self.copy_hints,
+                        anchor.as_ref(),
+                        covered,
+                        by_uri,
+                    )
                 }
-                Unit::File(_) => retain_single(session, stages, &uris[0], covered, by_uri),
+                Unit::File(_) => {
+                    retain_single(session, stages, self.copy_hints, &uris[0], covered, by_uri)
+                }
             });
             for uri in retained.uri_files.keys().chain(&uris) {
                 new_per_file
@@ -430,6 +491,7 @@ impl Job {
         session.config.cancel = Some(Arc::clone(&self.cancel));
         session.config.keep_analysis = Keep::Partial;
         session.config.check_arms = true;
+        session.config.only_checks = !self.capture_lir;
         session.config.keep_meaning = self.keep_meaning;
         session.config.planted.clone_from(&self.planted);
         session
@@ -622,6 +684,7 @@ fn root_names(text: &str, roots: &mut Vec<String>) {
 fn retain(
     session: Session,
     stages: LirStages,
+    copy_hints: bool,
     anchor: Option<&Url>,
     covered: &mut HashSet<Url>,
     by_uri: &mut HashMap<Url, Vec<LspDiagnostic>>,
@@ -662,7 +725,7 @@ fn retain(
         .iter()
         .map(|(id, uri)| (uri.clone(), *id))
         .collect();
-    let retained = Retained::build_with_stages(session, file_uris, uri_files, stages);
+    let retained = Retained::build_with(session, file_uris, uri_files, stages, copy_hints);
     publish_hints(&retained, &fresh, by_uri);
     retained
 }
@@ -692,6 +755,7 @@ fn publish_hints(
 fn retain_single(
     session: Session,
     stages: LirStages,
+    copy_hints: bool,
     uri: &Url,
     covered: &mut HashSet<Url>,
     by_uri: &mut HashMap<Url, Vec<LspDiagnostic>>,
@@ -708,7 +772,7 @@ fn retain_single(
     }
     let file_uris = HashMap::from_iter([(FileId(0), uri.clone())]);
     let uri_files = HashMap::from_iter([(uri.clone(), FileId(0))]);
-    let retained = Retained::build_with_stages(session, file_uris, uri_files, stages);
+    let retained = Retained::build_with(session, file_uris, uri_files, stages, copy_hints);
     publish_hints(&retained, &HashSet::from_iter([uri.clone()]), by_uri);
     retained
 }

@@ -224,6 +224,7 @@ impl AcceptJob {
         session.configure(&self.settings);
         session.config.cancel = Some(Arc::clone(&self.cancel));
         session.config.keep_analysis = Keep::Partial;
+        session.config.only_checks = true;
         session.config.check_arms = focus.is_none();
         session.config.focus = focus;
         let mut fs = ChangedFs {

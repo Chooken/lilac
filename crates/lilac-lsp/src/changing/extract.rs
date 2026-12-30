@@ -4,7 +4,7 @@
 //! ways to write it, the best first: the compiler checks them (`changing/accepting.rs`), and the first that it
 //! finds nothing wrong with is the answer.
 
-use lilac_hir::{HirExprKind, HirProgram, Layout, LocalSite};
+use lilac_hir::{Layout, LocalSite};
 use lilac_span::Span;
 use lilac_tree::{NodeKind, Part};
 use lilac_ty::{TypeId, TypeKind};
@@ -306,7 +306,11 @@ impl Maker<'_> {
             .to_owned();
         let is_function = bare.starts_with("function") && word.is_none();
         let changes = taken.is_changed || taken.is_lent;
-        let is_moved = is_moved(&self.asked.analysis.hir, taken.site.decl, self.region());
+        let is_moved = is_moved(
+            &self.asked.retained.index.moves,
+            taken.site.decl,
+            self.region(),
+        );
         let is_plain = is_function || is_plain(self.asked, taken.site.ty.id, &mut FEW.clone());
 
         let way = if let Some(word) = word {
@@ -490,23 +494,11 @@ impl Maker<'_> {
 }
 
 /// Whether the variable declared at `decl` goes to someone else in `region`.
-fn is_moved(hir: &HirProgram, decl: Span, region: Span) -> bool {
-    let mut found = false;
-    for func in &hir.funcs {
-        let Some(body) = &func.body else { continue };
-        body.walk_exprs(&mut |expr| {
-            let is_there = expr.span.file == region.file
-                && region.lo <= expr.span.lo
-                && expr.span.hi <= region.hi;
-            if let (true, HirExprKind::Move(value)) = (is_there, &expr.kind) {
-                if let HirExprKind::Local(local) = &value.kind {
-                    let own = &func.locals[local.0 as usize];
-                    found |= own.span == decl;
-                }
-            }
-        });
-    }
-    found
+fn is_moved(moves: &[(Span, Span)], decl: Span, region: Span) -> bool {
+    let first = moves.partition_point(|(at, _)| (at.file.0, at.lo) < (region.file.0, region.lo));
+    let inside = moves[first..].iter();
+    let mut inside = inside.take_while(|(at, _)| at.file == region.file && at.lo < region.hi);
+    inside.any(|(at, own)| at.hi <= region.hi && *own == decl)
 }
 
 /// Whether a value of type `ty` is a few numbers and nothing more, of which `left` may still come.

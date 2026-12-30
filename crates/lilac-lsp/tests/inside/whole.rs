@@ -12,6 +12,7 @@ use lilac_lsp::documents::Documents;
 use lilac_lsp::index::Retained;
 use lilac_lsp::manifest;
 use lilac_manifest::{Overrides, Settings};
+use lilac_module::ParsedFiles;
 
 pub fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -43,6 +44,8 @@ pub fn check(folder: &Path) -> (Retained, Settings) {
         capture_lir: false,
         bundled: Some(bundled),
         keep_meaning: std::env::var_os("LILAC_MEANING_OFF").is_none(),
+        parsed: ParsedFiles::default(),
+        copy_hints: false,
         planted: None,
     };
     let start = Instant::now();

@@ -1344,6 +1344,14 @@ impl HirStmt {
 }
 
 impl HirBlock {
+    /// A block of `stmts`, with no room to spare: most have one or two, and the first alone makes room for
+    /// four.
+    #[must_use]
+    pub fn new(mut stmts: Vec<HirStmt>, span: Span) -> Self {
+        stmts.shrink_to_fit();
+        Self { stmts, span }
+    }
+
     /// Whether running the block never reaches its end.
     #[must_use]
     pub fn never_finishes(&self) -> bool {

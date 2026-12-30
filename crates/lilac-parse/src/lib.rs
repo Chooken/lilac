@@ -895,6 +895,13 @@ fn join_spans(first: Span, last: Span) -> Span {
     }
 }
 
+/// `list` with no room to spare. The first thing put into a list makes room for four, and most lists of a
+/// tree have one or two.
+fn fitted<T>(mut list: Vec<T>) -> Vec<T> {
+    list.shrink_to_fit();
+    list
+}
+
 #[cfg(test)]
 mod tests;
 

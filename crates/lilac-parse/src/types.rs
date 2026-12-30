@@ -8,7 +8,7 @@ use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
 
 use crate::expr::{binary_op, starts_expression};
-use crate::{join_spans, Parser};
+use crate::{fitted, join_spans, Parser};
 
 impl Parser {
     /// Parses a type, recovering a failure into [`TypeShape::Error`]
@@ -265,7 +265,7 @@ impl Parser {
                 }
                 TokenKind::RBracket => {
                     self.bump();
-                    return Ok(args);
+                    return Ok(fitted(args));
                 }
                 _ => {
                     return Err(self.expected(
@@ -528,7 +528,7 @@ impl Parser {
             }
         }
         self.bump();
-        Ok(params)
+        Ok(fitted(params))
     }
 
     /// What follows the word `function` (at `start`) where a value is: a

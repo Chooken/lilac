@@ -343,6 +343,9 @@ pub struct Namespace {
     pub items: HashMap<Arc<str>, DefId>,
 }
 
+/// Names, and what each leads to.
+pub type Visible = HashMap<Arc<str>, Lookup>;
+
 /// One file's namespace and the names it can see.
 #[derive(Clone, Debug)]
 pub struct FileScope {
@@ -350,8 +353,9 @@ pub struct FileScope {
     pub file: FileId,
     /// Its namespace.
     pub ns: NsId,
-    /// Visible names, already filtered by visibility and reach.
-    pub visible: HashMap<Arc<str>, Lookup>,
+    /// Visible names, already filtered by visibility and reach. Files of one
+    /// namespace that import the same share them.
+    pub visible: Arc<Visible>,
     /// `using A.B as Name` aliases: the namespace and the alias name's span.
     /// An alias shadows namespaces and names reached from ancestors or other
     /// `using`s; one that clashes with the file's own namespace is `E054`.
@@ -874,6 +878,7 @@ impl Resolved {
         let by_path = std::mem::take(&mut self.ns_by_path);
         self.namespace_sites.clear();
         self.files.clear();
+        let mut shared = HashMap::default();
         for file in &declared.files {
             let ns = file.ns;
             let usings: Vec<&Using> = file
@@ -887,13 +892,15 @@ impl Resolved {
             } else {
                 &[]
             };
-            let mut visible = compute_visible(self, ns, &usings, globals, &by_path);
+            let mut visible = compute_visible(self, ns, &usings, globals, &by_path, &mut shared);
             let mut aliases = collect_aliases(self, ns, &usings, &by_path, diags);
             let sites = using_namespace_sites(&usings, &by_path, &aliases);
             self.namespace_sites.extend(sites);
             global_aliases(self, ns, globals, &by_path, &mut aliases);
             for name in aliases.keys() {
-                visible.remove(name.as_str());
+                if visible.contains_key(name.as_str()) {
+                    Arc::make_mut(&mut visible).remove(name.as_str());
+                }
             }
             self.files.insert(
                 file.file,
@@ -1486,8 +1493,8 @@ fn compute_visible(
     usings: &[&Using],
     globals: &[Using],
     by_path: &HashMap<String, NsId>,
-) -> HashMap<Arc<str>, Lookup> {
-    let chain = ancestry(resolved, ns);
+    shared: &mut HashMap<(NsId, Vec<NsId>), Arc<Visible>>,
+) -> Arc<Visible> {
     let mut targets = Vec::new();
     for using in usings.iter().copied().chain(globals) {
         let target = by_path.get(using.path.as_str());
@@ -1499,6 +1506,14 @@ fn compute_visible(
         }
     }
 
+    let mut key: Vec<NsId> = targets.iter().map(|(target, _)| *target).collect();
+    key.sort_unstable_by_key(|target| target.0);
+    let key = (ns, key);
+    if let Some(known) = shared.get(&key) {
+        return Arc::clone(known);
+    }
+
+    let chain = ancestry(resolved, ns);
     let items = |ns: NsId| &resolved.namespaces[ns.0 as usize].items;
     let imports = targets.iter().map(|(target, _)| *target);
     let most = chain.iter().copied().chain(imports);
@@ -1532,6 +1547,8 @@ fn compute_visible(
         }
     }
 
+    // Such a name says where this file's `using`s are.
+    let is_shared = clashing.is_empty();
     for name in clashing {
         let found = targets.iter().filter_map(|(target, site)| {
             let id = *items(*target).get(&name)?;
@@ -1541,6 +1558,10 @@ fn compute_visible(
         found.sort_by_key(|(id, _)| *id);
         let sites = found.into_iter().map(|(_, site)| site).collect();
         visible.insert(name, Lookup::Ambiguous(sites));
+    }
+    let visible = Arc::new(visible);
+    if is_shared {
+        shared.insert(key, Arc::clone(&visible));
     }
     visible
 }
@@ -2033,6 +2054,42 @@ shown: function () nothing {}
         ));
         let local = one(&resolved, files[0], "local");
         assert_eq!(resolved.def(local).ns, NsId(0));
+    }
+
+    #[test]
+    fn files_that_import_the_same_share_their_names() {
+        let own = |src: &'static str, usings: &'static [&'static str]| Spec { ns: 0, src, usings };
+        let empty = |ns, src| Spec {
+            ns,
+            src,
+            usings: &[],
+        };
+        let (resolved, files, diags) = resolve_files(
+            &["", "a", "b", "c"],
+            &[
+                own("one: function () nothing {}\n", &["a", "b"]),
+                own("two: function () nothing {}\n", &["b", "a"]),
+                own("three: function () nothing {}\n", &["a"]),
+                own("four: function () nothing {}\n", &["a", "b", "c as shared"]),
+                own("five: function () nothing {}\n", &["a", "c"]),
+                own("six: function () nothing {}\n", &["c", "a"]),
+                empty(1, "shared: function () nothing {}\n"),
+                empty(2, "other: function () nothing {}\n"),
+                empty(3, "shared: function () nothing {}\n"),
+            ],
+        );
+        assert!(!diags.has_errors(), "{diags:?}");
+        let names = |file: usize| &resolved.files[&files[file]].visible;
+        assert!(Arc::ptr_eq(names(0), names(1)));
+        assert!(!Arc::ptr_eq(names(0), names(2)));
+        // An alias hides a name in its own file alone.
+        assert!(names(3).get("shared").is_none() && names(0).get("shared").is_some());
+        // What is ambiguous says where the file's own `using`s are.
+        assert!(matches!(
+            names(4).get("shared"),
+            Some(Lookup::Ambiguous(sites)) if sites.len() == 2
+        ));
+        assert!(!Arc::ptr_eq(names(4), names(5)));
     }
 
     fn e054(diags: &Diags) -> usize {

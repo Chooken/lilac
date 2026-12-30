@@ -13,7 +13,7 @@ use lilac_span::Span;
 
 use crate::expr::starts_expression;
 use crate::types::starts_type;
-use crate::{join_spans, Parser};
+use crate::{fitted, join_spans, Parser};
 
 /// What a declaration writes in brackets (`[T, N: Int]`), in order.
 #[derive(Default)]
@@ -1295,7 +1295,7 @@ impl Parser {
         if self.peek().kind == TokenKind::RParen {
             self.bump();
         }
-        Ok((params, variadic))
+        Ok((fitted(params), variadic))
     }
 
     pub(crate) fn parse_func_rest(
@@ -1615,7 +1615,7 @@ impl Parser {
             }
             break;
         }
-        Ok(slots)
+        Ok(fitted(slots))
     }
 }
 

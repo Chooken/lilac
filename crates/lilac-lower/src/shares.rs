@@ -53,10 +53,17 @@ impl Lower<'_> {
             if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
                 break;
             }
+            let first = lower.module.funcs.len();
             let lowered = lower.lower_func(func);
             let assembly = lower.assembly_of(func, &lowered);
             lower.module.assembly.extend(assembly);
             lower.module.funcs.push(lowered);
+            if self.only_checked {
+                // With the routines it needed.
+                lower.module.funcs[first..]
+                    .iter_mut()
+                    .for_each(lilac_ir::keep_checked_part);
+            }
         }
         Share {
             module: lower.module,
@@ -69,6 +76,7 @@ impl Lower<'_> {
     fn afresh(&self) -> Self {
         Self {
             checks: self.checks,
+            only_checked: self.only_checked,
             layouts: Arc::clone(&self.layouts),
             symbols: Arc::clone(&self.symbols),
             externs: Arc::clone(&self.externs),

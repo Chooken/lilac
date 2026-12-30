@@ -126,8 +126,19 @@ fn lower_on(src: &str, target: Target) -> (LirModule, HashMap<String, bool>) {
         .iter()
         .map(|(id, layout)| (types.mangle(*id), matches!(layout, Layout::Enum { .. })))
         .collect();
-    let module =
-        lilac_lower::lower(&checked.hir, &res, &types, &sources, target, true, None).module;
+    let module = lilac_lower::lower(
+        &checked.hir,
+        &res,
+        &types,
+        &sources,
+        target,
+        lilac_lower::Asked {
+            runtime_checks: true,
+            only_checked: false,
+        },
+        None,
+    )
+    .module;
     (module, enums)
 }
 

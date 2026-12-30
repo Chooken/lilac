@@ -9,7 +9,7 @@ use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
 
 use crate::expr::{starts_expression, type_expr};
-use crate::{join_spans, Parser};
+use crate::{fitted, join_spans, Parser};
 
 impl Parser {
     pub(crate) fn parse_block(
@@ -61,7 +61,7 @@ impl Parser {
         }
         self.done(NodeKind::Block, first);
         Ok(Block {
-            stmts,
+            stmts: fitted(stmts),
             span: join_spans(open.span, self.prev_span()),
         })
     }
@@ -445,7 +445,7 @@ impl Parser {
         }
         self.close(diags, &open, recoveries, "match");
         self.done(NodeKind::Arms, first);
-        Ok(arms)
+        Ok(fitted(arms))
     }
 
     /// Skips a pattern that can't be read, which began at `first`. It is the tag without a name that a lone

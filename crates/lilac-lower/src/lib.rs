@@ -81,10 +81,19 @@ pub struct Lowered {
     pub roots: Vec<Symbol>,
 }
 
+/// What is asked of [`lower`].
+#[derive(Clone, Copy, Debug)]
+pub struct Asked {
+    /// Without it, what tests for a program's mistake (`@check_failed`, an
+    /// index of `@array_at`, a divisor) is taken as never failing.
+    pub runtime_checks: bool,
+    /// Whether each function keeps no more than the checks read
+    /// ([`lilac_ir::keep_checked_part`]).
+    pub only_checked: bool,
+}
+
 /// Lowers checked, error-free HIR to LIR for `target` (which fixes every
-/// layout and `@size_of`); `sources` locates `@panic` sites. Without
-/// `checks`, what tests for a program's mistake (`@check_failed`, an index of
-/// `@array_at`, a divisor) is taken as never failing. When `cancel` is
+/// layout and `@size_of`); `sources` locates `@panic` sites. When `cancel` is
 /// set (a newer compile is due), lowering stops before the next function and
 /// the module is incomplete.
 #[must_use]
@@ -94,11 +103,12 @@ pub fn lower(
     types: &Types,
     sources: &SourceMap,
     target: Target,
-    checks: bool,
+    asked: Asked,
     cancel: Option<&AtomicBool>,
 ) -> Lowered {
     let mut lower = Lower::new(hir, res, types, sources, target);
-    lower.checks = checks;
+    lower.checks = asked.runtime_checks;
+    lower.only_checked = asked.only_checked;
     lower.lower_globals();
     let shares = parallel::batches(
         hir.funcs.len(),
@@ -198,6 +208,7 @@ impl<'a> Lower<'a> {
             names: HashMap::default(),
             target,
             checks: true,
+            only_checked: false,
             notes: false,
             module: LirModule::new(target),
             layouts: Arc::default(),
@@ -312,6 +323,8 @@ struct Lower<'a> {
     target: Target,
     /// Whether the program checks for its own mistakes as it runs.
     checks: bool,
+    /// Whether functions keep only what the checks after lowering read.
+    only_checked: bool,
     /// Whether something lowered here calls `@note`.
     notes: bool,
     /// What was lowered so far; its layouts are in `layouts`.
@@ -873,7 +886,11 @@ impl Lower<'_> {
         } else {
             LirOrigin::Program
         };
-        let variables = Self::variables_of(func, &state);
+        let variables = if self.only_checked {
+            Vec::new()
+        } else {
+            Self::variables_of(func, &state)
+        };
         if !variables.is_empty() {
             self.variables.insert(symbol.as_str().to_owned(), variables);
         }

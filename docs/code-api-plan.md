@@ -450,6 +450,50 @@ and nothing to find. `@from_values`, which no type picks either, may be generic 
   a game's `lilac.toml`. Files named with no `@note` in the program are an error.
 - **`Standard` defines none.** There can be one in a program, so one in `Standard` would keep a game from having its own.
 
+## What the library keeps in memory
+
+With Waffle's editor open the compiler's library took 1.1 GB between two checks and 2.8 GB during one, more than the editor itself. What it has to be able to
+do is to answer from the last check while the next one runs, and that at once.
+
+Looked up on 2026-12-30, before anything was changed. *Read* is the page itself, *summary* only what a search said of it.
+
+| Who | What it does about memory | What it costs | What was taken |
+|---|---|---|---|
+| [gopls 0.12](https://go.dev/blog/gopls-scalability) (read) | Kept every symbol of the program, now only the packages that are open, and an index of the rest on disk. A quarter of the memory | Checking is by package, with files that say what each declares | The small index in place of the large thing it was made from. Checking a part alone needs the compiler to be able to |
+| [clangd](https://clang.llvm.org/extra/doxygen/TUScheduler_8cpp_source.html) (read) | Keeps the trees of a few files, the last used, and takes an old one away when its text has changed. The [preamble](https://clang.llvm.org/extra/doxygen/Preamble_8h_source.html) (summary) may lie on disk | A question about a tree that is gone builds it again | What goes is let go before the next is made |
+| [rust-analyzer](https://rust-analyzer.github.io/blog/2020/12/04/measuring-memory-usage-in-rust.html) (read) | Measures by dropping one thing after the other and asking the allocator each time. What is left over is told too | A test program | The way to measure. The sum below leaves nothing out |
+| Roslyn (summary) | [Large files' trees](https://source-hub.etos-pro.ru/dotnet/roslyn/wiki/Performance-considerations-for-large-solutions) go to disk and come back when asked for, and [two versions of a tree](https://learn.microsoft.com/en-gb/archive/blogs/ericlippert/persistence-facades-and-roslyns-red-green-trees) share what didn't change | Disk, and a wait | A file that didn't change has one tree, whoever compiles it |
+| [Flat trees](https://www.cs.cornell.edu/~asampson/blog/flattening.html) (summary) | Numbers in one array in place of addresses: half the space for each reference, and quicker | Every pass is written anew | Not now. That the lists were half empty was worth more here |
+| [The system's allocator](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsetinformation) (read) | Windows keeps what is freed. A program may ask it to give that back (`HeapOptimizeResources`), as `malloc_trim` does on Linux (from memory) | 6 to 48 ms, on the thread that checks | Asked after each check |
+
+Nothing newer was found on what a language server keeps; what turned up is about whole programs that lie on disk.
+
+Who held it, with Waffle's editor (949 files, 42,181 functions with every instance), in MB:
+
+| | Before | After | |
+|---|---:|---:|---|
+| Checked bodies of all functions | 369 | 0 | Read once, for the lists below. Now they go as soon as these are made |
+| Syntax trees | 169 | 123 | Lists had room for four and mostly held one |
+| The names each file can see | 87 | 37 | Files of a folder that import the same share them |
+| Names, types and places for questions | 215 | 81 | Most lists were there twice, once as the check made them |
+| What code means (`lilac/meaning`) | 49 | 33 | |
+| Everything else | 29 | 23 | |
+| **Between two checks** | **918** | **297** | |
+
+And while one is made:
+
+| | Before | After | |
+|---|---:|---:|---|
+| At the end of checking | 822 | 645 | The same lists of four, in the checked bodies |
+| Code of the program, which only a build needs | 661 | 122 | The checks after it ask who calls whom, and what can't be compiled. Nothing else is kept |
+| The trees and texts of the check before | twice | once | |
+
+**What is still there twice while a check runs** are the answers of the last one, 160 MB. They could go first: then nobody could ask anything for the seconds that a
+check takes. So they stay.
+
+**What would bring much more** is to check only what an edit can have changed. `lilac build --watch` does (22.5), but not with every arm checked and
+a program that has mistakes, which is what an editor always has.
+
 ## Two layers
 
 1. **Messages** over the door of stage 31, in the shape the language server has, with names beginning with `lilac/`. Any

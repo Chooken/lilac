@@ -18,6 +18,7 @@ use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_target::{Scalar, Target};
 
+mod checked_part;
 mod dce;
 pub mod debug;
 pub mod lldb;
@@ -34,6 +35,7 @@ mod vectors;
 mod verify;
 mod written;
 
+pub use checked_part::keep_checked_part;
 pub use dce::{
     drop_unused_assembly, drop_unused_failures, prune_unreachable, reach, CallGraph, Edge,
     EdgeKind, FieldCalls, Reach,

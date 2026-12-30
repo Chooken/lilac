@@ -27,7 +27,7 @@ use lilac_tree::{NodeKind, Part, PieceKind, Tree};
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 use serde_json::{json, Value};
 
-use crate::index::Retained;
+use crate::index::{place, Retained};
 use crate::trees::{put, View};
 use crate::{navigate, render};
 
@@ -56,25 +56,24 @@ pub struct Index {
     touches: HashMap<(FileId, u32), uses::Touch>,
 }
 
-fn place(span: Span) -> (u32, u32, u32) {
-    (span.file.0, span.lo.0, span.hi.0)
-}
-
 impl Index {
     /// Sorts what the check of `analysis` noted.
     #[must_use]
-    pub fn new(retained: &Retained, analysis: &Analysis) -> Self {
-        let mut values = analysis.hir.meaning.values.clone();
+    pub fn new(retained: &Retained, analysis: &mut Analysis) -> Self {
+        let mut values = std::mem::take(&mut analysis.hir.meaning.values);
         values.sort_unstable_by_key(|site| {
             let ty = site.ty;
             (place(site.span), ty.id.0, ty.is_ref, ty.is_readonly)
         });
         values.dedup();
-        let mut slots = analysis.hir.meaning.slots.clone();
+        values.shrink_to_fit();
+        let mut slots = std::mem::take(&mut analysis.hir.meaning.slots);
         // The first of a place is what is written there. What it is changed to on the way comes
         // after it, so the order they came in stays.
         slots.sort_by_key(|site| (place(site.span), !site.is_declared));
         slots.dedup();
+        slots.shrink_to_fit();
+        let analysis = &*analysis;
         let mut types = HashMap::default();
         let mut shorts: HashMap<String, Option<TypeId>> = HashMap::default();
         for id in analysis.types.ids() {
@@ -239,7 +238,7 @@ pub const NOT_CHECKED: &str = "No check has read this file yet";
 const NOT_SEEN: &str = "The last check was before this was written";
 
 impl<'a> Asked<'a> {
-    /// `None` when the check kept nothing of the file.
+    /// `None` when the check kept nothing of the file, or not what is asked here.
     #[must_use]
     pub fn new(
         retained: &'a Retained,
@@ -251,9 +250,7 @@ impl<'a> Asked<'a> {
         Some(Self {
             retained,
             analysis,
-            index: retained
-                .meaning
-                .get_or_init(|| Index::new(retained, analysis)),
+            index: retained.meaning.as_ref()?,
             file,
             ns: analysis.resolved.files.get(&file)?.ns,
             view,
