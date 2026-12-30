@@ -285,7 +285,7 @@ ProfileReport: structure {
 
             if self.sampler.looks > 0 {
                 out.write(
-                    $"{self.sampler.samples} samples of where the threads were, which were stopped for at most {time_text(self.sampler.stopped)}.\n"
+                    $"{self.sampler.samples} samples of where the threads were, which were stopped for {time_text(self.sampler.stopped)}.\n"
                 )
             }
 

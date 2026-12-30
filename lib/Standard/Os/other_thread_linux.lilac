@@ -17,6 +17,8 @@ private {
         stack = 0x0
         frame = 0x0
         link = 0x0
+        began = 0x0
+        ended = 0x0
     }
 
     last_question: @bit32 = 0x0
@@ -137,7 +139,11 @@ private {
     linux_activity: function (thread: OtherThread) activity: ThreadActivity else nothing {
         first: @bit64 = thread_work(thread.id) else fail
         second: @bit64 = thread_work(thread.id) else fail
-        activity = ThreadActivity { is_running = first != second, runs = second }
+        activity = ThreadActivity {
+            is_running = first != second
+            is_queued = false
+            runs = second
+        }
     }
 
     thread_work: function (id: @bit64) nanos: @bit64 else nothing {
@@ -157,7 +163,9 @@ private {
         into: ref unknown,
         room: Int
     ) stopped: StoppedThread else nothing {
+        asked: QuestionTimes = QuestionTimes.begin()
         ask_thread(thread, into, room) else fail
+        asked.end()
         answer: Linux.ThreadQuestion = question()
 
         // Known from the second time on. A thread may go to another stack.
@@ -166,12 +174,51 @@ private {
         }
 
         stopped = StoppedThread.NONE
+        stopped.held = asked.nanos_of(@i_sub_64(answer.ended, answer.began))
+        stopped.at = answer.began
+        stopped.at_nanos = @i_add_64(
+            asked.nanos,
+            asked.nanos_of(@i_sub_64(answer.began, asked.ticks)) as Int64 as @bit64
+        )
         stopped.code = answer.code
         stopped.stack = answer.stack
         stopped.copied = answer.copied as Int
         stopped.link = answer.link
         @array_at(ref stopped.registers, 0x4) = answer.stack
         @array_at(ref stopped.registers, 0x5) = answer.frame
+    }
+
+    /// When a thread was asked, and how long it took until the answer was here, by both clocks. So one
+    /// says how long the other's ticks are. A thread answers once it has a processor, which it would
+    /// have waited for anyway: what it lost itself is only what it says.
+    QuestionTimes: structure {
+        ticks: @bit64
+        nanos: @bit64
+        ticks_passed: Float
+        nanos_passed: Int
+
+        begin: function () QuestionTimes => QuestionTimes {
+            ticks = processor_ticks()
+            nanos = monotonic_nanos()
+            ticks_passed = 1.0
+            nanos_passed = 0
+        }
+
+        end: function (self) nothing {
+            self.ticks_passed =
+                (@i_sub_64(processor_ticks(), self.ticks) as Int64 as Float).max(1.0)
+            self.nanos_passed = nanos_since(self.nanos)
+        }
+
+        /// Of a part of that time. All of it where the ticks can't be right.
+        nanos_of: function (self: readonly QuestionTimes, ticks: @bit64) nanos: Int {
+            part: Float = ticks as Int64 as Float / self.ticks_passed
+            nanos = self.nanos_passed
+
+            if part >= 0.0 and part <= 1.0 {
+                nanos = (part * self.nanos_passed as Float).to_int_truncated()
+            }
+        }
     }
 
     /// Has a thread fill in `question`, and waits for it.
@@ -336,6 +383,9 @@ private {
 
         /// How many bytes the file's name has.
         name_length: Int
+
+        /// The file's own number on its disk (the inode).
+        file_number: Uint
     }
 
     /// The line of `/proc/self/maps` that `address` is in, with its file's name at `name`.
@@ -350,6 +400,7 @@ private {
             start = 0
             end = 0
             offset = 0
+            file_number = 0
             length = 0
             name = name
             room = room
@@ -376,6 +427,7 @@ private {
         start: Uint
         end: Uint
         offset: Uint
+        file_number: Uint
 
         /// How many bytes of this line's name there were, and whether they are those of the line
         /// before.
@@ -413,6 +465,9 @@ private {
                 self.end = self.end.wrapping_multiply(16).wrapping_add(hex_digit(byte))
             } else if self.field == 2 {
                 self.offset = self.offset.wrapping_multiply(16).wrapping_add(hex_digit(byte))
+            } else if self.field == 4 {
+                self.file_number =
+                    self.file_number.wrapping_multiply(10).wrapping_add(hex_digit(byte))
             }
         }
 
@@ -446,6 +501,7 @@ private {
                         file_start = self.file_start as @bit_native
                         file_end = self.end as @bit_native
                         name_length = named
+                        file_number = self.file_number
                     })
                 }
             }
@@ -454,6 +510,7 @@ private {
             self.start = 0
             self.end = 0
             self.offset = 0
+            self.file_number = 0
             self.length = 0
             self.is_same = true
         }

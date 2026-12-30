@@ -4,8 +4,9 @@ using Standard.Os.Windows as Windows
 using Standard.Os.Windows.Nt as Nt
 
 private {
-    /// `THREAD_SUSPEND_RESUME`, `THREAD_GET_CONTEXT` and `THREAD_QUERY_INFORMATION`.
-    THREAD_ACCESS: @bit32 => 0x4A
+    /// `THREAD_SUSPEND_RESUME`, `THREAD_GET_CONTEXT`, `THREAD_SET_INFORMATION` and
+    /// `THREAD_QUERY_INFORMATION`.
+    THREAD_ACCESS: @bit32 => 0x6A
 
     windows_threads: function (take: scoped function (OtherThread) Bool) nothing {
         // Each is found from the one before, whose handle is kept until then.
@@ -101,6 +102,9 @@ private {
 
         activity = ThreadActivity {
             is_running = information.ThreadState == Nt.StateRunning
+            is_queued = information.ThreadState == Nt.StateReady
+                or information.ThreadState == Nt.StateStandby
+                or information.ThreadState == Nt.StateDeferredReady
             runs = @extend_zero(information.ContextSwitches)
         }
     }
@@ -122,7 +126,8 @@ private {
     windows_copy: function (
         thread: OtherThread,
         into: ref unknown,
-        room: Int
+        room: Int,
+        is_turn_over: Bool
     ) stopped: StoppedThread else nothing {
         // A `CONTEXT` is at a multiple of 16. All is ready before the thread stops.
         storage: @array(@bit64, 160) = @array(@bit64, 160) {}
@@ -139,7 +144,19 @@ private {
         count: Int = 0
         runs: @bit64 = 0x0
 
+        // `GetThreadContext` waits until the thread itself has answered, and one that stops has lost
+        // its processor. With more threads than processors it would have to queue up for another one,
+        // for 13 milliseconds and more, and once again to go on. So it goes first meanwhile.
+        priority: @bit32 = Windows.GetThreadPriority(handle)
+
+        if priority != Windows.THREAD_PRIORITY_ERROR_RETURN {
+            Windows.SetThreadPriority(handle, Windows.THREAD_PRIORITY_TIME_CRITICAL)
+        }
+
+        began: @bit64 = monotonic_nanos()
+
         if Windows.SuspendThread(handle) == 0xFFFFFFFF {
+            give_priority_back(handle, priority)
             fail
         }
 
@@ -159,14 +176,36 @@ private {
             runs = @i_add_64(activity.runs, 0x1)
         }
 
-        Windows.ResumeThread(handle)
+        stopped.at = processor_ticks()
+        stopped.at_nanos = monotonic_nanos()
+
+        // Going first until it runs keeps it at its processor, with a new turn. Else it goes on when it
+        // is its turn again.
+        if is_turn_over {
+            give_priority_back(handle, priority)
+            Windows.ResumeThread(handle)
+        } else {
+            Windows.ResumeThread(handle)
+            give_priority_back(handle, priority)
+        }
+
+        held: Int = nanos_since(began)
 
         if not is_copied {
             fail
         }
 
+        stopped.held = held
         stopped.copied = count
         stopped.runs = runs
+    }
+
+    /// Unless the thread has given itself another one meanwhile.
+    give_priority_back: function (handle: ref unknown, priority: @bit32) nothing {
+        if priority != Windows.THREAD_PRIORITY_ERROR_RETURN
+                and Windows.GetThreadPriority(handle) == Windows.THREAD_PRIORITY_TIME_CRITICAL {
+            Windows.SetThreadPriority(handle, priority)
+        }
     }
 
     registers_of: function (context: ref unknown) stopped: StoppedThread {

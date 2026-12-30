@@ -308,9 +308,36 @@ A library that is unloaded waits until the look is over, and so does a program t
 - *Windows' cycle counter needn't be asked.* The system says whether one thread runs, and how often it was switched. A stop adds exactly two, so a waiting thread is looked at once.
 - *Frame pointers alone aren't enough.* LLVM leaves them out on the usual way through a function whose rare ways need one, small loops too: 473 of 59,003 instructions had none. They are told to set them first. All of it costs about 2% (1.6% by the best runs of `bench/`, 2.2% by the middle ones), so it stays off unless asked for.
 - *The backend's own `memset` had no table on Windows*, so the callers ended there. It has one now, which debuggers need too.
-- *A sample's time is when the thread goes on*, not when somebody asks it to stop: it still works for a while after that. With the time from before, 16 of 100 samples were in the wrong part of 15 µs. Now it is about 1.
+- *A sample's time is taken while the thread stands still*, not when somebody asks it to stop: it still works for a while after that. With the time from before, 16 of 100 samples were in the wrong part of 15 µs, and now it is 2.
+  Not after it went on either: on a busy Linux whoever asked got its processor so late that 20 of 100 were wrong. So the signal's handler reads the processor's counter itself, as [async-profiler](https://github.com/async-profiler/async-profiler/blob/master/src/perfEvents_linux.cpp)
+  and [Go](https://github.com/golang/go/blob/master/src/runtime/tracecpu.go) do (both read).
+- *Two libraries can begin with the same 512 bytes.* On Linux and macOS nothing in them says which build it is when their sources differ in one text. After one was unloaded, another at its place was taken for it. Now the system is asked
+  for the file again when a library went.
 - *A coarse clock* (a Mac's ticks every 42 ns) does samples no harm: all are in one log, so those with the same time keep their order. One right at a part's edge may be from either side.
 - *A key press on Linux:* waiting for one with a time limit became waiting without one when a signal came. It goes on waiting now.
+
+## On a computer with more to do than cores (2026-12-30, after step 3)
+
+**What was wrong.** On 16 cores with 16 other busy threads a sampled program took 18 times as long, and there were 3 looks a second in place of 1,000. Copying took 3 to 4 µs at any load, but `GetThreadContext` took 13 ms in the middle and 85 at worst. It waits
+until the thread itself has answered, and a thread that is stopped has lost its processor. So it queued up for one to answer, and again to go on. The sampling thread's own priority doesn't matter for that.
+
+| Who | What they do about it |
+|---|---|
+| [Go](https://github.com/golang/go/blob/master/src/runtime/os_windows.go) (read) | Its sampling thread goes first. It says that `GetThreadContext` waits, and nothing about for how long |
+| [Chromium](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/profiler/suspendable_thread_delegate_win.cc) (read) | Keeps the system from favoring the thread when it goes on |
+| Firefox, [here](https://bugzilla.mozilla.org/show_bug.cgi?id=1688135) and [here](https://bugzilla.mozilla.org/show_bug.cgi?id=1736513) (summaries) | Has reports of a sampler that gets few turns and slows the thread down, and no cause for the first |
+
+**What it does now.**
+
+- *A thread goes first while it is held,* and gets its own priority back right after. A stop then takes 18 µs in the middle at any load, and 0.19 ms was the longest.
+- *It takes no turn from others.* Going first renews a thread's turn, so with samples it got 3.3 times as much done as the same program beside it. One that has run for 12 ms gets its priority back before it goes on, and stands at the end of the queue
+  if there is one. One that waits for a processor isn't looked at. With both, a sampled program of 24 threads had as much done as without samples.
+- *At most 2 of 100 of a thread's time go to stops.* After each stop a thread is left alone for fifty times what its stops cost on average. `SamplerUse.left_out` says how often.
+- *The shares stay right.* A sample stands for the time since the last look, so fewer looks don't matter, as long as the pause doesn't depend on where the last sample was. The first try did that: a pause for fifty times the last stop. With a stop ten times as dear in one function,
+  that one had 23 of 100 where 34 were right, since the long pause often ended in the other. With the average over some 64 stops it was 33.0 to 33.4 for 33.3 to 33.9, with three of four looks left out.
+
+**On Linux** nobody is stopped. A thread answers once it has a processor anyway, so only its handler counts, by the processor's counter. **On macOS** `thread_get_state` needs nothing of the stopped thread as far as we know (from memory), so a stop is short. But a thread may lose its
+turn when it goes on, as on Windows, and there is no priority to lend it that lasts. That wasn't measured: nothing of this has run on a Mac.
 
 ## Decided
 

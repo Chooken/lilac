@@ -5,6 +5,13 @@
 // so all samples together say how long each function worked. One that waits is only looked at when
 // it did something since: that says where it waits, and stands for no time.
 //
+// Being stopped may take a thread at most 2 of 100 of its time, whatever else the computer does. So
+// after each stop it is left alone for as long as its stops cost on average, times fifty. Not for as
+// long as the last one did: where a stop is dear, such as in a function with a large stack, the long
+// pause after it would often end in another function, which got all of that time (measured: 23 of 100
+// for one that had 34). What decides how long a sample stands for must not be where the one before it
+// was.
+//
 // While a thread is stopped it may hold any lock. So nothing here takes a lock or memory between
 // stopping it and letting it go (`Os.copy_thread`), and records are only written after that.
 
@@ -26,6 +33,20 @@ private {
     /// Shorter than a waiting thread takes to answer a signal, in nanoseconds.
     LONGEST_ANSWER: @bit64 => 0x30D40
 
+    /// A thread may be stopped for one part in so many of its time.
+    HELD_PART: Int => 50
+
+    /// Over about how many stops the average goes.
+    COSTS: Int => 64
+
+    /// What a stop is taken to cost before there was one, in nanoseconds.
+    USUAL_COST: Int => 20000
+
+    /// How long a thread runs before the others of its priority have their turn, in nanoseconds. Two
+    /// programs with 24 threads each on 16 processors, one of them sampled, had as much done with 12
+    /// milliseconds as without samples. With 60 the sampled one had three times as much as the other.
+    TURN: Int => 12000000
+
     SampledThread: structure {
         thread: Os.OtherThread
 
@@ -39,6 +60,15 @@ private {
 
         /// When it was looked at last.
         looked: @bit64
+
+        /// What its stops cost on average, in nanoseconds, times `COSTS`.
+        costs: Int
+
+        /// It is left alone until then.
+        alone_until: Int
+
+        /// How long it has been running, as far as anybody saw, since its turn began.
+        turn: Int
 
         /// Whether it was there when the threads were listed last, and whether its name is known.
         is_there: Bool
@@ -69,6 +99,9 @@ private {
         /// Nanoseconds between two looks, and the state of the chance that varies them.
         interval: Int
         chance: @bit64
+
+        /// `SampledThread.costs` over all threads, for new ones.
+        costs: Int
 
         worker: Os.Thread
         use: SamplerUse
@@ -127,6 +160,7 @@ private {
             libraries_gone = Os.libraries_gone()
             interval = 1000000000 / rate
             chance = @bit_or_64(now_ticks(), 0x1)
+            costs = USUAL_COST * COSTS
             worker = Os.Thread { value = 0x0, memory = pages, size = 0x0 }
             use = SamplerUse.NONE
         }
@@ -217,6 +251,13 @@ private {
         varied = interval / 2 + (part as Int64) as Int
     }
 
+    /// A stop was that long. The pause after it is by chance half as long as it has to be, to half as
+    /// long again.
+    pause: function (sampled: ref SampledThread, cost: Int) nothing {
+        sampled.costs += cost - sampled.costs / COSTS
+        sampled.alone_until = now() + vary((sampled.costs / COSTS * HELD_PART).max(2))
+    }
+
     wait_until: function (timer: readonly Os.PaceTimer, moment: Int) nothing {
         left: Int = moment - now()
 
@@ -232,8 +273,9 @@ private {
 
         if sampler().use.looks % LOOKS_AT_FILES == 0
                 or sampler().libraries_gone != Os.libraries_gone() {
+            has_gone: Bool = sampler().libraries_gone != Os.libraries_gone()
             sampler().libraries_gone = Os.libraries_gone()
-            check_files()
+            check_files(has_gone)
         }
 
         index: Int = 0
@@ -246,13 +288,28 @@ private {
     }
 
     look_at_thread: function (sampled: ref SampledThread) nothing {
+        moment: @bit64 = (now() as Int64) as @bit64
+
+        // Before anybody knows whether it works: what it does must not decide how long a sample stands
+        // for.
+        if (moment as Int64) as Int < sampled.alone_until {
+            sampler().use.left_out += 1
+            return
+        }
+
         activity: Os.ThreadActivity = Os.thread_activity(sampled.thread) else {
             return
         }
 
-        moment: @bit64 = (now() as Int64) as @bit64
         passed: @bit64 = @i_sub_64(moment, sampled.looked)
         sampled.looked = moment
+
+        sampled.turn = if activity.is_running then sampled.turn + (passed as Int64) as Int else 0
+
+        // It says nothing about the program, and being stopped would let it go before the others.
+        if activity.is_queued {
+            return
+        }
 
         if not activity.is_running {
             // It has only answered since.
@@ -271,20 +328,30 @@ private {
             }
         }
 
+        is_turn_over: Bool = sampled.turn >= TURN
+
+        if is_turn_over {
+            sampled.turn = 0
+        }
+
         stopped: Os.StoppedThread = Os.copy_thread(
             ref sampled.thread,
             @address_to_ptr(sampler().stack),
-            MOST_STACK
+            MOST_STACK,
+            is_turn_over
         ) else {
+            // Nobody knows what that cost it, and it says nothing about other threads.
+            pause(ref sampled, now() - (moment as Int64) as Int)
             sampler().use.missed += 1
             return
         }
 
-        // The moment that it goes on is the sample's time: nothing happened in it while it stood still.
-        // Before it stopped it worked for some time after it was asked to.
-        ticks: @bit64 = now_ticks()
-        after: @bit64 = (now() as Int64) as @bit64
-        sampler().use.stopped += (@i_sub_64(after, moment) as Int64) as Int
+        // Nothing happened in it while it stood still, so that is the sample's time. Before and after
+        // that it worked, for as long as this thread had to wait for a processor itself.
+        ticks: @bit64 = if has_counter() then stopped.at else stopped.at_nanos
+        pause(ref sampled, stopped.held)
+        sampler().costs += stopped.held - sampler().costs / COSTS
+        sampler().use.stopped += stopped.held
         sampler().use.samples += 1
 
         if not activity.is_running {
@@ -394,6 +461,9 @@ private {
                 runs = 0x0
                 is_settling = false
                 looked = (now() as Int64) as @bit64
+                costs = sampler().costs
+                alone_until = now() + vary(sampler().costs / COSTS * HELD_PART)
+                turn = 0
                 is_there = true
                 is_named = false
             }
@@ -468,9 +538,12 @@ SamplerUse: structure {
     samples: Int
     /// How many times a thread didn't answer.
     missed: Int
-    /// How many nanoseconds threads were kept from their work at most, over all threads. When the
-    /// computer has more to do than cores, a thread also waits for one in that time.
+    /// How many nanoseconds threads were kept from their work, over all threads: no more than about 2 of
+    /// 100 of the time of each. On Linux without what the signals cost.
     stopped: Int
+    /// How many times it was a thread's turn to be looked at, and it was left alone because the stops
+    /// before had cost it so much. The next sample then stands for the longer time.
+    left_out: Int
     /// How many nanoseconds the looking lasted.
     lasted: Int
 
@@ -480,6 +553,7 @@ SamplerUse: structure {
             samples = 0
             missed = 0
             stopped = 0
+            left_out = 0
             lasted = 0
         }
     }

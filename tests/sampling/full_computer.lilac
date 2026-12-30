@@ -1,0 +1,166 @@
+// Twice as many threads as processors, and a stop costs more in one function than in the other, since
+// its stack is large. A third of the work is there. Three things have to hold: the shares, though the
+// two are looked at at different rates; that no thread is stopped for more than 2 of 100 of its time;
+// and that a stop is short, though a stopped thread has to wait for a processor. `sampling.rs` runs
+// it.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads
+
+SAMPLES: Int => 20000
+MOST_SECONDS: Int => 60
+
+/// So long that making the large stack takes no time beside it.
+STEPS: Int => 1000000
+
+/// Bytes of the large stack. Twice as much, which a Debug build has, is still copied.
+LARGE: Int => 0x18000
+
+is_over: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+/// What the loop works on, so that it can't be left out.
+value: thread_local Float = 1.5
+
+work: function (steps: Int) nothing {
+    index: Int = 0
+    loop if index < steps {
+        value = value * 0.9999999 + 0.5
+        index += 1
+    }
+}
+
+// What comes after the call keeps it from being a jump.
+
+/// A third of the time, with a stack that takes long to copy.
+costly: function (steps: Int) nothing {
+    room: @array(Byte, LARGE) = @array(Byte, LARGE) {}
+    work(steps)
+    value += @array_at(ref room, (steps % LARGE) as @bit_native) as Float
+}
+
+cheap: function (steps: Int) nothing {
+    work(2 * steps)
+    value += 2.0
+}
+
+Worker: structure {
+    number: Int
+    costly: ref function (Int) nothing
+    cheap: ref function (Int) nothing
+
+    run: function (self) nothing {
+        set_name($"worker {self.number}")
+
+        // Some stay for as long as a few looks take, others are gone before the next one.
+        steps: Int = STEPS + self.number * 37770
+        times: Int = if self.number % 2 == 0 then 20 else 1
+
+        loop if not is_over.get() {
+            self.repeat(self.costly, steps, times)
+            self.repeat(self.cheap, steps, times)
+        }
+    }
+
+    repeat: function (self, step: ref function (Int) nothing, steps: Int, times: Int) nothing {
+        index: Int = 0
+        loop if index < times {
+            step(steps)
+            index += 1
+        }
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    group: ThreadGroup[Worker] = ThreadGroup[Worker].new()
+    threads: Int = available_parallelism() * 2
+
+    number: Int = 0
+    loop if number < threads {
+        group.start(Worker { number = number, costly = ref costly, cheap = ref cheap })
+        number += 1
+    }
+
+    seconds: Int = 0
+    loop if seconds < MOST_SECONDS and recording.timeline().samples.get_count() < SAMPLES {
+        sleep(1000)
+        seconds += 1
+    }
+
+    is_over.set(true)
+    group.join()
+
+    if not is_right(recording.timeline(), threads) {
+        Process.exit(1)
+    }
+
+    print_line("right")
+}
+
+is_right: function (timeline: readonly Profiling.Timeline, threads: Int) is_right: Bool {
+    in_costly: Int = 0
+    count: Int = 0
+    all: Int = 0
+
+    timeline.samples.view().for_each((sample) {
+        is_worker: Bool = timeline.tracks.read(sample.track).name.starts_with("worker")
+
+        if is_worker and sample.length > 0 {
+            count += 1
+            all += sample.length
+
+            if is_in_costly(timeline, sample.call) {
+                in_costly += sample.length
+            }
+        }
+    })
+
+    use: Profiling.SamplerUse = timeline.sampler
+    share: Float = in_costly as Float / all.max(1) as Float * 100.0
+    stop: Int = use.stopped / use.samples.max(1)
+    held: Float = use.stopped as Float / (use.lasted * threads).max(1) as Float * 100.0
+    print_line($"wanted 33.3, found {share.fixed(1)}")
+    print_line(
+        $"{count} samples, {stop} ns for a stop, {held.fixed(2)} of 100 stopped, {use.looks} looks, {use.left_out} left out"
+    )
+
+    // Each thread works in long pieces, so the shares are off by more than chance alone would have it.
+    //
+    // A stop that waits for a processor takes milliseconds, and somewhat more than 2 of 100 are the last
+    // stops of the threads.
+    is_right = count > 1000 and (share - 33.33).abs() < 3.0 and stop < 1000000 and held < 2.1
+}
+
+/// Whether the call is in `costly`, or was made from it.
+is_in_costly: function (timeline: readonly Profiling.Timeline, call: Int) is_in: Bool {
+    is_in = false
+
+    next: Int = call
+    loop if next >= 0 and not is_in {
+        found: Profiling.SampledCall = timeline.calls.read(next)
+        address: Int = found.place
+
+        if found.file >= 0 {
+            address += timeline.files.read(found.file).address
+        }
+
+        distance: Int = address - address_of(ref costly as ref unknown)
+        other: Int = address - address_of(ref cheap as ref unknown)
+
+        // Both are shorter than that, and may lie one behind the other.
+        is_in = distance >= 0 and distance < 1024 and (other < 0 or other > distance)
+        next = found.caller
+    }
+}
+
+address_of: function (place: ref unknown) address: Int {
+    native: @bit_native = @ptr_to_address(place)
+    address = native as Int
+}

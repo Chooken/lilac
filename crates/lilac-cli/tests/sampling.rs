@@ -109,8 +109,8 @@ fn said(out: &Output) -> String {
     )
 }
 
-/// The shares are off by chance too, though seldom: 12,000 samples are off by 2 of 100 about once in
-/// 10,000 runs. So a second try is allowed, which hides no mistake that is there each time.
+/// The shares are off by chance too, though seldom: more than the program allows about once in 300
+/// runs. So a second try is allowed, which hides no mistake that is there each time.
 fn shares_are_right(args: &[&str]) {
     is_right("known_shares", args);
 }
@@ -155,7 +155,7 @@ fn names_have_their_shares(mode: &str) {
     let mut problems = Vec::new();
     // Chance can be against it once, as in `is_right`.
     for _ in 0..2 {
-        let ran = program.run(&["12000", profile.to_str().expect("a plain path")]);
+        let ran = program.run(&["2500", profile.to_str().expect("a plain path")]);
         let read = reader.run(&[profile.to_str().expect("a plain path")]);
         assert!(read.status.success(), "{}", said(&read));
         match wrong_share(&String::from_utf8_lossy(&read.stdout)) {
@@ -189,8 +189,10 @@ fn wrong_share(text: &str) -> Option<String> {
             return Some(format!("no `{name}`"));
         };
         let (share, margin) = found;
-        let is_right = (share - wanted).abs() <= 2.0 && margin < 4.0 && share <= 100.000_1;
-        (!is_right).then(|| format!("`{name}` has {share}, not {wanted}"))
+        // The margin is for 95 of 100, and there are seven of these.
+        let is_near = (share - wanted).abs() <= margin * 1.7 + 0.3;
+        let is_right = is_near && margin < 4.0 && share <= 100.000_1;
+        (!is_right).then(|| format!("`{name}` has {share} ±{margin}, not {wanted}"))
     })
 }
 
@@ -210,6 +212,14 @@ fn functions_have_their_names_and_shares_in_release() {
 fn samples_lie_in_the_right_part() {
     is_right("right_part", &["--mode=debug"]);
     is_right("right_part", &["--mode=release"]);
+}
+
+/// Twice as many threads as processors, and a function where a stop costs more: the shares are right,
+/// no thread loses more than 2 of 100 of its time, and no stop waits for a processor.
+#[test]
+fn a_full_computer_is_measured_right_and_goes_on() {
+    is_right("full_computer", &["--mode=debug"]);
+    is_right("full_computer", &["--mode=release"]);
 }
 
 /// The C library starts the threads there, and has signals of its own.

@@ -173,13 +173,63 @@ private {
         }
     }
 
+    /// Whether what lies there now is still the same file. Two libraries that were built of nearly the
+    /// same source may begin with the same bytes, so after one `has_gone` the system is asked, which
+    /// takes longer.
+    is_still_there: function (file: readonly KnownFile, has_gone: Bool) is_there: Bool {
+        is_there = false
+
+        if mark_of(file.code.address) != file.mark {
+            return
+        }
+
+        if has_gone {
+            path: @array(Byte, 512) = @array(Byte, 512) {}
+            code: Os.LoadedCode = Os.find_code(
+                file.code.address,
+                ref path as ref unknown,
+                LONGEST_PATH
+            ) else {
+                return
+            }
+
+            // The path of a file that was deleted meanwhile ends otherwise on Linux.
+            is_same_path: Bool = code.path_length == file.code.path_length
+                and are_same(ref path, ref file.path, code.path_length)
+
+            if code.address != file.code.address or code.size != file.code.size
+                    or code.identity != file.code.identity
+                    or code.file_number != file.code.file_number
+                    or (code.file_number == 0x0 and not is_same_path) {
+                return
+            }
+        }
+
+        is_there = true
+    }
+
+    are_same: function (
+        left: readonly @array(Byte, 512),
+        right: readonly @array(Byte, 512),
+        count: Int
+    ) are_same: Bool {
+        index: Int = 0
+        loop if index < count
+                and @array_at(ref left, index as @bit_native)
+                == @array_at(ref right, index as @bit_native) {
+            index += 1
+        }
+
+        are_same = index == count
+    }
+
     /// Finds out which files have gone, and forgets which code was near.
-    check_files: function () nothing {
+    check_files: function (has_gone: Bool) nothing {
         number: Int = 1
         loop if number <= sampler().file_count {
             file: ref KnownFile = ref file_at(number)
 
-            if file.gone == 0x0 and mark_of(file.code.address) != file.mark {
+            if file.gone == 0x0 and not is_still_there(file, has_gone) {
                 @atomic_store_release_64(ref file.gone, now_ticks())
                 forget_functions(ref file)
             }

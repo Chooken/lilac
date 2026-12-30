@@ -223,10 +223,17 @@ test "a program's own functions have their names, and not those of another build
         }
     })
 
+    // For whoever has to find out why it isn't so elsewhere.
+    what: String = $"{times}"
+
+    if problem.get() -> found: NameProblem {
+        what.add($"\nno names: {found}")
+    }
+
     // A Release build has no names on Windows and macOS, unless somebody asks for them.
     if @builtin.Build.mode == .Debug {
-        expect(problem.is_none())
-        expect(has_function(times, "Reading.record_samples"))
+        expect_with(problem.is_none(), $"{what}")
+        expect_with(has_function(times, "Reading.record_samples"), $"{what}")
     }
 
     // One byte of its identity is another one.

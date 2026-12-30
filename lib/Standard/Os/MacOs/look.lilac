@@ -56,6 +56,12 @@ pthread_get_stackaddr_np: extern function (thread: @bit_native) address: ref unk
 /// Names the thread that calls it.
 pthread_setname_np: extern function (name: ref @bit8) result: @bit32
 
+/// Says how much the thread that calls it matters.
+pthread_set_qos_class_self_np: extern function (
+    qos_class: @bit32,
+    relative_priority: @bit32
+) result: @bit32
+
 /// Which library `addr` is in: 0 for none.
 dladdr: extern function (addr: ref unknown, info: ref Dl_info) found: @bit32
 

@@ -55,7 +55,8 @@ RecordingOptions: structure {
     /// How many times a second it looks where each thread is: at the function, and at those that
     /// called it. 1000 is a good number, 10 the least and 10,000 the most (Windows wakes nobody
     /// more often than about 1000 times); 0 is for not looking. A thread that runs is stopped for a
-    /// few millionths of a second each time. The samples are in [Recording.timeline] and in the
+    /// few millionths of a second each time, and looked at less often when that would take more than
+    /// 2 of 100 of its time. The samples are in [Recording.timeline] and in the
     /// file that [Recording.save] writes.
     ///
     /// On Linux and macOS a program has to be built with `--frame-pointers=on` for the callers.

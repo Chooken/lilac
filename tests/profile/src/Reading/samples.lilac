@@ -22,8 +22,10 @@ record_samples: function (count: Int) recording: Profiling.Recording {
     loop if tries < 30000 and recording.timeline().samples.get_count() < count {
         part: Profiling.Part = Profiling.measure("working")
 
+        // Nearly all of the time is spent here, and little on looking at the recording. So samples without
+        // callers, as they are on Linux and macOS without frame pointers, are here too.
         index: Int = 0
-        loop if index < 100000 {
+        loop if index < 3000000 {
             value = value * 0.9999999 + 0.5
             index += 1
         }

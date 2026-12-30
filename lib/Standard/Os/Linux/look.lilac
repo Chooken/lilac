@@ -25,6 +25,10 @@ ThreadQuestion: structure {
     stack: @bit_native
     frame: @bit_native
     link: @bit_native
+
+    /// The processor's ticks (`Os.processor_ticks`) when it began to answer and when it was done.
+    began: @bit64
+    ended: @bit64
 }
 
 /// What the kernel wants of a signal handler (`struct kernel_sigaction`).
@@ -80,6 +84,12 @@ private {
             "xorl %ecx, %ecx"
             "lock cmpxchgl %ecx, (%r8)"
             "jne 9f"
+            "movq %rdx, %r10"
+            "rdtsc"
+            "shlq $32, %rdx"
+            "orq %rdx, %rax"
+            "movq %rax, 72(%r8)"
+            "movq %r10, %rdx"
             "movq 168(%rdx), %rax"
             "movq %rax, 40(%r8)"
             "movq 120(%rdx), %rax"
@@ -102,6 +112,10 @@ private {
             "movq 24(%r8), %rdi"
             "cld"
             "rep movsb"
+            "rdtsc"
+            "shlq $32, %rdx"
+            "orq %rdx, %rax"
+            "movq %rax, 80(%r8)"
             "movl %r9d, 4(%r8)"
             "leaq 4(%r8), %rdi"
             "movl $129, %esi"
@@ -134,6 +148,8 @@ private {
             "b.ne 8f"
             "stlxr w7, wzr, [x4]"
             "cbnz w7, 1b"
+            "mrs x6, cntvct_el0"
+            "str x6, [x4, #72]"
             "ldr x6, [x2, #440]"
             "str x6, [x4, #40]"
             "ldr x9, [x2, #432]"
@@ -161,6 +177,8 @@ private {
             "subs x10, x10, #16"
             "b.hi 3b"
             "4:"
+            "mrs x6, cntvct_el0"
+            "str x6, [x4, #80]"
             "add x13, x4, #4"
             "stlr w5, [x13]"
             "mov x0, x13"
