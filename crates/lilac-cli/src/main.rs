@@ -60,7 +60,7 @@ const COMMANDS: [&str; 14] = [
 ];
 
 /// Every flag any command takes (without its `=value`), for did-you-mean.
-const FLAGS: [&str; 32] = [
+const FLAGS: [&str; 33] = [
     "--error-format",
     "--verify-ir",
     "--color",
@@ -70,6 +70,7 @@ const FLAGS: [&str; 32] = [
     "--release",
     "--stack-traces",
     "--overflow-checks",
+    "--nan-checks",
     "--frame-pointers",
     "--debug-info",
     "--check-unused",
@@ -120,8 +121,8 @@ fn unknown_flag(arg: &str) -> String {
 }
 
 fn usage() -> &'static str {
-    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--frame-pointers=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--frame-pointers=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--frame-pointers=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
-  lilac build [<file-or-dir>] [--watch[=until-input-ends]] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--frame-pointers=on|off] [--debug-info=on|off] [--check-unused=on|off] [--notes=<file>]... [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
+    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--nan-checks=on|off] [--frame-pointers=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--nan-checks=on|off] [--frame-pointers=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--nan-checks=on|off] [--frame-pointers=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
+  lilac build [<file-or-dir>] [--watch[=until-input-ends]] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--nan-checks=on|off] [--frame-pointers=on|off] [--debug-info=on|off] [--check-unused=on|off] [--notes=<file>]... [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... [--all] [--seed=<n>] [--inputs=<n>] and `lilac build`'s options
   lilac fix [<file-or-dir>] [--check] and `lilac check`'s options
@@ -478,6 +479,8 @@ fn parse_setting_flag(arg: &str, overrides: &mut Overrides) -> Result<bool, Exit
         overrides.frame_pointers = Some(parse_on_off("--frame-pointers", value)?);
     } else if let Some(value) = arg.strip_prefix("--overflow-checks=") {
         overrides.overflow_checks = Some(parse_on_off("--overflow-checks", value)?);
+    } else if let Some(value) = arg.strip_prefix("--nan-checks=") {
+        overrides.nan_checks = Some(parse_on_off("--nan-checks", value)?);
     } else if let Some(value) = arg.strip_prefix("--debug-info=") {
         overrides.debug_info = Some(parse_on_off("--debug-info", value)?);
     } else if let Some(value) = arg.strip_prefix("--check-unused=") {

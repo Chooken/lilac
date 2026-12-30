@@ -108,7 +108,8 @@ Float32x8: structure {
         Float32x8 { lanes = @f_sqrt_32x8(x.lanes) }
 
     // The functions of the numbers themselves, on every lane at once. Each lane is
-    // exactly what the `Float32` function gives.
+    // exactly what the `Float32` function gives, but one with no answer is a NaN in every
+    // build and never a panic: a program works out all lanes, and then picks those it wants.
 
     /// `e^x`: `Float32.exp` of each lane.
     exp: function (x: Float32x8) Float32x8 =>

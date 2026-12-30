@@ -17,45 +17,45 @@ private {
     HAS_MULTIPLY_ADD: Bool => @builtin.Target.Features.fma
 
     Dd: structure {
-        hi: Float64
-        lo: Float64
+        hi: PlainFloat
+        lo: PlainFloat
 
-        new: function (hi: Float64, lo: Float64) d: Dd {
+        new: function (hi: PlainFloat, lo: PlainFloat) d: Dd {
             d = Dd { hi = hi, lo = lo }
         }
 
-        of: function (x: Float64) d: Dd {
+        of: function (x: PlainFloat) d: Dd {
             d = Dd { hi = x, lo = 0.0 }
         }
 
         /// `a + b` exactly, as the rounded sum and its error.
-        two_sum: function (a: Float64, b: Float64) d: Dd {
-            s: Float64 = a + b
-            bb: Float64 = s - a
+        two_sum: function (a: PlainFloat, b: PlainFloat) d: Dd {
+            s: PlainFloat = a + b
+            bb: PlainFloat = s - a
             d = Dd { hi = s, lo = (a - (s - bb)) + (b - bb) }
         }
 
         /// `a + b` exactly when `|a| >= |b|` (or `a` is zero).
-        fast_two_sum: function (a: Float64, b: Float64) d: Dd {
-            s: Float64 = a + b
+        fast_two_sum: function (a: PlainFloat, b: PlainFloat) d: Dd {
+            s: PlainFloat = a + b
             d = Dd { hi = s, lo = b - (s - a) }
         }
 
         /// `a * b` exactly (barring underflow), as the rounded product and its error.
-        two_prod: function (a: Float64, b: Float64) d: Dd {
-            p: Float64 = a * b
+        two_prod: function (a: PlainFloat, b: PlainFloat) d: Dd {
+            p: PlainFloat = a * b
             if HAS_MULTIPLY_ADD {
                 d = Dd { hi = p, lo = a.multiply_add(b, -p) }
             } else if a.abs() < 6.7e299 and b.abs() < 6.7e299 {
                 // Dekker's product: splits each factor into 26-bit halves,
                 // so no fused multiply-add is needed (a target without the
                 // instruction would run a slow software one).
-                ca: Float64 = 134217729.0 * a
-                ah: Float64 = ca - (ca - a)
-                al: Float64 = a - ah
-                cb: Float64 = 134217729.0 * b
-                bh: Float64 = cb - (cb - b)
-                bl: Float64 = b - bh
+                ca: PlainFloat = 134217729.0 * a
+                ah: PlainFloat = ca - (ca - a)
+                al: PlainFloat = a - ah
+                cb: PlainFloat = 134217729.0 * b
+                bh: PlainFloat = cb - (cb - b)
+                bl: PlainFloat = b - bh
                 d = Dd { hi = p, lo = ((ah * bh - p) + ah * bl + al * bh) + al * bl }
             } else {
                 d = Dd { hi = p, lo = a.multiply_add(b, -p) }
@@ -73,17 +73,17 @@ private {
         @add: function (x: Dd, y: Dd) d: Dd {
             s: Dd.two_sum(x.hi, y.hi)
             t: Dd.two_sum(x.lo, y.lo)
-            c: Float64 = s.lo + t.hi
+            c: PlainFloat = s.lo + t.hi
             u: Dd.fast_two_sum(s.hi, c)
             d = Dd.fast_two_sum(u.hi, u.lo + t.lo)
         }
 
-        @add: function (x: Dd, y: Float64) d: Dd {
+        @add: function (x: Dd, y: PlainFloat) d: Dd {
             s: Dd.two_sum(x.hi, y)
             d = Dd.fast_two_sum(s.hi, s.lo + x.lo)
         }
 
-        @add: function (x: Float64, y: Dd) d: Dd {
+        @add: function (x: PlainFloat, y: Dd) d: Dd {
             s: Dd.two_sum(x, y.hi)
             d = Dd.fast_two_sum(s.hi, s.lo + y.lo)
         }
@@ -92,11 +92,11 @@ private {
             d = x + (-y)
         }
 
-        @sub: function (x: Dd, y: Float64) d: Dd {
+        @sub: function (x: Dd, y: PlainFloat) d: Dd {
             d = x + (-y)
         }
 
-        @sub: function (x: Float64, y: Dd) d: Dd {
+        @sub: function (x: PlainFloat, y: Dd) d: Dd {
             d = x + (-y)
         }
 
@@ -105,74 +105,74 @@ private {
             d = Dd.fast_two_sum(p.hi, p.lo + (x.hi * y.lo + x.lo * y.hi))
         }
 
-        @mul: function (x: Dd, y: Float64) d: Dd {
+        @mul: function (x: Dd, y: PlainFloat) d: Dd {
             p: Dd.two_prod(x.hi, y)
             d = Dd.fast_two_sum(p.hi, p.lo + x.lo * y)
         }
 
-        @mul: function (x: Float64, y: Dd) d: Dd {
+        @mul: function (x: PlainFloat, y: Dd) d: Dd {
             p: Dd.two_prod(x, y.hi)
             d = Dd.fast_two_sum(p.hi, p.lo + y.lo * x)
         }
 
         @div: function (x: Dd, y: Dd) d: Dd {
-            q1: Float64 = x.hi / y.hi
+            q1: PlainFloat = x.hi / y.hi
             r: Dd = x - y * q1
-            q2: Float64 = r.hi / y.hi
+            q2: PlainFloat = r.hi / y.hi
             r = r - y * q2
-            q3: Float64 = r.hi / y.hi
+            q3: PlainFloat = r.hi / y.hi
             s: Dd.fast_two_sum(q1, q2)
             d = s + q3
         }
 
-        @div: function (x: Dd, y: Float64) d: Dd {
+        @div: function (x: Dd, y: PlainFloat) d: Dd {
             d = x / Dd.of(y)
         }
 
-        @div: function (x: Float64, y: Dd) d: Dd {
+        @div: function (x: PlainFloat, y: Dd) d: Dd {
             d = Dd.of(x) / y
         }
 
         // With a float container on either side, so a literal operand
         // takes `Float64`'s width: `x * 2.0`, `1.0 + x`.
         @add: function (x: Dd, y: @fbit64) d: Dd {
-            d = x + (y as Float64)
+            d = x + (y as PlainFloat)
         }
 
         @add: function (x: @fbit64, y: Dd) d: Dd {
-            d = (x as Float64) + y
+            d = (x as PlainFloat) + y
         }
 
         @sub: function (x: Dd, y: @fbit64) d: Dd {
-            d = x - (y as Float64)
+            d = x - (y as PlainFloat)
         }
 
         @sub: function (x: @fbit64, y: Dd) d: Dd {
-            d = (x as Float64) - y
+            d = (x as PlainFloat) - y
         }
 
         @mul: function (x: Dd, y: @fbit64) d: Dd {
-            d = x * (y as Float64)
+            d = x * (y as PlainFloat)
         }
 
         @mul: function (x: @fbit64, y: Dd) d: Dd {
-            d = (x as Float64) * y
+            d = (x as PlainFloat) * y
         }
 
         @div: function (x: Dd, y: @fbit64) d: Dd {
-            d = x / (y as Float64)
+            d = x / (y as PlainFloat)
         }
 
         @div: function (x: @fbit64, y: Dd) d: Dd {
-            d = (x as Float64) / y
+            d = (x as PlainFloat) / y
         }
 
         /// `x / y` for two doubles, as a double-double.
-        quotient: function (x: Float64, y: Float64) d: Dd {
-            q1: Float64 = x / y
+        quotient: function (x: PlainFloat, y: PlainFloat) d: Dd {
+            q1: PlainFloat = x / y
             p: Dd.two_prod(q1, y)
-            r: Float64 = ((x - p.hi) - p.lo)
-            q2: Float64 = r / y
+            r: PlainFloat = ((x - p.hi) - p.lo)
+            q2: PlainFloat = r / y
             d = Dd.fast_two_sum(q1, q2)
         }
 
@@ -184,13 +184,13 @@ private {
         /// The square root of a non-negative `Dd`.
         sqrt: function (self: Dd) d: Dd {
             if self.hi <= 0.0 {
-                d = Dd.of(Float64.sqrt(self.hi))
+                d = Dd.of(PlainFloat.sqrt(self.hi))
                 return
             }
-            r: Float64.sqrt(self.hi)
+            r: PlainFloat.sqrt(self.hi)
             p: Dd.two_prod(r, r)
             e: Dd = (self - p)
-            c: Float64 = e.hi / (2.0 * r)
+            c: PlainFloat = e.hi / (2.0 * r)
             d = Dd.fast_two_sum(r, c)
         }
 
@@ -227,11 +227,11 @@ private {
         }
 
         /// A result that is exactly the double `x` (a special value).
-        exact: function (x: Float64) s: Scaled {
+        exact: function (x: PlainFloat) s: Scaled {
             s = Scaled { v = Dd { hi = x, lo = 0.0 }, k = 0 }
         }
 
-        round64: function (self: Scaled) Float64 => finish64(self.v, self.k)
+        round64: function (self: Scaled) PlainFloat => finish64(self.v, self.k)
 
         round32: function (self: Scaled) Float32 => finish32(self.v, self.k)
 
@@ -243,7 +243,7 @@ private {
         /// since its low part has lost bits.
         sure64: function (self: Scaled) sure: Bool {
             sure = true
-            h: Float64 = self.v.hi
+            h: PlainFloat = self.v.hi
             if h.is_zero() or not h.is_finite() {
                 return
             }
@@ -251,7 +251,7 @@ private {
                 sure = false
                 return
             }
-            e: Float64 = h.abs() * 8.470329472543003e-22
+            e: PlainFloat = h.abs() * 8.470329472543003e-22
             low: Dd.fast_two_sum(h, self.v.lo - e)
             high: Dd.fast_two_sum(h, self.v.lo + e)
             sure = finish64(low, self.k).to_bits() == finish64(high, self.k).to_bits()
@@ -260,7 +260,7 @@ private {
         /// Whether `round32` is the correct rounding (as `sure64`).
         sure32: function (self: Scaled) sure: Bool {
             sure = true
-            h: Float64 = self.v.hi
+            h: PlainFloat = self.v.hi
             if h.is_zero() or not h.is_finite() {
                 return
             }
@@ -268,7 +268,7 @@ private {
                 sure = false
                 return
             }
-            e: Float64 = h.abs() * 8.470329472543003e-22
+            e: PlainFloat = h.abs() * 8.470329472543003e-22
             low: Dd.fast_two_sum(h, self.v.lo - e)
             high: Dd.fast_two_sum(h, self.v.lo + e)
             sure = finish32(low, self.k).to_bits() == finish32(high, self.k).to_bits()
@@ -277,7 +277,7 @@ private {
         /// Whether `round16` is the correct rounding (as `sure64`).
         sure16: function (self: Scaled) sure: Bool {
             sure = true
-            h: Float64 = self.v.hi
+            h: PlainFloat = self.v.hi
             if h.is_zero() or not h.is_finite() {
                 return
             }
@@ -285,7 +285,7 @@ private {
                 sure = false
                 return
             }
-            e: Float64 = h.abs() * 8.470329472543003e-22
+            e: PlainFloat = h.abs() * 8.470329472543003e-22
             low: Dd.fast_two_sum(h, self.v.lo - e)
             high: Dd.fast_two_sum(h, self.v.lo + e)
             sure = finish16(low, self.k).to_bits() == finish16(high, self.k).to_bits()
@@ -293,42 +293,42 @@ private {
     }
 
     /// `2^n` for `n` in `-1022..=1023`.
-    pow2: function (n: Int32) Float64 =>
-        Float64.from_bits(@bit_shift_left_64((n + 1023).to_uint64_wrapping() as @bit64, 0x34) as Uint64)
+    pow2: function (n: Int32) PlainFloat =>
+        PlainFloat.from_bits(@bit_shift_left_64((n + 1023).to_uint64_wrapping() as @bit64, 0x34) as Uint64)
 
     /// The fast tier's rounding test: `(s.v.hi + s.v.lo) 2^s.k` rounded once,
     /// when every value within 1.5 2^-63 relative of it rounds the same (a fast
     /// tier's error is below 2^-63) and the result is normal or `s` a zero,
     /// else NaN (as it is for a NaN `s.v.hi`).
-    quick64: function (s: Scaled) r: Float64 {
-        h: Float64 = s.v.hi
-        e: Float64 = h.abs() * 1.6263032587282567e-19
-        a: Float64 = h + (s.v.lo - e)
-        b: Float64 = h + (s.v.lo + e)
+    quick64: function (s: Scaled) r: PlainFloat {
+        h: PlainFloat = s.v.hi
+        e: PlainFloat = h.abs() * 1.6263032587282567e-19
+        a: PlainFloat = h + (s.v.lo - e)
+        b: PlainFloat = h + (s.v.lo + e)
         bits: @bit64 = a.to_bits() as @bit64
         field: Int32 = (@bit_and_64(@bit_shift_right_u_64(bits, 0x34), 0x7FF) as Uint64).to_int32_wrapping() + s.k
         if bits != (b.to_bits() as @bit64) {
-            r = Float64.NAN
+            r = PlainFloat.NAN
         } else if field >= 1 as Int32 and field <= 2046 as Int32 {
             // the exponent field moves by `k`, staying in the normal range
             step: @bit64 = @bit_shift_left_64((s.k as Int64).to_uint64_wrapping() as @bit64, 0x34)
-            r = Float64.from_bits(@i_add_64(bits, step) as Uint64)
+            r = PlainFloat.from_bits(@i_add_64(bits, step) as Uint64)
         } else if a.is_zero() and s.k == 0 {
             // `h`, since adding to -0.0 lost its sign.
             r = h
         } else {
-            r = Float64.NAN
+            r = PlainFloat.NAN
         }
     }
 
     /// The nearest integer to `x` (ties to even) as an `Int32`; `x` must be within `Int32`.
-    nearest: function (x: Float64) Int32 => x.round_even().to_int32_truncated()
+    nearest: function (x: PlainFloat) Int32 => x.round_even().to_int32_truncated()
 
     /// `hi + lo` rounded to odd at `Float64`'s precision: `hi` when `lo` is
     /// zero or `hi`'s last bit is already odd, else the neighbour of `hi`
     /// towards `lo` (which has the odd last bit). Rounding this to a narrower
     /// format is the same as rounding `hi + lo` itself.
-    round_odd: function (hi: Float64, lo: Float64) r: Float64 {
+    round_odd: function (hi: PlainFloat, lo: PlainFloat) r: PlainFloat {
         r = hi
         if lo == 0.0 or not hi.is_finite() {
             return
@@ -338,9 +338,9 @@ private {
             return
         }
         if (lo > 0.0) == (hi > 0.0) {
-            r = Float64.from_bits(@i_add_64(bits, 0x1) as Uint64)
+            r = PlainFloat.from_bits(@i_add_64(bits, 0x1) as Uint64)
         } else {
-            r = Float64.from_bits(@i_sub_64(bits, 0x1) as Uint64)
+            r = PlainFloat.from_bits(@i_sub_64(bits, 0x1) as Uint64)
         }
     }
 
@@ -358,7 +358,7 @@ private {
     }
 
     /// `(d.hi + d.lo) * 2^k` as a `Float64`, rounded once to nearest.
-    finish64: function (d: Dd, k: Int32) r: Float64 {
+    finish64: function (d: Dd, k: Int32) r: PlainFloat {
         r = d.hi
         if k == 0 or d.hi.is_zero() or not d.hi.is_finite() {
             return
@@ -376,11 +376,11 @@ private {
     /// `Float64`. Rounding `d.hi * 2^k` alone would round twice; rounding
     /// to odd first fails in the top subnormal binade, where the target
     /// keeps 52 bits.
-    subnormal_result: function (d: Dd, k: Int32) r: Float64 {
+    subnormal_result: function (d: Dd, k: Int32) r: PlainFloat {
         negative: Bool = d.hi < 0.0
         u: Dd = if negative then (-d).scale(k + 1074) else d.scale(k + 1074)
-        whole: Float64 = u.hi.floor()
-        fraction: Float64 = u.hi - whole
+        whole: PlainFloat = u.hi.floor()
+        fraction: PlainFloat = u.hi - whole
         up: Bool = false
         if fraction > 0.5 {
             up = true
@@ -391,7 +391,7 @@ private {
                 up = (whole * 0.5).floor() * 2.0 != whole
             }
         }
-        n: Float64 = if up then whole + 1.0 else whole
+        n: PlainFloat = if up then whole + 1.0 else whole
         r = n.scale_by_power_of_two(-1074)
         if negative {
             r = -r
@@ -407,7 +407,7 @@ private {
         finish_wide(snap(d), k).to_float16_rounded()
 
     /// The value for a narrower type to round: the round-to-odd double.
-    finish_wide: function (d: Dd, k: Int32) r: Float64 {
+    finish_wide: function (d: Dd, k: Int32) r: PlainFloat {
         r = round_odd(d.hi, d.lo)
         if k != 0 and r.is_finite() and not r.is_zero() {
             r = r.scale_by_power_of_two(k)

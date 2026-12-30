@@ -127,7 +127,7 @@ def const(name, v, doc):
 
 def fconst(name, v, doc):
     emit(f"    /// {doc}")
-    emit(f"    {name}: Float64 => {lit(float(v))}")
+    emit(f"    {name}: PlainFloat => {lit(float(v))}")
     emit()
 
 
@@ -149,7 +149,7 @@ def horner(name, doc, coeffs, zmax, lead_power, arg='z', tail_start=None):
         emit(f"        res = {dd(coeffs[n - 1])}")
         start = n - 2
     else:
-        emit(f"        t: Float64 = {lit(float(coeffs[n - 1]))}")
+        emit(f"        t: PlainFloat = {lit(float(coeffs[n - 1]))}")
         for i in range(n - 2, i0 - 1, -1):
             emit(f"        t = t * {arg}.hi + {lit(float(coeffs[i]))}")
         emit(f"        res = Dd.of(t)")
@@ -245,14 +245,14 @@ emit(f"    LOG_TABLE_LAST: Int32 => {LOG_LAST}")
 emit()
 emit("    /// Entry `index` of the log table: for `m` near `j / 64` with `j = index + 45`, a")
 emit("    /// `c` near `64 / j`, a multiple of 2^-7, and `-ln c`.")
-emit("    log_table_entry: function (index: Int32) (c: Float64, t: Dd) {")
+emit("    log_table_entry: function (index: Int32) (c: PlainFloat, t: Dd) {")
 emit("        " + view_of("log", rows))
 emit("        base: @bit_native = (index * 3).to_uint_wrapping() as @bit_native")
 emit("        raw_c: @fbit64 = @array_at(ref view, base)")
 emit("        raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")
 emit("        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))")
-emit("        c = raw_c as Float64")
-emit("        t = Dd.new(raw_h as Float64, raw_l as Float64)")
+emit("        c = raw_c as PlainFloat")
+emit("        t = Dd.new(raw_h as PlainFloat, raw_l as PlainFloat)")
 emit("    }")
 emit()
 
@@ -276,21 +276,21 @@ for j in range(128):
     assert bits_of(head) <= 26
     rows.append((float(head), float(Fraction(h) - head), l))
 emit("    /// Entry `j` of the exp table: `2^(j / 128) = a + b + l`, with `a` 26 bits and `a + b` a double.")
-emit("    exp_table_entry: function (j: Int32) (a: Float64, b: Float64, l: Float64) {")
+emit("    exp_table_entry: function (j: Int32) (a: PlainFloat, b: PlainFloat, l: PlainFloat) {")
 emit("        " + view_of("exp", rows))
 emit("        base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native")
 emit("        raw_a: @fbit64 = @array_at(ref view, base)")
 emit("        raw_b: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")
 emit("        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))")
-emit("        a = raw_a as Float64")
-emit("        b = raw_b as Float64")
-emit("        l = raw_l as Float64")
+emit("        a = raw_a as PlainFloat")
+emit("        b = raw_b as PlainFloat")
+emit("        l = raw_l as PlainFloat")
 emit("    }")
 emit()
 # (e^r - 1 - r) / r^2 = 1/2 + r/6 + ... + r^4/720 for |r| <= ln2/256: the next
 # term is below 2^-72 relative.
 emit("    /// `(e^r - 1 - r) / r^2` for `|r| <= ln 2 / 256` in plain `Float64` (to `r^4 / 720`).")
-emit("    exp_fast_poly: function (r: Float64) Float64 =>")
+emit("    exp_fast_poly: function (r: PlainFloat) PlainFloat =>")
 emit("        " + "(" * 4 + lit(float(Fraction(1, factorial(6)))) + "".join(
     f" * r + {lit(float(Fraction(1, factorial(i + 2))))})" for i in range(3, -1, -1)))
 emit()
@@ -331,20 +331,20 @@ fconst('LN_2_HIGH42', ln2h, "`ln 2` in 42 bits, so that an exponent times it is 
 fconst('LN_2_LOW42', L2 - ln2h, "... and the rest of it.")
 emit("    /// Entry `j` of the ln table, for `m` in `[1 + j/128, 1 + (j+1)/128)`: `R`, of 26 bits,")
 emit(f"    /// near `1 / m` (from {LN_SPLIT} on, near `1 / (2 m)`), and `-ln R` (`-ln (2 R)`).")
-emit("    ln_table_entry: function (j: Int32) (r: Float64, t: Dd) {")
+emit("    ln_table_entry: function (j: Int32) (r: PlainFloat, t: Dd) {")
 emit("        " + view_of("ln", rows))
 emit("        base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native")
 emit("        raw_r: @fbit64 = @array_at(ref view, base)")
 emit("        raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")
 emit("        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))")
-emit("        r = raw_r as Float64")
-emit("        t = Dd.new(raw_h as Float64, raw_l as Float64)")
+emit("        r = raw_r as PlainFloat")
+emit("        t = Dd.new(raw_h as PlainFloat, raw_l as PlainFloat)")
 emit("    }")
 emit()
 # ln(1 + z) = z - z^2/2 + z^3 P(z), P = 1/3 - z/4 + ... - z^7/10: the next term
 # is below 2^-73 relative for |z| <= 2^-7.
 emit("    /// `(ln(1 + z) - z + z^2 / 2) / z^3` for `|z| <= 2^-7` in plain `Float64` (to `z^7 / 10`).")
-emit("    ln_fast_poly: function (z: Float64) Float64 =>")
+emit("    ln_fast_poly: function (z: PlainFloat) PlainFloat =>")
 emit("        " + "(" * 7 + lit(float(Fraction(-1, 10))) + "".join(
     f" * z + {lit(float(Fraction((-1) ** i, i + 3)))})" for i in range(6, -1, -1)))
 emit()
@@ -441,7 +441,7 @@ emit("        " + view_of("atan", rows))
 emit("        base: @bit_native = (j * 2).to_uint_wrapping() as @bit_native")
 emit("        raw_h: @fbit64 = @array_at(ref view, base)")
 emit("        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")
-emit("        res = Dd.new(raw_h as Float64, raw_l as Float64)")
+emit("        res = Dd.new(raw_h as PlainFloat, raw_l as PlainFloat)")
 emit("    }")
 emit()
 

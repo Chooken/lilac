@@ -332,6 +332,8 @@ fn run_family(label: &str, tables: &[Table], data: &[[&'static str; 3]]) {
             .args(["build", "-q"])
             .arg(format!("--lib=Standard={}", standard.display()))
             .args(support::mode_flags(mode))
+            // The tables have the NaNs too, which Debug panics for.
+            .arg("--nan-checks=off")
             .arg(format!(
                 "--build-dir={}",
                 dir.join(format!("build-{mode}")).display()

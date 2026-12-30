@@ -6,8 +6,6 @@
 using Standard
 using Standard.Testing
 
-zero: Float64 = 0.0
-
 test "exact" {
     // Widening, and unsigned into a wider signed.
     small: Int8 = -100
@@ -36,7 +34,7 @@ test "wrapping: the low bits" {
 test "truncating: toward zero, saturating, NaN is 0" {
     third: Float64 = 3.9
     huge: Float64 = 1e300
-    nan: Float64 = zero / zero
+    nan: Float64 = Float64.NAN
     expect_text($"{third.to_int32_truncated()} {(-third).to_int32_truncated()} {huge.to_int32_truncated()} {(-huge).to_int32_truncated()} {nan.to_int32_truncated()} {huge.to_uint8_truncated()} {(-huge).to_uint8_truncated()}", "3 -3 2147483647 -2147483648 0 255 0")
 }
 
@@ -48,7 +46,7 @@ test "checked from a float: integral and in range" {
     expect_text($"{value} {top}", "3 65504")
     if (3.9 as Float64).to_int32() -> v: Int32 { @panic($"3.9 became {v}") }
     if (1e300 as Float64).to_int64() -> v: Int64 { @panic($"1e300 became {v}") }
-    if (zero / zero).to_int8() -> v: Int8 { @panic($"NaN became {v}") }
+    if Float64.NAN.to_int8() -> v: Int8 { @panic($"NaN became {v}") }
     if (largest as Float32 * 2.0).to_uint16() -> v: Uint16 { @panic($"131008.0 became {v}") }
 }
 

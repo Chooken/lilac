@@ -24,6 +24,13 @@ expect_same: function (lanes: ref Lanes, one: ref One, x: Float32x4) nothing {
     lane: Int = 0
 
     loop if lane < Float32x4.LANES {
+
+        // Debug's lanes make a NaN where the function of one number panics. Release compares those.
+        if @builtin.Build.nan_checks and given.get(lane).is_nan() and not x.get(lane).is_nan() {
+            lane += 1
+            continue
+        }
+
         wanted: Float32 = one(x.get(lane))
         expect_with(is_same(given.get(lane), wanted), $"{x.get(lane)}: {given.get(lane)}, not {wanted}")
         lane += 1
@@ -52,6 +59,12 @@ test "exponentials and logarithms" {
     expect_same_everywhere(ref Float32x4.exp, ref Float32.exp)
     expect_same_everywhere(ref Float32x4.exp2, ref Float32.exp2)
     expect_same_everywhere(ref Float32x4.ln, ref Float32.ln)
+}
+
+test "a lane with no answer is a NaN and never a panic" {
+    lanes: Float32x4 = Float32x4.new(-1.0, 2.0, 0.0, -4.0)
+    expect_text($"{Float32x4.ln(lanes).get(0)} {Float32x4.asin(lanes).get(1)}", "nan nan")
+    expect_text($"{(Float32x4.ZERO / Float32x4.ZERO).get(0)} {Float32x4.sqrt(lanes).get(3)}", "nan nan")
 }
 
 test "angles" {

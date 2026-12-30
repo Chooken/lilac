@@ -25,7 +25,6 @@ The goals behind it:
 | 30 | A panic can stay in its thread, and programs can start others | nothing | L |
 | 32 | An API for tools that read and change code: the rest of Waffle's side | nothing | M |
 | 33 | Profiling, from Waffle, for every program | 30.2 and 30.3 | XL |
-| 34 | A calculation that has no answer says so | nothing | M |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
@@ -140,23 +139,6 @@ The plan is `docs/profiling-plan.md`. Waffle measures functions, memory and name
 every program and system, and `lilac profile` runs a program and says where its time went. Waffle keeps what is about games, and ships its
 window as a viewer for any Lilac program. Named parts, how much memory there is, which function each thread is in and the reader are [done](roadmap-done.md) (33.1 to 33.3,
 33.5). What is left, in steps: who allocates and who waits (M), `lilac profile` (M), live (M), Waffle's side (M), and the processor's counters (M).
-
----
-
-## Stage 34: A calculation that has no answer says so (M)
-
-`0.0 / 0.0` gives a NaN, as in most languages. Every `<` and `<=` with it is false, it spreads through all that is worked out from it, and what looks
-wrong in the end is far from the mistake. An `Int` that overflows panics where it happens. Floats get the same (agreed on 2026-12-30), after the
-profiler's fixes.
-
-- **In Debug, an operation or a function of `Standard` that makes a NaN from numbers that are none panics** and says which: "0.0 / 0.0 is not a number", the
-  square root of -1, infinity minus infinity.
-- **A NaN that goes in may come out.** Only who makes one is at fault, so `Float64.NAN`, one read from a file and one from C stay possible, and `is_nan` stays.
-  `compare`, which fails for one, does too.
-- **Release changes nothing at first.** What the checks cost there is measured, in Waffle, The Lost Grammar and `bench/math`, and then decided. If they come, `release-unsafe` has none.
-- `Standard` has the checks, not the compiler, as with overflow, and the intrinsics stay IEEE's. A constant that is a NaN is `E085` where it's written.
-- To settle when it's built: whether the vectors of `Standard.Simd` check too, since their masks work with NaNs on purpose, and what `parse("nan")` gives.
-- "Done when": Waffle, The Lost Grammar and every test run with it in Debug, and each NaN that they made is explained or mended.
 
 ---
 

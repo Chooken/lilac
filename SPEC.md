@@ -458,7 +458,8 @@ and nothing else. In particular:
 - Integer arithmetic wraps like the runtime operation; a division or
   remainder that panics (see [Integer division](#integer-division)) is not
   constant. Neither is a `@panic` or `@trap` it reaches. Float arithmetic is
-  constant, rounded as at run time, unless its result is a NaN.
+  constant, rounded as at run time, unless its result is a NaN. (`Standard`'s
+  operators say `E085` for most of those in Debug: `@builtin.Build.nan_checks`.)
 
 A condition that is not constant can still have a known outcome: `not c`
 when `c`'s is known, `a and b` when either side is known false or both
@@ -499,9 +500,10 @@ user code. Its names are always written qualified:
 
 @builtin.Build.mode: Mode
 @builtin.Build.overflow_checks: @bit8     // whether arithmetic that overflows is to panic (`build.overflow-checks`; by default, in every mode but `release-unsafe`)
+@builtin.Build.nan_checks: @bit8          // whether a calculation that makes a NaN from numbers is to panic (`build.nan-checks`; by default, in Debug alone)
 @builtin.Build.runtime_checks: @bit8      // 0x0 in `release-unsafe`, which leaves out the checks for mistakes (`@check_failed`)
 @builtin.Build.frame_pointers: @bit8      // whether every function keeps where its caller is (`build.frame-pointers`; off unless asked for)
-@builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode, the overflow checks and every mounted library's sources
+@builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode, the overflow and NaN checks and every mounted library's sources
 @builtin.Build.export_count: @bit_native  // how many `export`s the program and its libraries declare, in every arm
 ```
 
@@ -755,7 +757,10 @@ literal message (or a hole-free f-string) is `E085` the same way, with that
 message. This is how `Standard`'s integer overflow checks report a constant
 overflow: `Int8.MAX + 1` is `attempt to add with overflow`
 (without `@builtin.Build.overflow_checks` the check is not compiled and the sum
-wraps).
+wraps). Its floats do the same for what IEEE 754 calls an invalid operation,
+which makes a NaN from numbers: `Float.INFINITY - Float.INFINITY` is `infinity -
+infinity is not a number` under `@builtin.Build.nan_checks`, and a NaN without.
+The intrinsics (`@f_sub_W`, ...) are IEEE's in every build.
 
 The raw memory builtins (`@write`, `@read`, `@drop`) are for buffer and
 allocator authors: they move values in and out of memory the compiler does

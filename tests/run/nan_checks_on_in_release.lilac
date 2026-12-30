@@ -1,0 +1,16 @@
+// build-arg: --mode=release
+// build-arg: --nan-checks=on
+// expect-exit: 101
+// expect-stderr: panic: Float64.log2(-1) is not a number
+// expect-stderr:   at Standard.Float64.log2 (Standard/float64.lilac:521:17)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A build that asks for the checks has them in every mode.
+
+using Standard
+using Standard.Io
+
+negative: Float = -1.0
+
+main: function () nothing {
+    print_line($"{Float.log2(negative)}")
+}

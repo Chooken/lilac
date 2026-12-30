@@ -186,6 +186,11 @@ two are close enough, use `approximately_equals`, which takes how far apart
 they may be, relative to their size and in all:
 `sum.approximately_equals(0.3, 0.000001, 0.0)`.
 
+Some calculations have no answer, such as `0.0 / 0.0` or the square root of -1.
+While you are building your program, one of those stops it and says where. Chapter 14
+has more on that. A float past the largest one there is becomes infinity
+(`Float.INFINITY`), and so does `1.0 / 0.0`.
+
 ### Booleans
 
 `Bool` is `true` or `false`. Comparisons (`<`, `>`, `<=`, `>=`, `==`,

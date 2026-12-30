@@ -72,6 +72,7 @@ impl Session {
         }
         self.config.optimize = settings.mode;
         self.config.overflow_checks = settings.overflow_checks;
+        self.config.nan_checks = settings.nan_checks;
         self.config.frame_pointers = settings.frame_pointers.unwrap_or(false);
         self.config.cpu = settings.cpu;
         if let Some(libc) = settings.libc {

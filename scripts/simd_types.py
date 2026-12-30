@@ -23,6 +23,9 @@ TYPES = [
 
 LETTERS = 'abcdefgh'
 
+# The functions that have no answer for some numbers (`%has_lanes` in `numeric_types.pl`).
+HAS_GAPS = {'ln', 'sin', 'cos', 'tan', 'asin', 'acos', 'pow'}
+
 # The elementary functions of the `Float32` vectors: their parameters and docs.
 FUNCTIONS = [
     ('exp', ['x'], '`e^x`:'),
@@ -232,13 +235,15 @@ sqrt: function (x: {self.name}) {self.name} =>
     def functions(self):
         """The elementary functions, whose lanes `functions.lilac` works out."""
         self.emit('''// The functions of the numbers themselves, on every lane at once. Each lane is
-// exactly what the `Float32` function gives.''')
+// exactly what the `Float32` function gives, but one with no answer is a NaN in every
+// build and never a panic: a program works out all lanes, and then picks those it wants.''')
         for name, args, doc in FUNCTIONS:
             params = ', '.join(f'{arg}: {self.name}' for arg in args)
             if self.count == 4:
                 rounded = 'rounded' if len(args) == 1 else 'rounded_of_two'
                 lanes = ', '.join(f'widened({arg})' for arg in args)
-                value = f'{rounded}(lanes_{name}({lanes}), {", ".join(args)}, ref Float32.{name})'
+                alone = f'{name}_unchecked' if name in HAS_GAPS else name
+                value = f'{rounded}(lanes_{name}({lanes}), {", ".join(args)}, ref Float32.{alone})'
             else:
                 halves = [', '.join(f'{arg}.{half}()' for arg in args) for half in ('low', 'high')]
                 value = f'{self.name}.from_halves(Float32x4.{name}({halves[0]}), Float32x4.{name}({halves[1]}))'
@@ -248,8 +253,8 @@ sqrt: function (x: {self.name}) {self.name} =>
         self.emit(f'''/// The sine and the cosine of each angle, in little more time than one of them.
 sin_cos: function (x: {self.name}) (sine: {self.name}, cosine: {self.name}) {{
 ''' + ('''    near_sine: Float64x4, near_cosine: Float64x4 = lanes_sin_cos(widened(x))
-    sine = rounded(near_sine, x, ref Float32.sin)
-    cosine = rounded(near_cosine, x, ref Float32.cos)
+    sine = rounded(near_sine, x, ref Float32.sin_unchecked)
+    cosine = rounded(near_cosine, x, ref Float32.cos_unchecked)
 }''' if self.count == 4 else f'''    low_sine: Float32x4, low_cosine: Float32x4 = Float32x4.sin_cos(x.low())
     high_sine: Float32x4, high_cosine: Float32x4 = Float32x4.sin_cos(x.high())
     sine = {self.name}.from_halves(low_sine, high_sine)

@@ -12,7 +12,7 @@
 private {
     /// `e^y` as `v * 2^k`, for a finite `y` with `|y.hi| < 1100`.
     exp_reduced: function (y: Dd) s: Scaled {
-        kf: Float64 = (y.hi * 1.4426950408889634).round_even()
+        kf: PlainFloat = (y.hi * 1.4426950408889634).round_even()
         r: Dd = y - Dd.two_prod(kf, LN_2_PART_1)
         r = r - Dd.two_prod(kf, LN_2_PART_2)
         r = r - kf * LN_2_PART_3
@@ -21,13 +21,13 @@ private {
     }
 
     /// `e^x`.
-    exp_kernel: function (x: Float64) res: Scaled {
-        if x.is_nan() or x == Float64.INFINITY {
+    exp_kernel: function (x: PlainFloat) res: Scaled {
+        if x.is_nan() or x == PlainFloat.INFINITY {
             res = Scaled.exact(x)
             return
         }
         if x > 710.0 {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x < -746.0 {
@@ -39,33 +39,33 @@ private {
     }
 
     /// `2^x`.
-    exp2_kernel: function (x: Float64) res: Scaled {
-        if x.is_nan() or x == Float64.INFINITY {
+    exp2_kernel: function (x: PlainFloat) res: Scaled {
+        if x.is_nan() or x == PlainFloat.INFINITY {
             res = Scaled.exact(x)
             return
         }
         if x > 1100.0 {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x < -1100.0 {
             res = Scaled.exact(0.0)
             return
         }
-        n: Float64 = x.round_even()
+        n: PlainFloat = x.round_even()
         s: Scaled = exp_reduced(Dd.of(x - n) * LN_2)
         res = Scaled.new(s.v, s.k + n.to_int32_truncated())
         return
     }
 
     /// `10^x`.
-    exp10_kernel: function (x: Float64) res: Scaled {
-        if x.is_nan() or x == Float64.INFINITY {
+    exp10_kernel: function (x: PlainFloat) res: Scaled {
+        if x.is_nan() or x == PlainFloat.INFINITY {
             res = Scaled.exact(x)
             return
         }
         if x > 330.0 {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x < -330.0 {
@@ -77,12 +77,12 @@ private {
     }
 
     /// `e^x - 1`.
-    expm1_kernel: function (x: Float64) res: Scaled {
-        if x.is_nan() or x == Float64.INFINITY or x.is_zero() {
+    expm1_kernel: function (x: PlainFloat) res: Scaled {
+        if x.is_nan() or x == PlainFloat.INFINITY or x.is_zero() {
             res = Scaled.exact(x)
             return
         }
-        if x == Float64.NEG_INFINITY or x < -40.0 {
+        if x == PlainFloat.NEG_INFINITY or x < -40.0 {
             res = Scaled.exact(-1.0)
             return
         }
@@ -91,7 +91,7 @@ private {
             return
         }
         if x > 710.0 {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x.abs() <= 0.3466 {
@@ -111,7 +111,7 @@ private {
     /// `ln m` for `m` (hi, lo) with `hi` in `[0.703125, 1.40625)`.
     log_mantissa: function (m: Dd) lm: Dd {
         j: Int32 = nearest(m.hi * 64.0)
-        c: Float64, t: Dd = log_table_entry(j - LOG_TABLE_FIRST)
+        c: PlainFloat, t: Dd = log_table_entry(j - LOG_TABLE_FIRST)
         // `m c - 1` exactly: the product is exact as a pair, and its high
         // half is within a factor of two of 1.
         p: Dd.two_prod(m.hi, c)
@@ -123,10 +123,10 @@ private {
     }
 
     /// Splits positive finite `x` into `m 2^e` with `m` in `[0.703125, 1.40625)`.
-    split_log: function (x: Float64) (m: Float64, e: Int32) {
-        y: Float64 = x
+    split_log: function (x: PlainFloat) (m: PlainFloat, e: Int32) {
+        y: PlainFloat = x
         adjust: Int32 = 0
-        if y < Float64.MIN_POSITIVE {
+        if y < PlainFloat.MIN_POSITIVE {
             y = y * 18014398509481984.0
             adjust = -54
         }
@@ -140,29 +140,29 @@ private {
     }
 
     /// `ln x` as a `Dd` for finite `x > 0`.
-    ln_positive: function (x: Float64) res: Dd {
-        m: Float64, e: Int32 = split_log(x)
+    ln_positive: function (x: PlainFloat) res: Dd {
+        m: PlainFloat, e: Int32 = split_log(x)
         lm: Dd = log_mantissa(Dd.of(m))
         if e == 0 {
             res = lm
             return
         }
-        res = LN_2 * (e as Float64) + lm
+        res = LN_2 * (e as PlainFloat) + lm
         return
     }
 
     /// The results of the logarithms at their special arguments, or none.
-    log_special: function (x: Float64) result: Float64 else nothing {
-        if x.is_nan() or x == Float64.INFINITY {
+    log_special: function (x: PlainFloat) result: PlainFloat else nothing {
+        if x.is_nan() or x == PlainFloat.INFINITY {
             result = x
             return
         }
         if x < 0.0 {
-            result = Float64.NAN
+            result = PlainFloat.NAN
             return
         }
         if x.is_zero() {
-            result = Float64.NEG_INFINITY
+            result = PlainFloat.NEG_INFINITY
             return
         }
         if x == 1.0 {
@@ -173,8 +173,8 @@ private {
     }
 
     /// `ln x`.
-    ln_kernel: function (x: Float64) res: Scaled {
-        if log_special(x) -> special: Float64 {
+    ln_kernel: function (x: PlainFloat) res: Scaled {
+        if log_special(x) -> special: PlainFloat {
             res = Scaled.exact(special)
             return
         }
@@ -183,41 +183,41 @@ private {
     }
 
     /// `log2 x`.
-    log2_kernel: function (x: Float64) res: Scaled {
-        if log_special(x) -> special: Float64 {
+    log2_kernel: function (x: PlainFloat) res: Scaled {
+        if log_special(x) -> special: PlainFloat {
             res = Scaled.exact(special)
             return
         }
-        m: Float64, e: Int32 = split_log(x)
+        m: PlainFloat, e: Int32 = split_log(x)
         lm: Dd = log_mantissa(Dd.of(m))
-        res = Scaled.plain((e as Float64) + lm * LOG2_E)
+        res = Scaled.plain((e as PlainFloat) + lm * LOG2_E)
         return
     }
 
     /// `log10 x`.
-    log10_kernel: function (x: Float64) res: Scaled {
-        if log_special(x) -> special: Float64 {
+    log10_kernel: function (x: PlainFloat) res: Scaled {
+        if log_special(x) -> special: PlainFloat {
             res = Scaled.exact(special)
             return
         }
-        m: Float64, e: Int32 = split_log(x)
+        m: PlainFloat, e: Int32 = split_log(x)
         lm: Dd = log_mantissa(Dd.of(m))
-        res = Scaled.plain(LOG10_2 * (e as Float64) + lm * LOG10_E)
+        res = Scaled.plain(LOG10_2 * (e as PlainFloat) + lm * LOG10_E)
         return
     }
 
     /// `ln(1 + x)`.
-    ln_1p_kernel: function (x: Float64) res: Scaled {
-        if x.is_nan() or x == Float64.INFINITY or x.is_zero() {
+    ln_1p_kernel: function (x: PlainFloat) res: Scaled {
+        if x.is_nan() or x == PlainFloat.INFINITY or x.is_zero() {
             res = Scaled.exact(x)
             return
         }
         if x < -1.0 {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x == -1.0 {
-            res = Scaled.exact(Float64.NEG_INFINITY)
+            res = Scaled.exact(PlainFloat.NEG_INFINITY)
             return
         }
         if x.abs() < 5.551115123125783e-17 {
@@ -236,20 +236,20 @@ private {
             res = Scaled.plain(lm)
             return
         }
-        res = Scaled.plain(LN_2 * (e as Float64) + lm)
+        res = Scaled.plain(LN_2 * (e as PlainFloat) + lm)
         return
     }
 
     /// `ln x / ln base`.
-    log_base_kernel: function (x: Float64, base: Float64) res: Scaled {
+    log_base_kernel: function (x: PlainFloat, base: PlainFloat) res: Scaled {
         if x.is_nan() or base.is_nan() or x < 0.0 or base <= 0.0 or base == 1.0 {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if not x.is_finite() or x.is_zero() or not base.is_finite() or x == 1.0 {
             // An infinite or zero logarithm: the quotient of the doubles.
-            ln_x: Float64 = ln_kernel(x).v.hi
-            ln_b: Float64 = ln_kernel(base).v.hi
+            ln_x: PlainFloat = ln_kernel(x).v.hi
+            ln_b: PlainFloat = ln_kernel(base).v.hi
             res = Scaled.exact(ln_x / ln_b)
             return
         }

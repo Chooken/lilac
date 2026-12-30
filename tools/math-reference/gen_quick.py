@@ -38,13 +38,13 @@ def literal(value):
     return text if 'e' in text or '.' in text else text + '.0'
 
 
-def constant(name, value, doc):
+def constant(name, value, doc, kind='PlainFloat'):
     emit(f'/// {doc}')
-    emit(f'{name}: Float64 => {literal(value)}')
+    emit(f'{name}: {kind} => {literal(value)}')
     emit()
 
 
-def terms(coefficients, x, kind='Float64'):
+def terms(coefficients, x, kind='PlainFloat'):
     """Estrin's scheme: the statements and the value of a polynomial in `x`."""
     parts = [literal(c) for c in coefficients]
     power, statements = x, []
@@ -57,7 +57,7 @@ def terms(coefficients, x, kind='Float64'):
     return statements, parts[0][1:-1]
 
 
-def polynomial(name, doc, found, kind='Float64'):
+def polynomial(name, doc, found, kind='PlainFloat'):
     """A polynomial of a `kind`, with its error in its `///`."""
     coefficients, error = found
     emit(f'/// {doc}, within 2^{math.log2(error):.1f} of the result.')
@@ -80,7 +80,7 @@ def polynomial(name, doc, found, kind='Float64'):
 def table(name, doc, values, raw=False, width=None):
     """A table of `Float64`s (`@bit64`s when `raw`) in a file of its own, and the
     function that reads one, or gives a whole row of `width`."""
-    kind = '@bit64' if raw else 'Float64'
+    kind = '@bit64' if raw else 'PlainFloat'
     cell = '@bit64' if raw else '@fbit64'
     count = len(values)
     with open(f'{FOLDER}/{name}.bin', 'wb') as file:
@@ -97,7 +97,7 @@ def table(name, doc, values, raw=False, width=None):
         view = f'@array({cell}, {count})'
         emit(f'{name}_at: function (index: @bit_native) value: {kind} {{')
         emit(f'    view: readonly {view} = {start} as ref {view}')
-        emit(f'    value = @array_at(ref view, index)' + ('' if raw else ' as Float64'))
+        emit(f'    value = @array_at(ref view, index)' + ('' if raw else ' as PlainFloat'))
     emit('}')
     emit()
 
@@ -398,13 +398,13 @@ with localcontext() as context:
     context.prec = 80
     ln_2, quarter = Fraction(Decimal(2).ln()), Fraction(R.pi(70)) / 2
 high, low = split_bits(ln_2, 40)
-constant('LANES_LN_2_HIGH', high, 'The first 40 bits of `ln 2`.')
-constant('LANES_LN_2_LOW', low, 'The rest of `ln 2`.')
+constant('LANES_LN_2_HIGH', high, 'The first 40 bits of `ln 2`.', 'Float64')
+constant('LANES_LN_2_LOW', low, 'The rest of `ln 2`.', 'Float64')
 first, low = split_bits(quarter, 28)
 second, low = split_bits(low, 28)
-constant('LANES_QUARTER_1', first, 'The first 28 bits of `π / 2`.')
-constant('LANES_QUARTER_2', second, 'The next 28 bits of `π / 2`.')
-constant('LANES_QUARTER_3', low, 'The rest of `π / 2`.')
+constant('LANES_QUARTER_1', first, 'The first 28 bits of `π / 2`.', 'Float64')
+constant('LANES_QUARTER_2', second, 'The next 28 bits of `π / 2`.', 'Float64')
+constant('LANES_QUARTER_3', low, 'The rest of `π / 2`.', 'Float64')
 half = Fraction(34658, 100000)
 polynomial('lanes_exp_rest', '`(e^x - 1 - x) / x^2` for `|x| <= ln 2 / 2`',
            minimax.shortest([Fraction(1, factorial(i + 2)) for i in range(34)],

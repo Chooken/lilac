@@ -1005,3 +1005,12 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **What.** `{x}`, `x.fixed(2)`, `x.scientific(4)` and `parse` give the same text and the same numbers as before, sooner. Nothing has a new name.
 - **How.** `lib/Standard/float_decimal.lilac`, with a table of 840 bytes. `docs/math-plan.md`, phase 6, has what it was chosen from.
 - **Tests.** `float_format_differential.rs` with `tools/math-reference/hard_floats.txt`, `tests/standard`'s `Floats`, `bench/floats`.
+
+## A calculation that has no answer panics in Debug
+
+- **What.** `0.0 / 0.0`, `infinity - infinity`, `Float.sqrt(-1.0)`, `Float.ln(-1.0)` and the other operations that make a NaN from numbers
+  panic and say so. A NaN that goes in still comes out, and Release gives NaNs as before. `build.nan-checks` or `--nan-checks=` says otherwise.
+- **Changed.** `ulp` and `fract` of an infinity are among them. `move_toward` from an infinity to the same one is that infinity; it was a NaN.
+- **Not.** The vectors of `Standard.Simd`, whose lanes are worked out before a program picks among them.
+- **Why.** Roadmap stage 34, `docs/nan-checks-plan.md`.
+- **Tests.** `tests/standard`'s `Floats/nan_checks` and `Simd`, `tests/run/nan_checks_*` and `FAILS_nan_constant`.

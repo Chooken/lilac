@@ -268,7 +268,7 @@ fn other_systems(facts: Facts) -> Vec<Facts> {
     builds
 }
 
-/// `facts` with overflow checks the other way, then in every other mode,
+/// `facts` with the checks of overflow and of NaNs the other way, then in every other mode,
 /// then with the C library the other way, then
 /// for a processor that can do everything and one that can do nothing more
 /// than the target's baseline.
@@ -284,6 +284,10 @@ fn other_options(facts: Facts) -> Vec<Facts> {
         ..facts
     }];
     builds.push(Facts {
+        nan_checks: !facts.nan_checks,
+        ..facts
+    });
+    builds.push(Facts {
         frame_pointers: !facts.frame_pointers,
         ..facts
     });
@@ -292,6 +296,7 @@ fn other_options(facts: Facts) -> Vec<Facts> {
             builds.push(Facts {
                 mode,
                 overflow_checks: mode.checks_overflow(),
+                nan_checks: mode.checks_nan(),
                 ..facts
             });
         }
@@ -340,6 +345,13 @@ fn described(facts: Facts, this: Facts) -> String {
             " with `--overflow-checks=on`"
         } else {
             " with `--overflow-checks=off`"
+        });
+    }
+    if facts.mode == this.mode && facts.nan_checks != this.nan_checks {
+        text.push_str(if facts.nan_checks {
+            " with `--nan-checks=on`"
+        } else {
+            " with `--nan-checks=off`"
         });
     }
     if facts.frame_pointers != this.frame_pointers {

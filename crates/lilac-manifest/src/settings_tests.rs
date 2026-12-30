@@ -749,6 +749,7 @@ fn an_empty_manifest_is_the_defaults() {
             target: Some(host()),
             stack_traces: None,
             overflow_checks: None,
+            nan_checks: None,
             frame_pointers: Some(false),
             debug_info: None,
             check_unused: Some(true),
@@ -789,6 +790,7 @@ mode = \"release\"
 target = \"x86_64-unknown-linux-gnu\"
 stack-traces = false
 overflow-checks = true
+nan-checks = true
 frame-pointers = true
 debug-info = false
 check-unused = false
@@ -833,6 +835,7 @@ fn the_manifest_over_the_defaults() {
     );
     assert_eq!(settings.stack_traces, Some(false));
     assert_eq!(settings.overflow_checks, Some(true));
+    assert_eq!(settings.nan_checks, Some(true));
     assert_eq!(settings.frame_pointers, Some(true));
     assert_eq!(settings.debug_info, Some(false));
     assert_eq!(settings.check_unused, Some(false));
@@ -861,6 +864,7 @@ fn every_flag_overrides_its_key() {
         target: Some(TargetChoice::Host),
         stack_traces: Some(true),
         overflow_checks: Some(false),
+        nan_checks: Some(false),
         frame_pointers: Some(false),
         debug_info: Some(true),
         check_unused: Some(true),
@@ -888,6 +892,7 @@ fn every_flag_overrides_its_key() {
     assert_eq!(settings.target, Some(host()));
     assert_eq!(settings.stack_traces, Some(true));
     assert_eq!(settings.overflow_checks, Some(false));
+    assert_eq!(settings.nan_checks, Some(false));
     assert_eq!(settings.frame_pointers, Some(false));
     assert_eq!(settings.debug_info, Some(true));
     assert_eq!(settings.check_unused, Some(true));

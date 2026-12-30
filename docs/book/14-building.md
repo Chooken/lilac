@@ -38,7 +38,7 @@ A flag always wins over the file, for that one build.
 
 ## What debug mode checks
 
-Two things behave differently between the modes.
+A few things behave differently between the modes.
 
 ### Overflow
 
@@ -95,6 +95,49 @@ To take the checks out of the whole program, build it with `--overflow-checks=of
 put `overflow-checks = false` under `[build]` in `lilac.toml`. The result then **wraps
 around**: past 127 comes -128. That covers `+`, `-`, `*`, negation and the methods built
 on them, and shifts past the end of a `Bits32` and the like.
+
+### Calculations with no answer
+
+`0.0 / 0.0` has no answer, and neither has the square root of -1. In release the
+result is a **NaN**, "not a number", which is what your processor makes of it. A NaN is
+trouble: every sum with one is a NaN too, and `<`, `>` and `==` with one are all `false`. So
+what looks wrong in the end can be far from the mistake.
+
+Debug stops where the NaN is made:
+
+```lilac,panics
+using Standard
+using Standard.Io
+
+average: function (total: Float, count: Float) mean: Float {
+    mean = total / count
+}
+
+main: function () nothing {
+    print_line($"three games: {average(12.0, 3.0)}")
+    print_line($"no games: {average(0.0, 0.0)}")
+}
+```
+
+```text
+three games: 4
+panic: 0.0 / 0.0 is not a number
+  at Standard.Float64.@div (Standard/float64.lilac:107:110)
+  at average (main.lilac:5:12)
+  at main (main.lilac:10:29)
+```
+
+That goes for `+`, `-`, `*`, `/` and `%`, and for functions such as `Float.ln` and
+`Float.asin`, of numbers they have no answer for. If such a number may come up, ask before you
+calculate: `if count > 0.0`. With numbers that the compiler knows, as in
+`Float.sqrt(-1.0)`, the program doesn't build at all.
+
+A NaN that was there before passes through: `Float.NAN`, one that a file has, or one
+that C code gives you. `x.is_nan()` finds it. `1.0 / 0.0` is infinity in every build.
+
+`--nan-checks=on` puts the checks into a release build, and `--nan-checks=off` takes
+them out of a debug one (`nan-checks` under `[build]` in `lilac.toml`). The vectors of
+`Standard.Simd` have none: there it's common to work out all lanes and then keep some.
 
 ### Taking the checks out: `release-unsafe`
 
@@ -617,6 +660,7 @@ library. Chapter 19 covers using C code.
 - Every mode but `release-unsafe` panics on overflow; `--overflow-checks=off` stops
   that. Debug mode keeps stack traces, and `--stack-traces` changes that. Use `wrapping_`, `checked_`, `saturating_` and
   `overflowing_` methods to say what overflow should do.
+- Debug panics when a calculation has no answer, such as `0.0 / 0.0`. In release that is a NaN.
 - `lilac build --watch` builds again each time you save.
 - A build redoes only what your change reached. For a quicker one still,
   `--check-unused=off` skips checking the parts of libraries you don't use.

@@ -11,12 +11,12 @@
 
 private {
     /// `erf a` for `0 < a < 2`, as a pair.
-    erf_series: function (a: Float64) res: Dd {
+    erf_series: function (a: PlainFloat) res: Dd {
         square: Dd.two_prod(a, a)
         twice: Dd = square * 2.0
         term: Dd.of(a)
         sum: Dd.of(a)
-        divisor: Float64 = 1.0
+        divisor: PlainFloat = 1.0
         loop {
             divisor = divisor + 2.0
             term = term * twice / divisor
@@ -30,19 +30,19 @@ private {
     }
 
     /// `erfc a` for `a >= 2` (Laplace's continued fraction), scaled.
-    erfc_fraction: function (a: Float64) res: Scaled {
+    erfc_fraction: function (a: PlainFloat) res: Scaled {
         if a > 27.3 {
             res = Scaled.exact(0.0)
             return
         }
-        depth: Float64 = 20.0 / (a * a) * 40.0 + 14.0
+        depth: PlainFloat = 20.0 / (a * a) * 40.0 + 14.0
         k: Int32 = depth.to_int32_truncated()
         f: Dd.of(a)
         loop {
             if k <= 0 as Int32 {
                 break
             }
-            f = Dd.of((k as Float64) * 0.5) / f + a
+            f = Dd.of((k as PlainFloat) * 0.5) / f + a
             k = k - 1
         }
         s: Scaled = exp_reduced(-Dd.two_prod(a, a))
@@ -50,16 +50,16 @@ private {
     }
 
     /// `erf x`.
-    erf_kernel: function (x: Float64) res: Scaled {
+    erf_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() or x.is_zero() {
             res = Scaled.exact(x)
             return
         }
         if x.is_infinite() {
-            res = Scaled.exact((1.0 as Float64).copy_sign(x))
+            res = Scaled.exact((1.0 as PlainFloat).copy_sign(x))
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         v: Dd.of(1.0)
         if a < 1e-100 {
             tiny: Dd = Dd.of(a.scale_by_power_of_two(600)) * TWO_OVER_SQRT_PI
@@ -75,12 +75,12 @@ private {
     }
 
     /// `erfc x`.
-    erfc_kernel: function (x: Float64) res: Scaled {
+    erfc_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() {
             res = Scaled.exact(x)
             return
         }
-        if x == Float64.INFINITY {
+        if x == PlainFloat.INFINITY {
             res = Scaled.exact(0.0)
             return
         }
@@ -92,7 +92,7 @@ private {
             res = Scaled.plain(Dd.of(1.0) - Dd.of(x) * TWO_OVER_SQRT_PI)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         if a >= 2.0 {
             s: Scaled = erfc_fraction(a)
             if x > 0.0 {
@@ -125,7 +125,7 @@ private {
             if i >= m {
                 break
             }
-            res = res * (z + (i as Float64))
+            res = res * (z + (i as PlainFloat))
             i = i + 1
         }
     }
@@ -147,7 +147,7 @@ private {
             return
         }
         m: Int32 = (20.0 - z.hi).ceil().to_int32_truncated()
-        res = lgamma_stirling(z + (m as Float64)) - ln_of(rising_product(z, m))
+        res = lgamma_stirling(z + (m as PlainFloat)) - ln_of(rising_product(z, m))
     }
 
     /// `Gamma(z)` for a pair with `0 < z < 190`, scaled.
@@ -156,30 +156,30 @@ private {
         if z.hi < 20.0 {
             m = (20.0 - z.hi).ceil().to_int32_truncated()
         }
-        l: Dd = lgamma_stirling(z + (m as Float64))
+        l: Dd = lgamma_stirling(z + (m as PlainFloat))
         s: Scaled = exp_reduced(l)
         res = Scaled.new(s.v / rising_product(z, m), s.k)
     }
 
     /// Whether the finite `x` is an integer.
-    is_whole: function (x: Float64) Bool => x.abs() >= 4503599627370496.0 or x.floor() == x
+    is_whole: function (x: PlainFloat) Bool => x.abs() >= 4503599627370496.0 or x.floor() == x
 
     /// `Gamma(x)`.
-    gamma_kernel: function (x: Float64) res: Scaled {
-        if x.is_nan() or x == Float64.INFINITY {
+    gamma_kernel: function (x: PlainFloat) res: Scaled {
+        if x.is_nan() or x == PlainFloat.INFINITY {
             res = Scaled.exact(x)
             return
         }
-        if x == Float64.NEG_INFINITY {
-            res = Scaled.exact(Float64.NAN)
+        if x == PlainFloat.NEG_INFINITY {
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x.is_zero() {
-            res = Scaled.exact(Float64.INFINITY.copy_sign(x))
+            res = Scaled.exact(PlainFloat.INFINITY.copy_sign(x))
             return
         }
         if x > 171.7 {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x.abs() < 1e-300 {
@@ -192,12 +192,12 @@ private {
             return
         }
         if is_whole(x) {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x < -190.0 {
             odd: Bool = (x.floor() * 0.5).floor() != x.floor() * 0.5
-            zero: Float64 = 0.0
+            zero: PlainFloat = 0.0
             res = Scaled.exact(if odd then -zero else zero)
             return
         }
@@ -208,17 +208,17 @@ private {
     }
 
     /// `ln |Gamma(x)|`.
-    lgamma_kernel: function (x: Float64) res: Scaled {
+    lgamma_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() {
             res = Scaled.exact(x)
             return
         }
         if x.is_infinite() or x.is_zero() {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x > 2.5563e305 {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x == 1.0 or x == 2.0 {
@@ -234,7 +234,7 @@ private {
             return
         }
         if is_whole(x) {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         // reflection: ln |Gamma(x)| = ln(pi / |sin(pi x)|) - ln Gamma(1 - x)
@@ -242,7 +242,7 @@ private {
         magnitude: Dd = if sine.v.hi < 0.0 then -sine.v else sine.v
         logs: Dd = ln_of(PI / magnitude)
         if sine.k != 0 {
-            logs = logs - LN_2 * (sine.k as Float64)
+            logs = logs - LN_2 * (sine.k as PlainFloat)
         }
         res = Scaled.plain(logs - lgamma_pair(Dd.two_sum(1.0, -x)))
     }

@@ -110,7 +110,8 @@ Float32x4: structure {
         Float32x4 { lanes = @f_sqrt_32x4(x.lanes) }
 
     // The functions of the numbers themselves, on every lane at once. Each lane is
-    // exactly what the `Float32` function gives.
+    // exactly what the `Float32` function gives, but one with no answer is a NaN in every
+    // build and never a panic: a program works out all lanes, and then picks those it wants.
 
     /// `e^x`: `Float32.exp` of each lane.
     exp: function (x: Float32x4) Float32x4 =>
@@ -122,27 +123,27 @@ Float32x4: structure {
 
     /// The natural logarithm: `Float32.ln` of each lane.
     ln: function (x: Float32x4) Float32x4 =>
-        rounded(lanes_ln(widened(x)), x, ref Float32.ln)
+        rounded(lanes_ln(widened(x)), x, ref Float32.ln_unchecked)
 
     /// The sine of an angle in radians: `Float32.sin` of each lane.
     sin: function (x: Float32x4) Float32x4 =>
-        rounded(lanes_sin(widened(x)), x, ref Float32.sin)
+        rounded(lanes_sin(widened(x)), x, ref Float32.sin_unchecked)
 
     /// The cosine of an angle in radians: `Float32.cos` of each lane.
     cos: function (x: Float32x4) Float32x4 =>
-        rounded(lanes_cos(widened(x)), x, ref Float32.cos)
+        rounded(lanes_cos(widened(x)), x, ref Float32.cos_unchecked)
 
     /// The tangent of an angle in radians: `Float32.tan` of each lane.
     tan: function (x: Float32x4) Float32x4 =>
-        rounded(lanes_tan(widened(x)), x, ref Float32.tan)
+        rounded(lanes_tan(widened(x)), x, ref Float32.tan_unchecked)
 
     /// The angle whose sine is `x`: `Float32.asin` of each lane.
     asin: function (x: Float32x4) Float32x4 =>
-        rounded(lanes_asin(widened(x)), x, ref Float32.asin)
+        rounded(lanes_asin(widened(x)), x, ref Float32.asin_unchecked)
 
     /// The angle whose cosine is `x`: `Float32.acos` of each lane.
     acos: function (x: Float32x4) Float32x4 =>
-        rounded(lanes_acos(widened(x)), x, ref Float32.acos)
+        rounded(lanes_acos(widened(x)), x, ref Float32.acos_unchecked)
 
     /// The angle whose tangent is `x`: `Float32.atan` of each lane.
     atan: function (x: Float32x4) Float32x4 =>
@@ -154,13 +155,13 @@ Float32x4: structure {
 
     /// `x^y`: `Float32.pow` of each lane.
     pow: function (x: Float32x4, y: Float32x4) Float32x4 =>
-        rounded_of_two(lanes_pow(widened(x), widened(y)), x, y, ref Float32.pow)
+        rounded_of_two(lanes_pow(widened(x), widened(y)), x, y, ref Float32.pow_unchecked)
 
     /// The sine and the cosine of each angle, in little more time than one of them.
     sin_cos: function (x: Float32x4) (sine: Float32x4, cosine: Float32x4) {
         near_sine: Float64x4, near_cosine: Float64x4 = lanes_sin_cos(widened(x))
-        sine = rounded(near_sine, x, ref Float32.sin)
-        cosine = rounded(near_cosine, x, ref Float32.cos)
+        sine = rounded(near_sine, x, ref Float32.sin_unchecked)
+        cosine = rounded(near_cosine, x, ref Float32.cos_unchecked)
     }
 
     /// Each lane rounded down to a whole number.

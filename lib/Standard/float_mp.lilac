@@ -400,7 +400,7 @@ private {
     }
 
     /// The double `x` exactly.
-    mp_of_float: function (x: Float64) a: Mp {
+    mp_of_float: function (x: PlainFloat) a: Mp {
         a = mp_zero()
         if x.is_zero() {
             return
@@ -438,7 +438,7 @@ private {
     }
 
     /// `a` to about 53 bits, as `0.5 <= |f| < 1` (the exponent left out).
-    mp_head: function (a: Mp) f: Float64 {
+    mp_head: function (a: Mp) f: PlainFloat {
         x: Mp = a
         top: @bit64 = @bit_shift_right_u_64(mp_limb(ref x, 0), 0xB)
         f = (top as Uint64).to_float64_rounded() * 1.1102230246251565e-16
@@ -448,7 +448,7 @@ private {
     }
 
     /// `a` to about 53 bits, for `a` within `Float64`'s range.
-    mp_approx: function (a: Mp) Float64 => mp_head(a).scale_by_power_of_two(a.exponent.to_int32_wrapping())
+    mp_approx: function (a: Mp) PlainFloat => mp_head(a).scale_by_power_of_two(a.exponent.to_int32_wrapping())
 
     mp_one: function () Mp => mp_of_int(1)
 
@@ -499,7 +499,7 @@ private {
         }
         one: Mp = mp_one()
         // Newton's iteration for 1 / sqrt(m).
-        y: Mp = mp_of_float(1.0 / Float64.sqrt(mp_approx(m)))
+        y: Mp = mp_of_float(1.0 / PlainFloat.sqrt(mp_approx(m)))
         i: Int = 0
         loop {
             if i >= 3 {
@@ -521,7 +521,7 @@ private {
     /// `Float64` of that value (overflowing to an infinity). 240 bits past
     /// the rounding bit that are all zeros or all ones mean `a` is a
     /// representable value or a midpoint plus `Mp`'s error.
-    mp_round: function (a: Mp, p: Int, emin: Int) r: Float64 {
+    mp_round: function (a: Mp, p: Int, emin: Int) r: PlainFloat {
         x: Mp = a
         r = 0.0
         if mp_is_zero(ref x) {
@@ -570,7 +570,7 @@ private {
         }
     }
 
-    mp_round64: function (a: Mp) Float64 => mp_round(a, 53, -1022)
+    mp_round64: function (a: Mp) PlainFloat => mp_round(a, 53, -1022)
 
     mp_round32: function (a: Mp) Float32 => mp_round(a, 24, -126).to_float32_rounded()
 

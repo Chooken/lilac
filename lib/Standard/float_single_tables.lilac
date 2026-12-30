@@ -11,74 +11,74 @@ private {
     }
 
     /// `(e^x - 1 - x) / x^2` for `|x| <= ln 2 / 256`, within 2^-52.4 of the result.
-    single_exp_rest: function (x: Float64) Float64 => 0.4999999999999601 + x * (0.1666667198610954 + x * (0.04166668230043793))
+    single_exp_rest: function (x: PlainFloat) PlainFloat => 0.4999999999999601 + x * (0.1666667198610954 + x * (0.04166668230043793))
 
     /// `(e^x - 1 - x) / x^2` for `|x| <= 1 / 2`, within 2^-49.3 of the result.
-    single_exp_m1_rest: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
-        x8: Float64 = x4 * x4
+    single_exp_m1_rest: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
+        x8: PlainFloat = x4 * x4
         value = (((0.5000000000000215 + x * 0.16666666666667426) + x2 * (0.04166666666492294 + x * 0.00833333333298037)) + x4 * ((0.001388888928101338 + x * 0.00019841270399586903) + x2 * (2.480122813934459e-05 + x * 2.7556923057834513e-06))) + x8 * (2.770106387210026e-07 + x * 2.518208595502279e-08)
     }
 
     /// `(ln(1 + x) - x) / x^2` for `|x| <= 2^-7`, within 2^-57.9 of the result.
-    single_ln_rest: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
+    single_ln_rest: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
         value = ((-0.5000000000000031 + x * 0.3333333333333413) + x2 * (-0.2499999995929718 + x * 0.1999999993724158)) + x4 * (-0.16668001365700127 + x * 0.14287206697377994)
     }
 
     /// `(ln(1 + x) - x) / x^2` for `|x| <= 2^-6`, within 2^-50.9 of the result.
-    single_ln_1p_rest: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
+    single_ln_1p_rest: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
         value = ((-0.5000000000001978 + x * 0.3333333333338438) + x2 * (-0.24999999349321247 + x * 0.19999998995565513)) + x4 * (-0.16672004370800306 + x * 0.14291685284527686)
     }
 
     /// `32 / π`: an angle in 64ths of a turn.
-    SINGLE_TURN_SCALE: Float64 => 10.185916357881302
+    SINGLE_TURN_SCALE: PlainFloat => 10.185916357881302
 
     /// `π / 32` in 24 bits, so that `n` times it is exact for `n < 2^29`, ...
-    SINGLE_STEP_1: Float64 => 0.09817476570606232
+    SINGLE_STEP_1: PlainFloat => 0.09817476570606232
 
     /// ... the next 24 bits ...
-    SINGLE_STEP_2: Float64 => 4.718618384913498e-09
+    SINGLE_STEP_2: PlainFloat => 4.718618384913498e-09
 
     /// ... and the rest.
-    SINGLE_STEP_3: Float64 => 3.3689392863488244e-16
+    SINGLE_STEP_3: PlainFloat => 3.3689392863488244e-16
 
     /// `π`.
-    SINGLE_PI: Float64 => 3.141592653589793
+    SINGLE_PI: PlainFloat => 3.141592653589793
 
     /// `π / 2`.
-    SINGLE_HALF_PI: Float64 => 1.5707963267948966
+    SINGLE_HALF_PI: PlainFloat => 1.5707963267948966
 
     /// `sin(k π / 32)`; its cosine is 16 entries on.
-    single_sines_at: function (index: @bit_native) value: Float64 {
+    single_sines_at: function (index: @bit_native) value: PlainFloat {
         view: readonly @array(@fbit64, 80) = ref @byte_buffer_ptr(@embed_file("tables/single_sines.bin")) as ref unknown as ref @array(@fbit64, 80)
-        value = @array_at(ref view, index) as Float64
+        value = @array_at(ref view, index) as PlainFloat
     }
 
     /// `(sin t - t) / t^3` for `|t| <= π / 64`, where `x = t^2`, within 2^-59.9 of the result.
-    single_sin_rest: function (x: Float64) Float64 => -0.1666666666666595 + x * (0.008333333315358519 + x * -0.0001983998864976338)
+    single_sin_rest: function (x: PlainFloat) PlainFloat => -0.1666666666666595 + x * (0.008333333315358519 + x * -0.0001983998864976338)
 
     /// `(cos t - 1) / t^2` for `|t| <= π / 64`, where `x = t^2`, within 2^-56.7 of the result.
-    single_cos_rest: function (x: Float64) Float64 => -0.4999999999999355 + x * (0.04166666650489484 + x * -0.0013887735824435446)
+    single_cos_rest: function (x: PlainFloat) PlainFloat => -0.4999999999999355 + x * (0.04166666650489484 + x * -0.0013887735824435446)
 
     /// `atan(j / 64)`.
-    single_angles_at: function (index: @bit_native) value: Float64 {
+    single_angles_at: function (index: @bit_native) value: PlainFloat {
         view: readonly @array(@fbit64, 65) = ref @byte_buffer_ptr(@embed_file("tables/single_angles.bin")) as ref unknown as ref @array(@fbit64, 65)
-        value = @array_at(ref view, index) as Float64
+        value = @array_at(ref view, index) as PlainFloat
     }
 
     /// `(atan t - t) / t^3` for `|t| <= 1 / 120`, where `x = t^2`, within 2^-65.0 of the result.
-    single_atan_rest: function (x: Float64) Float64 => -0.3333333333333265 + x * (0.19999999940355445 + x * -0.14284232379601633)
+    single_atan_rest: function (x: PlainFloat) PlainFloat => -0.3333333333333265 + x * (0.19999999940355445 + x * -0.14284232379601633)
 
     /// `(asin t - t) / t^3` for `|t| <= 1 / 2`, where `x = t^2`, within 2^-47.8 of the result.
-    single_asin_rest: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
-        x8: Float64 = x4 * x4
+    single_asin_rest: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
+        x8: PlainFloat = x4 * x4
         value = (((0.16666666666438334 + x * 0.07500000043442291) + x2 * (0.04464282857041962 + x * 0.030382872187937376)) + x4 * ((0.022354932391132336 + x * 0.01754913498193809) + x2 * (0.012551173485545186 + x * 0.017933042753574834))) + x8 * (-0.007342733162549866 + x * 0.03153902333001951)
     }
 
@@ -86,55 +86,55 @@ private {
     SINGLE_CUBE_ROOT_BITS: @bit64 => 0x2A9F7893782DA1CE
 
     /// `(1 + x)^(-1/3)` for `-0.091 <= x <= 0.100`, within 2^-28.4 of the result.
-    single_cube_root_fix: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
+    single_cube_root_fix: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
         value = ((1.0000000025786422 + x * -0.33333330170140946) + x2 * (0.2222171276898773 + x * -0.1728564643657565)) + x4 * (0.14553461289724362 + x * -0.12370479425642612)
     }
 
     /// `erf(x) / x` around the middle of each sixteenth of `[0, 4]`, within 2^-47.3: 7 coefficients to a row.
-    single_erf_rows_at: function (index: @bit_native) value: Float64 {
+    single_erf_rows_at: function (index: @bit_native) value: PlainFloat {
         view: readonly @array(@fbit64, 448) = ref @byte_buffer_ptr(@embed_file("tables/single_erf_rows.bin")) as ref unknown as ref @array(@fbit64, 448)
-        value = @array_at(ref view, index) as Float64
+        value = @array_at(ref view, index) as PlainFloat
     }
 
     /// `erfc(x) e^(x^2)` around the middle of each eighth of `[0.5, 10.5]`, within 2^-45.7: 8 coefficients to a row.
-    single_erfc_rows_at: function (index: @bit_native) value: Float64 {
+    single_erfc_rows_at: function (index: @bit_native) value: PlainFloat {
         view: readonly @array(@fbit64, 640) = ref @byte_buffer_ptr(@embed_file("tables/single_erfc_rows.bin")) as ref unknown as ref @array(@fbit64, 640)
-        value = @array_at(ref view, index) as Float64
+        value = @array_at(ref view, index) as PlainFloat
     }
 
     /// `gamma(2.5 + x)` for `|x| <= 1 / 2`, within 2^-49.7 of the result.
-    single_gamma_unit: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
-        x8: Float64 = x4 * x4
+    single_gamma_unit: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
+        x8: PlainFloat = x4 * x4
         value = (((1.3293403881791368 + x * 0.9347345216260575) + x2 * (0.6545585779814231 + x * 0.2538712468453037)) + x4 * ((0.10967323399567479 + x * 0.02836078041587365) + x2 * (0.010392403613450245 + x * 0.0016074038730299275))) + x8 * (((0.0007544714443242579 + x * 3.908958363745097e-06) + x2 * (6.135094231093337e-05 + x * -1.2632352628453329e-05)) + x4 * ((7.163148966541538e-06 + x * -2.9981759210395477e-06) + x2 * 1.284389189430511e-06))
     }
 
     /// `ln gamma(1 + x) / x` for `|x| <= 1 / 4`, within 2^-48.8 of the result.
-    single_ln_gamma_one: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
-        x8: Float64 = x4 * x4
+    single_ln_gamma_one: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
+        x8: PlainFloat = x4 * x4
         value = (((-0.5772156649015323 + x * 0.8224670334241049) + x2 * (-0.40068563438761934 + x * 0.2705808084334643)) + x4 * ((-0.2073855506649131 + x * 0.1695571758496497) + x2 * (-0.1440499430305481 + x * 0.12550977451558282))) + x8 * (((-0.11133138402062116 + x * 0.10009433692057147) + x2 * (-0.09105107247336637 + x * 0.08349578916230961)) + x4 * ((-0.07513774900606862 + x * 0.06920083477828716) + x2 * (-0.08356866271757626 + x * 0.08075892576271348)))
     }
 
     /// `ln gamma(2 + x) / x` for `|x| <= 1 / 4`, within 2^-49.7 of the result.
-    single_ln_gamma_two: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
-        x8: Float64 = x4 * x4
+    single_ln_gamma_two: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
+        x8: PlainFloat = x4 * x4
         value = (((0.4227843350984674 + x * 0.3224670334241116) + x2 * (-0.06735230105352834 + x * 0.020580808428409383)) + x4 * ((-0.007385550967126301 + x * 0.0028905102599378076) + x2 * (-0.0011927581029737573 + x * 0.0005096730137698729))) + x8 * ((-0.00022302597098206029 + x * 9.937307128559835e-05) + x2 * (-4.674237031696025e-05 + x * 2.14930464898711e-05))
     }
 
     /// `(ln gamma(z) - (z - 1/2) ln z + z - ln(2 π) / 2) z` for `z >= 8`, where `x = 1 / z^2`, within 2^-48.1 of the result.
-    single_stirling: function (x: Float64) value: Float64 {
-        x2: Float64 = x * x
-        x4: Float64 = x2 * x2
+    single_stirling: function (x: PlainFloat) value: PlainFloat {
+        x2: PlainFloat = x * x
+        x4: PlainFloat = x2 * x2
         value = ((0.08333333333333033 + x * -0.002777777768060528) + x2 * (0.0007936457630914659 + x * -0.0005943223797981349)) + x4 * 0.0007728042647157426
     }
 
     /// `ln(2 π) / 2`.
-    SINGLE_HALF_LN_2PI: Float64 => 0.9189385332046728
+    SINGLE_HALF_LN_2PI: PlainFloat => 0.9189385332046728
 }

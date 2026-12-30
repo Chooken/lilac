@@ -569,8 +569,10 @@ fn a_record_is_of_what_passed() {
     assert_eq!(project.test(&[]).ran, with_failed);
     assert_eq!(project.test(&[]).ran, sorted(&ALWAYS));
 
-    let run = project.test(&["--overflow-checks=off"]);
-    assert_eq!(run.ran.len(), 22, "{}", run.said);
+    for flag in ["--overflow-checks=off", "--nan-checks=off"] {
+        let run = project.test(&[flag]);
+        assert_eq!(run.ran.len(), 22, "{flag}: {}", run.said);
+    }
 }
 
 /// A name in `[test]` has to be a function there.

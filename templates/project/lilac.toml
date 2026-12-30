@@ -25,6 +25,9 @@ target = "host"
 # Panic when a number overflows, instead of wrapping around
 # (--overflow-checks=). By default, in every mode but release-unsafe.
 # overflow-checks = false
+# Panic when a calculation has no answer, such as 0.0 / 0.0, instead of
+# giving a NaN (--nan-checks=). By default, in debug builds only.
+# nan-checks = true
 # Keep in every function where its caller is, so that a profiler on
 # Linux and macOS can say who called whom (--frame-pointers=). It makes
 # a program about 2% slower.

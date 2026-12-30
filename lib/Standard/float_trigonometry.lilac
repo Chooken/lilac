@@ -54,7 +54,7 @@ private {
     }
 
     /// `a >= pi / 4`, finite, as a quadrant and an angle (Payne-Hanek).
-    trig_reduce: function (a: Float64) res: Reduced {
+    trig_reduce: function (a: PlainFloat) res: Reduced {
         bits: @bit64 = a.to_bits() as @bit64
         m: @bit64 = @bit_or_64(@bit_and_64(bits, 0xFFFFFFFFFFFFF), 0x10000000000000)
         big_e: Int32 = a.exponent() - 52
@@ -127,13 +127,13 @@ private {
     /// `t = a - n pi/2` with `pi / 2` in four 32-bit parts, each `n` times a
     /// part exact (`n < 2^21`), so the sum loses nothing to cancellation, and
     /// a fifth part; the angle is within 2^-100 relative.
-    trig_reduce_medium: function (a: Float64) res: Reduced {
-        nf: Float64 = (a * TWO_OVER_PI_DOUBLE + 6755399441055744.0) - 6755399441055744.0
+    trig_reduce_medium: function (a: PlainFloat) res: Reduced {
+        nf: PlainFloat = (a * TWO_OVER_PI_DOUBLE + 6755399441055744.0) - 6755399441055744.0
         d: Dd.two_sum(a - nf * PI_2_CW1, -(nf * PI_2_CW2))
         d = d - nf * PI_2_CW3
         d = d - nf * PI_2_CW4
         d = d - nf * PI_2_CW5
-        quarter: Float64 = (nf * 0.25).floor()
+        quarter: PlainFloat = (nf * 0.25).floor()
         res = Reduced { quadrant = (nf - quarter * 4.0).to_int32_truncated(), angle = d }
     }
 
@@ -168,8 +168,8 @@ private {
         first: @bit64 = @bit_shift_right_u_64(top, 0xB)
         second: @bit64 = @bit_or_64(@bit_shift_left_64(@bit_and_64(top, 0x7FF), 0x2A), @bit_shift_right_u_64(mid, 0x16))
         shift: Int32 = (lz as Uint64).to_int32_wrapping()
-        hi: Float64 = (first as Uint64).to_float64_rounded().scale_by_power_of_two((0 as Int32) - (shift + 53))
-        lo: Float64 = (second as Uint64).to_float64_rounded().scale_by_power_of_two((0 as Int32) - (shift + 106))
+        hi: PlainFloat = (first as Uint64).to_float64_rounded().scale_by_power_of_two((0 as Int32) - (shift + 53))
+        lo: PlainFloat = (second as Uint64).to_float64_rounded().scale_by_power_of_two((0 as Int32) - (shift + 106))
         res = Dd.fast_two_sum(hi, lo) * PI_2
     }
 
@@ -181,7 +181,7 @@ private {
     }
 
     /// The quadrant and angle of any finite `a >= 0`.
-    reduce_angle: function (a: Float64) res: Reduced {
+    reduce_angle: function (a: PlainFloat) res: Reduced {
         if a < 0.7853981633974483 {
             res = Reduced { quadrant = 0, angle = Dd.of(a) }
         } else if a < 1647099.3291652855 {
@@ -192,7 +192,7 @@ private {
     }
 
     /// `sin a` and `cos a` as pairs for finite `a >= 0`.
-    sincos_positive: function (a: Float64) (s: Dd, c: Dd) {
+    sincos_positive: function (a: PlainFloat) (s: Dd, c: Dd) {
         r: Reduced = reduce_angle(a)
         ss: Dd, cc: Dd = sincos_series(r.angle)
         q: Int32 = r.quadrant
@@ -212,9 +212,9 @@ private {
     }
 
     /// `sin x`.
-    sin_kernel: function (x: Float64) res: Scaled {
+    sin_kernel: function (x: PlainFloat) res: Scaled {
         if not x.is_finite() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x.abs() < 7.450580596923828e-9 {
@@ -226,9 +226,9 @@ private {
     }
 
     /// `cos x`.
-    cos_kernel: function (x: Float64) res: Scaled {
+    cos_kernel: function (x: PlainFloat) res: Scaled {
         if not x.is_finite() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x.abs() < 7.450580596923828e-9 {
@@ -240,9 +240,9 @@ private {
     }
 
     /// `tan x`.
-    tan_kernel: function (x: Float64) res: Scaled {
+    tan_kernel: function (x: PlainFloat) res: Scaled {
         if not x.is_finite() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x.abs() < 7.450580596923828e-9 {
@@ -255,10 +255,10 @@ private {
     }
 
     /// `sin x` and `cos x`.
-    sin_cos_kernel: function (x: Float64) (sine: Scaled, cosine: Scaled) {
+    sin_cos_kernel: function (x: PlainFloat) (sine: Scaled, cosine: Scaled) {
         if not x.is_finite() {
-            sine = Scaled.exact(Float64.NAN)
-            cosine = Scaled.exact(Float64.NAN)
+            sine = Scaled.exact(PlainFloat.NAN)
+            cosine = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x.abs() < 7.450580596923828e-9 {
@@ -273,9 +273,9 @@ private {
 
     /// For `x` times pi: the quadrant (0 to 3), the exact reduced multiple
     /// `r` in `[-1/4, 1/4]`, and whether `r` is zero.
-    reduce_pi: function (x: Float64) (quadrant: Int32, r: Float64) {
-        t: Float64 = x % 2.0
-        n: Float64 = (t * 2.0).round_even()
+    reduce_pi: function (x: PlainFloat) (quadrant: Int32, r: PlainFloat) {
+        t: PlainFloat = x % 2.0
+        n: PlainFloat = (t * 2.0).round_even()
         r = t - n * 0.5
         q: Int32 = n.to_int32_truncated()
         quadrant = q.rem_euclid(4 as Int32)
@@ -283,11 +283,11 @@ private {
 
     /// `sin(pi x)` and `cos(pi x)` as scaled pairs for finite `x`, with the
     /// exact values at the multiples of 1/2.
-    sincos_pi: function (x: Float64) (s: Scaled, c: Scaled) {
-        q: Int32, r: Float64 = reduce_pi(x)
+    sincos_pi: function (x: PlainFloat) (s: Scaled, c: Scaled) {
+        q: Int32, r: PlainFloat = reduce_pi(x)
         if r.is_zero() {
             // x is a multiple of 1/2: the values are 0, 1 or -1
-            zero: Float64 = (0.0 as Float64).copy_sign(x)
+            zero: PlainFloat = (0.0 as PlainFloat).copy_sign(x)
             if q == 0 {
                 s = Scaled.exact(zero)
                 c = Scaled.exact(1.0)
@@ -340,9 +340,9 @@ private {
     }
 
     /// `sin(pi x)`.
-    sin_pi_kernel: function (x: Float64) res: Scaled {
+    sin_pi_kernel: function (x: PlainFloat) res: Scaled {
         if not x.is_finite() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         s: Scaled, c: Scaled = sincos_pi(x)
@@ -350,9 +350,9 @@ private {
     }
 
     /// `cos(pi x)`.
-    cos_pi_kernel: function (x: Float64) res: Scaled {
+    cos_pi_kernel: function (x: PlainFloat) res: Scaled {
         if not x.is_finite() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         s: Scaled, c: Scaled = sincos_pi(x)
@@ -360,17 +360,17 @@ private {
     }
 
     /// `tan(pi x)`: an infinity with the sign of `x` at the half-integers.
-    tan_pi_kernel: function (x: Float64) res: Scaled {
+    tan_pi_kernel: function (x: PlainFloat) res: Scaled {
         if not x.is_finite() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
-        q: Int32, r: Float64 = reduce_pi(x)
+        q: Int32, r: PlainFloat = reduce_pi(x)
         if r.is_zero() {
             if q.rem_euclid(2 as Int32) == 0 {
-                res = Scaled.exact((0.0 as Float64).copy_sign(x))
+                res = Scaled.exact((0.0 as PlainFloat).copy_sign(x))
             } else {
-                res = Scaled.exact(Float64.INFINITY.copy_sign(x))
+                res = Scaled.exact(PlainFloat.INFINITY.copy_sign(x))
             }
             return
         }

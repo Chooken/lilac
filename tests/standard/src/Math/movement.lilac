@@ -11,6 +11,7 @@ test "move_toward never goes past" {
     expect_text($"{Float.move_toward(1.0, 4.0, 2.0)} {Float.move_toward(1.0, -4.0, 2.0)} {Float.move_toward(3.0, 4.0, 2.0)} {Float.move_toward(4.0, 4.0, 0.0)}", "3 -1 4 4")
     low: Float32 = 1.0
     expect_equal(low.move_toward(4.0, 0.5), 1.5)
+    expect_equal(Float.INFINITY.move_toward(Float.INFINITY, 1.0), Float.INFINITY)
 }
 
 test "wrap goes round" {

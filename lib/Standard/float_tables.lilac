@@ -43,44 +43,44 @@ private {
     TWO_OVER_SQRT_PI: Dd => Dd.new(1.1283791670955126, 1.533545961316588e-17)
 
     /// `ln 2` as three doubles: the first part, ...
-    LN_2_PART_1: Float64 => 0.6931471805599453
+    LN_2_PART_1: PlainFloat => 0.6931471805599453
 
     /// ... the second ...
-    LN_2_PART_2: Float64 => 2.3190468138462996e-17
+    LN_2_PART_2: PlainFloat => 2.3190468138462996e-17
 
     /// ... and the third.
-    LN_2_PART_3: Float64 => 5.707708438416212e-34
+    LN_2_PART_3: PlainFloat => 5.707708438416212e-34
 
     /// `π / 2` as three doubles: the first part, ...
-    PI_2_PART_1: Float64 => 1.5707963267948966
+    PI_2_PART_1: PlainFloat => 1.5707963267948966
 
     /// ... the second ...
-    PI_2_PART_2: Float64 => 6.123233995736766e-17
+    PI_2_PART_2: PlainFloat => 6.123233995736766e-17
 
     /// ... and the third.
-    PI_2_PART_3: Float64 => -1.4973849048591698e-33
+    PI_2_PART_3: PlainFloat => -1.4973849048591698e-33
 
     /// `π / 2` in four 32-bit parts and a double, so that `n` times each part is exact for `n < 2^21`: part 1, ...
-    PI_2_CW1: Float64 => 1.5707963267341256
+    PI_2_CW1: PlainFloat => 1.5707963267341256
 
     /// ... part 2 ...
-    PI_2_CW2: Float64 => 6.07710049817245e-11
+    PI_2_CW2: PlainFloat => 6.07710049817245e-11
 
     /// ... part 3 ...
-    PI_2_CW3: Float64 => 8.333742917250222e-20
+    PI_2_CW3: PlainFloat => 8.333742917250222e-20
 
     /// ... part 4 ...
-    PI_2_CW4: Float64 => 1.2706558759198357e-29
+    PI_2_CW4: PlainFloat => 1.2706558759198357e-29
 
     /// ... and the rest.
-    PI_2_CW5: Float64 => 9.415205388303925e-40
+    PI_2_CW5: PlainFloat => 9.415205388303925e-40
 
     /// `2 / π` as one double.
-    TWO_OVER_PI_DOUBLE: Float64 => 0.6366197723675814
+    TWO_OVER_PI_DOUBLE: PlainFloat => 0.6366197723675814
 
     /// `(e^r - 1) / r` for `|r| <= ln 2 / 2` as a polynomial in `r`.
     expm1_poly: function (z: Dd) res: Dd {
-        t: Float64 = 1.6117375710961184e-24
+        t: PlainFloat = 1.6117375710961184e-24
         t = t * z.hi + 3.868170170630684e-23
         t = t * z.hi + 8.896791392450574e-22
         t = t * z.hi + 1.9572941063391263e-20
@@ -109,7 +109,7 @@ private {
 
     /// `(ln((1 + s) / (1 - s)) / (2 s) - 1) / z` for small `s`, `z = s^2`, as a polynomial in `z`.
     log_poly: function (z: Dd) res: Dd {
-        t: Float64 = 0.05263157894736842
+        t: PlainFloat = 0.05263157894736842
         t = t * z.hi + 0.058823529411764705
         t = t * z.hi + 0.06666666666666667
         t = t * z.hi + 0.07692307692307693
@@ -126,68 +126,68 @@ private {
 
     /// Entry `index` of the log table: for `m` near `j / 64` with `j = index + 45`, a
     /// `c` near `64 / j`, a multiple of 2^-7, and `-ln c`.
-    log_table_entry: function (index: Int32) (c: Float64, t: Dd) {
+    log_table_entry: function (index: Int32) (c: PlainFloat, t: Dd) {
         view: readonly @array(@fbit64, 138) = ref @byte_buffer_ptr(@embed_file("tables/log.bin")) as ref unknown as ref @array(@fbit64, 138)
         base: @bit_native = (index * 3).to_uint_wrapping() as @bit_native
         raw_c: @fbit64 = @array_at(ref view, base)
         raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
         raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))
-        c = raw_c as Float64
-        t = Dd.new(raw_h as Float64, raw_l as Float64)
+        c = raw_c as PlainFloat
+        t = Dd.new(raw_h as PlainFloat, raw_l as PlainFloat)
     }
 
     /// `128 / ln 2`.
-    EXP_FAST_SCALE: Float64 => 184.6649652337873
+    EXP_FAST_SCALE: PlainFloat => 184.6649652337873
 
     /// `ln 2 / 128` in 35 bits, so that `N` times it is exact for `|N| < 2^18` ...
-    EXP_FAST_L1: Float64 => 0.0054152123482253955
+    EXP_FAST_L1: PlainFloat => 0.0054152123482253955
 
     /// ... and the rest of it.
-    EXP_FAST_L2: Float64 => -1.0082281460997769e-13
+    EXP_FAST_L2: PlainFloat => -1.0082281460997769e-13
 
     /// Entry `j` of the exp table: `2^(j / 128) = a + b + l`, with `a` 26 bits and `a + b` a double.
-    exp_table_entry: function (j: Int32) (a: Float64, b: Float64, l: Float64) {
+    exp_table_entry: function (j: Int32) (a: PlainFloat, b: PlainFloat, l: PlainFloat) {
         view: readonly @array(@fbit64, 384) = ref @byte_buffer_ptr(@embed_file("tables/exp.bin")) as ref unknown as ref @array(@fbit64, 384)
         base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native
         raw_a: @fbit64 = @array_at(ref view, base)
         raw_b: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
         raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))
-        a = raw_a as Float64
-        b = raw_b as Float64
-        l = raw_l as Float64
+        a = raw_a as PlainFloat
+        b = raw_b as PlainFloat
+        l = raw_l as PlainFloat
     }
 
     /// `(e^r - 1 - r) / r^2` for `|r| <= ln 2 / 256` in plain `Float64` (to `r^4 / 720`).
-    exp_fast_poly: function (r: Float64) Float64 =>
+    exp_fast_poly: function (r: PlainFloat) PlainFloat =>
         ((((0.001388888888888889 * r + 0.008333333333333333) * r + 0.041666666666666664) * r + 0.16666666666666666) * r + 0.5)
 
     LN_FAST_SPLIT: Int32 => 53
 
     /// `ln 2` in 42 bits, so that an exponent times it is exact ...
-    LN_2_HIGH42: Float64 => 0.6931471805598903
+    LN_2_HIGH42: PlainFloat => 0.6931471805598903
 
     /// ... and the rest of it.
-    LN_2_LOW42: Float64 => 5.497923018708371e-14
+    LN_2_LOW42: PlainFloat => 5.497923018708371e-14
 
     /// Entry `j` of the ln table, for `m` in `[1 + j/128, 1 + (j+1)/128)`: `R`, of 26 bits,
     /// near `1 / m` (from 53 on, near `1 / (2 m)`), and `-ln R` (`-ln (2 R)`).
-    ln_table_entry: function (j: Int32) (r: Float64, t: Dd) {
+    ln_table_entry: function (j: Int32) (r: PlainFloat, t: Dd) {
         view: readonly @array(@fbit64, 384) = ref @byte_buffer_ptr(@embed_file("tables/ln.bin")) as ref unknown as ref @array(@fbit64, 384)
         base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native
         raw_r: @fbit64 = @array_at(ref view, base)
         raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
         raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))
-        r = raw_r as Float64
-        t = Dd.new(raw_h as Float64, raw_l as Float64)
+        r = raw_r as PlainFloat
+        t = Dd.new(raw_h as PlainFloat, raw_l as PlainFloat)
     }
 
     /// `(ln(1 + z) - z + z^2 / 2) / z^3` for `|z| <= 2^-7` in plain `Float64` (to `z^7 / 10`).
-    ln_fast_poly: function (z: Float64) Float64 =>
+    ln_fast_poly: function (z: PlainFloat) PlainFloat =>
         (((((((-0.1 * z + 0.1111111111111111) * z + -0.125) * z + 0.14285714285714285) * z + -0.16666666666666666) * z + 0.2) * z + -0.25) * z + 0.3333333333333333)
 
     /// `(sin t - t) / (t z)` for `|t| <= pi / 4 + eps`, `z = t^2`, as a polynomial in `z`.
     sin_poly: function (z: Dd) res: Dd {
-        t: Float64 = -1.216125041553518e-34
+        t: PlainFloat = -1.216125041553518e-34
         t = t * z.hi + 1.1309962886447716e-31
         t = t * z.hi + -9.183689863795546e-29
         t = t * z.hi + 6.446950284384474e-26
@@ -207,7 +207,7 @@ private {
 
     /// `(cos t - 1) / z` for `|t| <= pi / 4 + eps`, `z = t^2`, as a polynomial in `z`.
     cos_poly: function (z: Dd) res: Dd {
-        t: Float64 = -3.7699876288159054e-33
+        t: PlainFloat = -3.7699876288159054e-33
         t = t * z.hi + 3.279889237069838e-30
         t = t * z.hi + -2.4795962632247976e-27
         t = t * z.hi + 1.6117375710961184e-24
@@ -361,7 +361,7 @@ private {
 
     /// `(atan w - w) / (w z)` for `|w| <= 1/120`, `z = w^2`, as a polynomial in `z`.
     atan_poly: function (z: Dd) res: Dd {
-        t: Float64 = 0.058823529411764705
+        t: PlainFloat = 0.058823529411764705
         t = t * z.hi + -0.06666666666666667
         t = t * z.hi + 0.07692307692307693
         t = t * z.hi + -0.09090909090909091
@@ -378,12 +378,12 @@ private {
         base: @bit_native = (j * 2).to_uint_wrapping() as @bit_native
         raw_h: @fbit64 = @array_at(ref view, base)
         raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
-        res = Dd.new(raw_h as Float64, raw_l as Float64)
+        res = Dd.new(raw_h as PlainFloat, raw_l as PlainFloat)
     }
 
     /// `sum B_2k / (2k (2k-1)) w^(k-1)` with `w = 1 / z^2`, for `z >= 20`; times `1/z` it is the correction of `ln Gamma(z)`.
     stirling_poly: function (z: Dd) res: Dd {
-        t: Float64 = 382900751.39141417
+        t: PlainFloat = 382900751.39141417
         t = t * z.hi + -15238221.539407415
         t = t * z.hi + 691472.268851313
         t = t * z.hi + -36108.77125372499
@@ -411,7 +411,7 @@ private {
 
     /// `ln Gamma(1 + t) / t` for `|t| <= 1/4` as a polynomial in `t`.
     lgamma1_poly: function (z: Dd) res: Dd {
-        t: Float64 = 0.017241379310344827
+        t: PlainFloat = 0.017241379310344827
         t = t * z.hi + -0.017543859649122806
         t = t * z.hi + 0.017857142857142856
         t = t * z.hi + -0.01818181818181818

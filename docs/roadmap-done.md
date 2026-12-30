@@ -3717,6 +3717,21 @@ and a program get the same answers. `libraries/Lilac` makes it a few safe types,
 
 It has run on Windows only.
 
+## Stage 34: A calculation that has no answer says so
+
+`0.0 / 0.0`, `Float.sqrt(-1.0)` or `Float.ln(-1.0)` panics in Debug, where it happens, and says what it was. Before, a NaN came out of it, and what looked wrong
+in the end was far from the mistake. [Its plan](nan-checks-plan.md) has the research, the full list and all numbers.
+
+- **Only who makes a NaN is at fault.** One that goes in comes out, so `Float64.NAN`, `parse("nan")` and one from C or a file work as before.
+- **What counts is IEEE 754's list** of invalid operations. `1.0 / 0.0` isn't on it and stays infinity.
+- **A constant is refused where it's written** (`E085`).
+- **The vectors of `Standard.Simd` don't check**, since a program works out all lanes and then picks.
+- `build.nan-checks` and `--nan-checks=` turn it on and off, and `@builtin.Build.nan_checks` says so. Release gives NaNs as before, just as quickly.
+- **It costs** a game's frame 3 to 7% in Waffle's Debug build, and a loop of nothing but arithmetic up to 1.8 times.
+- **Waffle and The Lost Grammar make none** in all of their tests, pictures and trials.
+
+---
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

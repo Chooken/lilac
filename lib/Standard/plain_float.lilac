@@ -1,0 +1,138 @@
+// The number that the elementary functions compute in (`float_dd.lilac`, `float_fast.lilac` and the
+// others): a `Float64` whose operations never panic.
+//
+// Inside of those an infinity or a NaN is no mistake. `inf - inf` comes up where a result is too
+// large for a sum's error to mean something, and a NaN says "not sure" (`quick64`). What a function
+// gives in the end is checked where it is given (`Float64.sin` and the others), so the checks here would
+// find nothing but false ones, and make each function slower in Debug.
+
+private {
+    PlainFloat: structure {
+        data: @fbit64
+
+        INFINITY: PlainFloat => Float64.INFINITY as PlainFloat
+        NEG_INFINITY: PlainFloat => Float64.NEG_INFINITY as PlainFloat
+        NAN: PlainFloat => Float64.NAN as PlainFloat
+        MIN_POSITIVE: PlainFloat => Float64.MIN_POSITIVE as PlainFloat
+
+        @add: function (lhs: PlainFloat, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_add_64(lhs.data, rhs.data) }
+        @sub: function (lhs: PlainFloat, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_sub_64(lhs.data, rhs.data) }
+        @mul: function (lhs: PlainFloat, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_mul_64(lhs.data, rhs.data) }
+        @div: function (lhs: PlainFloat, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_div_64(lhs.data, rhs.data) }
+
+        @less_than: function (lhs: PlainFloat, rhs: PlainFloat) Bool =>
+            @f_less_than_64(lhs.data, rhs.data)
+        @greater_than: function (lhs: PlainFloat, rhs: PlainFloat) Bool =>
+            @f_greater_than_64(lhs.data, rhs.data)
+        @less_than_or_equal: function (lhs: PlainFloat, rhs: PlainFloat) Bool =>
+            @f_less_than_or_equal_64(lhs.data, rhs.data)
+        @greater_than_or_equal: function (lhs: PlainFloat, rhs: PlainFloat) Bool =>
+            @f_greater_than_or_equal_64(lhs.data, rhs.data)
+        @eql: function (lhs: PlainFloat, rhs: PlainFloat) Bool =>
+            @f_less_than_or_equal_64(lhs.data, rhs.data) and @f_greater_than_or_equal_64(
+                lhs.data,
+                rhs.data
+            )
+
+        @add: function (lhs: PlainFloat, rhs: @fbit64) PlainFloat =>
+            PlainFloat { data = @f_add_64(lhs.data, rhs) }
+        @sub: function (lhs: PlainFloat, rhs: @fbit64) PlainFloat =>
+            PlainFloat { data = @f_sub_64(lhs.data, rhs) }
+        @mul: function (lhs: PlainFloat, rhs: @fbit64) PlainFloat =>
+            PlainFloat { data = @f_mul_64(lhs.data, rhs) }
+        @div: function (lhs: PlainFloat, rhs: @fbit64) PlainFloat =>
+            PlainFloat { data = @f_div_64(lhs.data, rhs) }
+
+        @less_than: function (lhs: PlainFloat, rhs: @fbit64) Bool => @f_less_than_64(lhs.data, rhs)
+        @greater_than: function (lhs: PlainFloat, rhs: @fbit64) Bool =>
+            @f_greater_than_64(lhs.data, rhs)
+        @less_than_or_equal: function (lhs: PlainFloat, rhs: @fbit64) Bool =>
+            @f_less_than_or_equal_64(lhs.data, rhs)
+        @greater_than_or_equal: function (lhs: PlainFloat, rhs: @fbit64) Bool =>
+            @f_greater_than_or_equal_64(lhs.data, rhs)
+        @eql: function (lhs: PlainFloat, rhs: @fbit64) Bool =>
+            @f_less_than_or_equal_64(lhs.data, rhs) and @f_greater_than_or_equal_64(lhs.data, rhs)
+
+        @add: function (lhs: @fbit64, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_add_64(lhs, rhs.data) }
+        @sub: function (lhs: @fbit64, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_sub_64(lhs, rhs.data) }
+        @mul: function (lhs: @fbit64, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_mul_64(lhs, rhs.data) }
+        @div: function (lhs: @fbit64, rhs: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_div_64(lhs, rhs.data) }
+
+        @less_than: function (lhs: @fbit64, rhs: PlainFloat) Bool => @f_less_than_64(lhs, rhs.data)
+        @greater_than: function (lhs: @fbit64, rhs: PlainFloat) Bool =>
+            @f_greater_than_64(lhs, rhs.data)
+        @less_than_or_equal: function (lhs: @fbit64, rhs: PlainFloat) Bool =>
+            @f_less_than_or_equal_64(lhs, rhs.data)
+        @greater_than_or_equal: function (lhs: @fbit64, rhs: PlainFloat) Bool =>
+            @f_greater_than_or_equal_64(lhs, rhs.data)
+        @eql: function (lhs: @fbit64, rhs: PlainFloat) Bool =>
+            @f_less_than_or_equal_64(lhs, rhs.data) and @f_greater_than_or_equal_64(lhs, rhs.data)
+
+        @mod: function (lhs: PlainFloat, rhs: @fbit64) PlainFloat =>
+            PlainFloat { data = @f_mod_64(lhs.data, rhs) }
+        @negate: function (value: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_negate_64(value.data) }
+
+        @conversion: function (from: @fbit64) PlainFloat => PlainFloat { data = from }
+        @conversion: function (from: PlainFloat) @fbit64 => from.data
+        @conversion: function (from: Float64) PlainFloat => PlainFloat { data = from as @fbit64 }
+        @conversion: function (from: PlainFloat) Float64 => from.data as Float64
+        @conversion: function (from: Float32) PlainFloat => from as Float64 as PlainFloat
+        @conversion: function (from: Float16) PlainFloat => from as Float64 as PlainFloat
+        @conversion: function (from: Int32) PlainFloat => from as Float64 as PlainFloat
+
+        // As `Float64` has them.
+
+        sqrt: function (x: PlainFloat) PlainFloat => PlainFloat { data = @f_sqrt_64(x.data) }
+        from_bits: function (bits: Uint64) PlainFloat => Float64.from_bits(bits) as PlainFloat
+        to_bits: function (self: PlainFloat) Uint64 => (self as Float64).to_bits()
+
+        is_nan: function (self: PlainFloat) Bool => (self as Float64).is_nan()
+        is_infinite: function (self: PlainFloat) Bool => (self as Float64).is_infinite()
+        is_finite: function (self: PlainFloat) Bool => (self as Float64).is_finite()
+        is_zero: function (self: PlainFloat) Bool => (self as Float64).is_zero()
+        sign_bit: function (self: PlainFloat) Bool => (self as Float64).sign_bit()
+        is_sign_negative: function (self: PlainFloat) Bool => (self as Float64).sign_bit()
+        exponent: function (self: PlainFloat) Int32 => (self as Float64).exponent()
+
+        abs: function (self: PlainFloat) PlainFloat => PlainFloat { data = @f_abs_64(self.data) }
+        floor: function (self: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_floor_64(self.data) }
+        ceil: function (self: PlainFloat) PlainFloat => PlainFloat { data = @f_ceil_64(self.data) }
+        round_even: function (self: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_round_even_64(self.data) }
+
+        copy_sign: function (self: PlainFloat, sign: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_copy_sign_64(self.data, sign.data) }
+        multiply_add: function (self: PlainFloat, b: PlainFloat, c: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_multiply_add_64(self.data, b.data, c.data) }
+        min: function (self: PlainFloat, other: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_min_64(self.data, other.data) }
+        max: function (self: PlainFloat, other: PlainFloat) PlainFloat =>
+            PlainFloat { data = @f_max_64(self.data, other.data) }
+        scale_by_power_of_two: function (self: PlainFloat, n: Int32) PlainFloat =>
+            (self as Float64).scale_by_power_of_two(n) as PlainFloat
+
+        to_float32_rounded: function (
+            self: PlainFloat
+        ) Float32 => (self as Float64).to_float32_rounded()
+        to_float16_rounded: function (
+            self: PlainFloat
+        ) Float16 => (self as Float64).to_float16_rounded()
+        to_int32_truncated: function (
+            self: PlainFloat
+        ) Int32 => (self as Float64).to_int32_truncated()
+        to_int64_truncated: function (
+            self: PlainFloat
+        ) Int64 => (self as Float64).to_int64_truncated()
+        to_int_truncated: function (self: PlainFloat) Int => (self as Float64).to_int_truncated()
+    }
+}

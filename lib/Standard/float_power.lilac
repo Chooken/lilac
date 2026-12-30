@@ -8,28 +8,28 @@
 
 private {
     /// Whether the finite `y` is an integer.
-    is_integer: function (y: Float64) Bool => y.abs() >= 4503599627370496.0 or y.floor() == y
+    is_integer: function (y: PlainFloat) Bool => y.abs() >= 4503599627370496.0 or y.floor() == y
 
     /// Whether the finite `y` is an odd integer.
-    is_odd_integer: function (y: Float64) Bool =>
+    is_odd_integer: function (y: PlainFloat) Bool =>
         y.abs() < 9007199254740992.0 and y.floor() == y and (y * 0.5).floor() != y * 0.5
 
     /// `x^y` for `x != 0`, finite `y`, non-NaN `x`, with the sign decided
     /// by the caller: the magnitude `|x|^y` as a scaled pair.
-    pow_magnitude: function (a: Float64, y: Float64) res: Scaled {
+    pow_magnitude: function (a: PlainFloat, y: PlainFloat) res: Scaled {
         if a == 1.0 {
             res = Scaled.exact(1.0)
             return
         }
         l: Dd = ln_positive(a)
-        estimate: Float64 = l.hi * y
+        estimate: PlainFloat = l.hi * y
         if estimate > 1200.0 or estimate < -1200.0 {
-            res = Scaled.exact(if estimate > 0.0 then Float64.INFINITY else 0.0)
+            res = Scaled.exact(if estimate > 0.0 then PlainFloat.INFINITY else 0.0)
             return
         }
         t: Dd = l * y
         if t.hi > 1100.0 {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if t.hi < -1100.0 {
@@ -40,23 +40,23 @@ private {
     }
 
     /// `x^y`, with the C Annex F special values.
-    pow_kernel: function (x: Float64, y: Float64) res: Scaled {
+    pow_kernel: function (x: PlainFloat, y: PlainFloat) res: Scaled {
         if y.is_zero() or x == 1.0 {
             res = Scaled.exact(1.0)
             return
         }
         if x.is_nan() or y.is_nan() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         odd: Bool = is_odd_integer(y)
         negative: Bool = x.is_sign_negative() and odd
         if y.is_infinite() {
             if a == 1.0 {
                 res = Scaled.exact(1.0)
             } else if (a > 1.0) == (y > 0.0) {
-                res = Scaled.exact(Float64.INFINITY)
+                res = Scaled.exact(PlainFloat.INFINITY)
             } else {
                 res = Scaled.exact(0.0)
             }
@@ -65,12 +65,12 @@ private {
         if x.is_zero() or x.is_infinite() {
             // x^y for a zero or infinite base: a zero or an infinity by y's sign.
             big: Bool = (x.is_zero() and y < 0.0) or (x.is_infinite() and y > 0.0)
-            value: Float64 = if big then Float64.INFINITY else 0.0
+            value: PlainFloat = if big then PlainFloat.INFINITY else 0.0
             res = Scaled.exact(if negative then -value else value)
             return
         }
         if x < 0.0 and not is_integer(y) {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         s: Scaled = pow_magnitude(a, y)
@@ -82,22 +82,22 @@ private {
     }
 
     /// The cube root.
-    cbrt_kernel: function (x: Float64) res: Scaled {
+    cbrt_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() or x.is_infinite() or x.is_zero() {
             res = Scaled.exact(x)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         adjust: Int32 = 0
-        if a < Float64.MIN_POSITIVE {
+        if a < PlainFloat.MIN_POSITIVE {
             a = a * 18014398509481984.0
             adjust = -54
         }
         e: Int32 = a.exponent()
         // e = 3 q + r with r in 0..=2
         q: Int32 = (if e >= 0 as Int32 then e else e - 2) / 3
-        m: Float64 = a.scale_by_power_of_two(-(q * 3))
-        y: Float64 = 1.5
+        m: PlainFloat = a.scale_by_power_of_two(-(q * 3))
+        y: PlainFloat = 1.5
         i: Int32 = 0
         loop {
             if i >= 8 as Int32 { break }
@@ -116,24 +116,24 @@ private {
     }
 
     /// `sqrt(x^2 + y^2)` without overflow or underflow in the middle.
-    hypot_kernel: function (x: Float64, y: Float64) res: Scaled {
+    hypot_kernel: function (x: PlainFloat, y: PlainFloat) res: Scaled {
         if x.is_infinite() or y.is_infinite() {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
         if x.is_nan() or y.is_nan() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
-        a: Float64 = x.abs()
-        b: Float64 = y.abs()
-        big: Float64 = a.max(b)
+        a: PlainFloat = x.abs()
+        b: PlainFloat = y.abs()
+        big: PlainFloat = a.max(b)
         if big.is_zero() {
             res = Scaled.exact(0.0)
             return
         }
         e: Int32 = big.exponent()
-        if big < Float64.MIN_POSITIVE {
+        if big < PlainFloat.MIN_POSITIVE {
             e = -1022
         }
         a = a.scale_by_power_of_two(-e)
@@ -143,25 +143,25 @@ private {
     }
 
     /// The `n`-th root.
-    root_kernel: function (x: Float64, n: Int32) res: Scaled {
+    root_kernel: function (x: PlainFloat, n: Int32) res: Scaled {
         if n == 0 or x.is_nan() {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
-        nf: Float64 = n as Float64
+        nf: PlainFloat = n as PlainFloat
         odd: Bool = n.rem_euclid(2 as Int32) == 1
         if x < 0.0 and not odd {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x.is_zero() or x.is_infinite() {
             // the limit: x^(1/n) is 0 or an infinity, with x's sign for odd n
             big: Bool = x.is_infinite() == (n > 0 as Int32)
-            value: Float64 = if big then Float64.INFINITY else 0.0
+            value: PlainFloat = if big then PlainFloat.INFINITY else 0.0
             res = Scaled.exact(if x.is_sign_negative() then -value else value)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         s: Scaled.exact(1.0)
         if a != 1.0 {
             t: Dd = ln_positive(a) / nf

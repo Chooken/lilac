@@ -1,0 +1,10 @@
+// build-arg: --nan-checks=off
+// expect-stdout: nan
+// Without the checks the same is a NaN.
+
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    print_line($"{Float.sqrt(-2.0)}")
+}

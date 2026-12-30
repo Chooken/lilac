@@ -32,6 +32,13 @@ impl OptimizeMode {
         self.has_runtime_checks()
     }
 
+    /// Whether a calculation that makes a NaN from numbers panics, where the
+    /// build does not say.
+    #[must_use]
+    pub fn checks_nan(self) -> bool {
+        self == Self::Debug
+    }
+
     /// Parses `debug`, `release`, `release-small` or `release-unsafe`;
     /// `None` otherwise.
     #[must_use]

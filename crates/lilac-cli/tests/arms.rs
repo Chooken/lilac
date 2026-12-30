@@ -65,6 +65,21 @@ main: function () nothing {
 }
 
 #[test]
+fn an_arm_without_nan_checks_names_the_flag() {
+    // `lilac check` checks for Debug, which has them.
+    let source = "if @builtin.Build.nan_checks == 0x0 {
+    root: function () n: @bit32 => unchecked_typo
+}
+main: function () nothing {
+}
+";
+    let found = found(&check("arms_nan_checks", source));
+    assert_eq!(found.len(), 1, "{found:?}");
+    let note = "when built with `--nan-checks=off`";
+    assert!(found[0].1.contains(note), "{found:?}");
+}
+
+#[test]
 fn an_arm_with_frame_pointers_names_the_flag() {
     let source = "if @builtin.Build.frame_pointers != 0x0 {
     walk: function () n: @bit32 => followed_typo

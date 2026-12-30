@@ -11,7 +11,7 @@
 
 private {
     /// `e^a - 1` for `0 < a < 80`, as a pair.
-    expm1_pair: function (a: Float64) res: Dd {
+    expm1_pair: function (a: PlainFloat) res: Dd {
         if a <= 0.3466 {
             r: Dd.of(a)
             res = r * expm1_poly(r)
@@ -33,18 +33,18 @@ private {
         if e == 0 {
             res = lm
         } else {
-            res = LN_2 * (e as Float64) + lm
+            res = LN_2 * (e as PlainFloat) + lm
         }
     }
 
     /// `sinh x`.
-    sinh_kernel: function (x: Float64) res: Scaled {
+    sinh_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() or x.is_infinite() or x.is_zero() or x.abs() < 7.450580596923828e-9 {
             res = Scaled.exact(x)
             return
         }
-        a: Float64 = x.abs()
-        v: Scaled.exact(Float64.INFINITY)
+        a: PlainFloat = x.abs()
+        v: Scaled.exact(PlainFloat.INFINITY)
         if a < 40.0 {
             em: Dd = expm1_pair(a)
             v = Scaled.plain((em + em / (em + 1.0)) * 0.5)
@@ -60,16 +60,16 @@ private {
     }
 
     /// `cosh x`.
-    cosh_kernel: function (x: Float64) res: Scaled {
+    cosh_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() {
             res = Scaled.exact(x)
             return
         }
         if x.is_infinite() {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         if a < 7.450580596923828e-9 {
             res = Scaled.exact(1.0)
         } else if a < 40.0 {
@@ -79,17 +79,17 @@ private {
             s: Scaled = exp_reduced(Dd.of(a))
             res = Scaled.new(s.v, s.k - 1)
         } else {
-            res = Scaled.exact(Float64.INFINITY)
+            res = Scaled.exact(PlainFloat.INFINITY)
         }
     }
 
     /// `tanh x`.
-    tanh_kernel: function (x: Float64) res: Scaled {
+    tanh_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() or x.is_zero() or x.abs() < 7.450580596923828e-9 {
             res = Scaled.exact(x)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         v: Dd.of(1.0)
         if a < 22.0 {
             em: Dd = expm1_pair(2.0 * a)
@@ -99,12 +99,12 @@ private {
     }
 
     /// `asinh x`.
-    asinh_kernel: function (x: Float64) res: Scaled {
+    asinh_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() or x.is_infinite() or x.is_zero() or x.abs() < 7.450580596923828e-9 {
             res = Scaled.exact(x)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         v: Dd.of(0.0)
         if a >= 1.2676506002282294e30 {
             v = ln_positive(a) + LN_2
@@ -117,9 +117,9 @@ private {
     }
 
     /// `acosh x`.
-    acosh_kernel: function (x: Float64) res: Scaled {
+    acosh_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() or x < 1.0 {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x == 1.0 {
@@ -141,18 +141,18 @@ private {
     }
 
     /// `atanh x`.
-    atanh_kernel: function (x: Float64) res: Scaled {
+    atanh_kernel: function (x: PlainFloat) res: Scaled {
         if x.is_nan() or x.abs() > 1.0 {
-            res = Scaled.exact(Float64.NAN)
+            res = Scaled.exact(PlainFloat.NAN)
             return
         }
         if x.is_zero() or x.abs() < 7.450580596923828e-9 {
             res = Scaled.exact(x)
             return
         }
-        a: Float64 = x.abs()
+        a: PlainFloat = x.abs()
         if a == 1.0 {
-            res = Scaled.exact(Float64.INFINITY.copy_sign(x))
+            res = Scaled.exact(PlainFloat.INFINITY.copy_sign(x))
             return
         }
         u: Dd = Dd.of(2.0 * a) / Dd.two_sum(1.0, -a)

@@ -1,9 +1,9 @@
 // build-arg: --mode=release-unsafe
-// expect-stdout: ReleaseUnsafe, checks 0, overflow checks 0
+// expect-stdout: ReleaseUnsafe, checks 0, overflow checks 0, NaN checks 0
 // expect-stdout: -128 7 2 20 3
 // expect-exit: 101
 // expect-stderr: panic: no such level
-// expect-stderr:   at main (release_unsafe.lilac:36:5)
+// expect-stderr:   at main (release_unsafe.lilac:37:5)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // `release-unsafe` leaves out the checks for mistakes. A program without any runs
 // the same, arithmetic wraps, and its own `@panic` stays.
@@ -25,7 +25,8 @@ main: function () nothing {
     }
     checks: Uint8 = @builtin.Build.runtime_checks
     overflow: Uint8 = @builtin.Build.overflow_checks
-    print_line($"{name}, checks {checks}, overflow checks {overflow}")
+    nans: Uint8 = @builtin.Build.nan_checks
+    print_line($"{name}, checks {checks}, overflow checks {overflow}, NaN checks {nans}")
 
     list: List[Int] = List[Int].new()
     list.add(20)

@@ -831,15 +831,38 @@ sub widen {
     return $type =~ /Float(?:16|32)/ ? "$value as Float64" : $value;
 }
 
+# The functions that have no answer for some numbers, by IEEE 754 (9.2) and C's
+# Annex F. No other makes a NaN from numbers, so no other is checked.
+my %has_gaps = map { $_ => 1 } qw(
+    ln log2 log10 ln_1p log sin cos tan sin_pi cos_pi tan_pi asin acos acosh atanh gamma pow root
+);
+
+# Those that `Float32x4` has too. A lane that isn't sure of its result takes one of these,
+# and lanes are never checked: a program works out all of them and then picks.
+my %has_lanes = map { $_ => 1 } qw(ln sin cos tan asin acos pow);
+
 # A method that takes `$quick` when that is sure, else `${m}_slow`.
 sub quick_method {
     my ($m, $params, $name, $bits, $quick) = @_;
+
+    if ($bits == 32 and $has_lanes{$m}) {
+        my $lane = quick_body("${m}_unchecked", $m, $params, $name, $bits, $quick, 0);
+        $lane =~ s/^(?=.)/    /gm;
+        $slow_text .= "        // For `Float32x4`, whose lanes are never checked.\n$lane";
+    }
+
+    return quick_body($m, $m, $params, $name, $bits, $quick, $has_gaps{$m});
+}
+
+sub quick_body {
+    my ($named, $m, $params, $name, $bits, $quick, $is_checked) = @_;
     my $arguments = join ', ', map { /(\w+): (\w+)/; widen($1, $2) } split /, /, $params;
-    my $text = "    $m: function ($params) r: $name {\n";
+    my $text = "    $named: function ($params) r: $name {\n";
     $text .= "        r = quick$bits($quick)\n\n";
     $text .= "        if r.is_nan() {\n";
     $text .= "            \@unlikely()\n";
     $text .= "            r = $name.${m}_slow($arguments)\n";
+    $text .= no_answer($name, $m, 'r.is_nan()', $params) if $is_checked;
     $text .= "        }\n";
     $text .= "    }\n\n";
     return $text;
@@ -851,7 +874,7 @@ sub movement_methods {
     return <<"END";
     /// It, moved `step` closer to `target`, and never past it.
     move_toward: function (self: $name, target: $name, step: $name) $name =>
-        if (target - self).abs() <= step then target else self + step.copy_sign(target - self)
+        if self == target or (target - self).abs() <= step then target else self + step.copy_sign(target - self)
 
     /// It, brought to between `low` and before `high` by going round, as a clock does:
     /// between 0 and 360, 370 is 10. Panics unless `low` is less than `high`.
@@ -937,6 +960,7 @@ sub math_methods {
     $text .= "            \@unlikely()\n";
     $text .= "            sine = $name.sin_slow($arg)\n";
     $text .= "            cosine = $name.cos_slow($arg)\n";
+    $text .= no_answer($name, 'sin_cos', 'sine.is_nan()', "x: $name");
     $text .= "        }\n";
     $text .= "    }\n\n";
     $text .= "    /// The angle of the point `(x, y)`, whose `y` comes first as in C, in\n";
@@ -962,6 +986,72 @@ sub math_methods {
     $slow_text =~ s/\n\n\z/\n/;
     $text .= "    private {\n$slow_text    }\n\n";
     $slow_text = '';
+    return $text;
+}
+
+# Checks for calculations that have no answer (`build.nan-checks`, `docs/nan-checks-plan.md`).
+#
+# The operators ask about the numbers that go in and not about what comes out: so a constant
+# is refused where it is written (`E085`), and each case has words of its own. The cases are
+# IEEE 754's invalid operations: those that make a NaN from numbers that are none.
+
+# Panics with `$message` when `$condition` holds; what else there is comes behind it.
+sub refused {
+    my ($condition, $message) = @_;
+    return "if \@builtin.Build.nan_checks and $condition then \@panic(\"$message\") else ";
+}
+
+# The private functions that say when an operation of two numbers has no answer.
+sub no_answer_cases {
+    my ($c, $s) = @_;
+    return <<"END";
+        // When an operation has no answer: IEEE 754's invalid ones, which are
+        // those that make a NaN from numbers.
+
+        is_nothing: function (value: $c) Bool => \@f_less_than_or_equal_$s(\@f_abs_$s(value), 0.0)
+        is_endless: function (value: $c) Bool =>
+            \@f_greater_than_or_equal_$s(\@f_abs_$s(value), INFINITY.data)
+        is_number: function (value: $c) Bool =>
+            \@f_less_than_or_equal_$s(\@f_abs_$s(value), INFINITY.data)
+
+        has_no_sum: function (a: $c, b: $c) Bool => is_endless(a) and b == \@f_negate_$s(a)
+        has_no_product: function (a: $c, b: $c) Bool =>
+            (is_nothing(a) and is_endless(b)) or (is_endless(a) and is_nothing(b))
+        has_no_fused_sum: function (a: $c, b: $c, c: $c) Bool =>
+            is_endless(c)
+            and ((is_endless(a) and is_number(b)) or (is_number(a) and is_endless(b)))
+            and \@f_less_than_$s(\@f_mul_$s(\@f_mul_$s(\@f_copy_sign_$s(1.0, a), \@f_copy_sign_$s(1.0, b)), c), 0.0)
+END
+}
+
+# What stands before the operation `$op` of `$a` and `$b`.
+sub no_number {
+    my ($op, $s, $a, $b) = @_;
+    my %cases = (
+        add => [["has_no_sum($a, $b)", 'infinity - infinity is not a number']],
+        sub => [["has_no_sum($a, \@f_negate_$s($b))", 'infinity - infinity is not a number']],
+        mul => [["has_no_product($a, $b)", '0.0 * infinity is not a number']],
+        div => [
+            ["is_nothing($a) and is_nothing($b)", '0.0 / 0.0 is not a number'],
+            ["is_endless($a) and is_endless($b)", 'infinity / infinity is not a number'],
+        ],
+        mod => [
+            ["is_nothing($b) and is_number($a)", 'the remainder of a division by 0.0 is not a number'],
+            ["is_endless($a) and is_number($b)", 'the remainder of infinity is not a number'],
+        ],
+    );
+    return join '', map { refused(@$_) } @{$cases{$op}};
+}
+
+# The lines in a function that panic when its result is a NaN and nothing it was given is.
+sub no_answer {
+    my ($name, $m, $is_none, $params) = @_;
+    my @given = map { [/(\w+): (\w+)/] } split /, /, $params;
+    my @floats = map { "$_->[0].is_nan()" } grep { $_->[1] =~ /^Float/ } @given;
+    my $shown = join ', ', map { "{$_->[0]}" } @given;
+    my $text = "\n            if \@builtin.Build.nan_checks and $is_none and not (" . join(' or ', @floats) . ") {\n";
+    $text .= "                \@panic(\$\"$name.$m($shown) is not a number\")\n";
+    $text .= "            }\n";
     return $text;
 }
 
@@ -1009,9 +1099,11 @@ sub float_file {
     $text .= "/// `fmod`. `==` is IEEE's too: `0.0 == -0.0`, and a `NaN` equals nothing,\n";
     $text .= "/// itself included (`is_nan` finds one). Use `approximately_equals` for a\n";
     $text .= "/// tolerance, `total_compare` for sorting and `\@mem_eql` for the bits.\n";
+    $text .= "///\n/// What has no answer, such as `0.0 / 0.0` or `$name.sqrt(-1.0)`, panics in Debug\n";
+    $text .= "/// (`build.nan-checks`) and is a `NaN` in other builds. One that goes in comes out.\n";
     $text .= "///\n/// What math writes as a function is one of the type's: `$name.sin(x)`,\n";
     $text .= "/// `$name.sqrt(x)`. What adjusts a number is a method: `x.abs()`, `x.round()`.\n";
-    $text .= "$name: structure {\n\n    private {\n        data: $c\n    }\n\n";
+    $text .= "$name: structure {\n\n    private {\n        data: $c\n\n" . no_answer_cases($c, $s) . "    }\n\n";
 
     # Constants.
     my @math_consts = (
@@ -1063,7 +1155,8 @@ sub float_file {
                 . "    // takes this type's width: `x * 2.0`, `1.0 < x`, `x == 0.5`.\n";
         }
         for my $op (qw(add sub mul div mod)) {
-            $text .= "    \@$op: function (lhs: $l, rhs: $r) $name => $name { data = \@f_$op\_$s($a, $b) }\n";
+            my $value = no_number($op, $s, $a, $b) . "\@f_$op\_$s($a, $b)";
+            $text .= "    \@$op: function (lhs: $l, rhs: $r) $name =>\n        $name { data = $value }\n";
         }
         $text .= "\n";
         for my $op (@compare) {
@@ -1131,13 +1224,17 @@ sub float_file {
     $text .= "    round_even: function (self: $name) $name => $name { data = \@f_round_even_$s(self.data) }\n\n";
 
     $text .= "    /// Fractional part of `self` (`self - self.trunc()`).\n";
-    $text .= "    fract: function (self: $name) $name => $name { data = \@f_sub_$s(self.data, \@f_trunc_$s(self.data)) }\n\n";
+    my $no_fraction = refused('is_endless(self.data)', 'infinity has no fractional part');
+    $text .= "    fract: function (self: $name) $name =>\n        $name { data = $no_fraction\@f_sub_$s(self.data, \@f_trunc_$s(self.data)) }\n\n";
 
     $text .= "    /// `√x`, correctly rounded (`NaN` when `x < -0.0`).\n";
-    $text .= "    sqrt: function (x: $name) $name => $name { data = \@f_sqrt_$s(x.data) }\n\n";
+    my $no_root = refused("\@f_less_than_$s(x.data, 0.0)", 'the square root of a negative number is not a number');
+    $text .= "    sqrt: function (x: $name) $name =>\n        $name { data = $no_root\@f_sqrt_$s(x.data) }\n\n";
 
     $text .= "    /// `self * b + c` rounded once (fused multiply-add).\n";
-    $text .= "    multiply_add: function (self: $name, b: $name, c: $name) $name => $name { data = \@f_multiply_add_$s(self.data, b.data, c.data) }\n\n";
+    my $no_answer = refused('is_number(c.data) and has_no_product(self.data, b.data)', '0.0 * infinity is not a number')
+        . refused('has_no_fused_sum(self.data, b.data, c.data)', 'infinity - infinity is not a number');
+    $text .= "    multiply_add: function (self: $name, b: $name, c: $name) $name =>\n        $name { data = $no_answer\@f_multiply_add_$s(self.data, b.data, c.data) }\n\n";
 
     $text .= "    /// IEEE 754 `minimum`: propagates `NaN` and orders `-0.0 < +0.0`.\n";
     $text .= "    min: function (self: $name, other: $name) $name => $name { data = \@f_min_$s(self.data, other.data) }\n\n";
@@ -1183,7 +1280,7 @@ sub float_file {
 
     $text .= "    /// Unit in the last place of `self` (`NaN` for `±∞` and `NaN`).\n";
     $text .= "    ulp: function (self: $name) $name =>\n";
-    $text .= "        if not self.is_finite() then $name.NAN else if \@i_less_than_u_$s(\@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask), $min_normal) then $name.MIN_SUBNORMAL else if \@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask) == $max_bits then $name { data = \@f_sub_$s($name.MAX.data, \@bits_to_fbit_$s(\@i_sub_$s($max_bits, 0x1))) } else $name { data = \@f_sub_$s(\@bits_to_fbit_$s(\@i_add_$s(\@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask), 0x1)), \@bits_to_fbit_$s(\@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask))) }\n\n";
+    $text .= "        @{[refused('self.is_infinite()', 'infinity has no unit in the last place')]}if not self.is_finite() then $name.NAN else if \@i_less_than_u_$s(\@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask), $min_normal) then $name.MIN_SUBNORMAL else if \@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask) == $max_bits then $name { data = \@f_sub_$s($name.MAX.data, \@bits_to_fbit_$s(\@i_sub_$s($max_bits, 0x1))) } else $name { data = \@f_sub_$s(\@bits_to_fbit_$s(\@i_add_$s(\@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask), 0x1)), \@bits_to_fbit_$s(\@bit_and_$s(\@fbit_to_bits_$s(self.data), $abs_mask))) }\n\n";
 
     my $raw_exp = "\@bit_and_$s(\@bit_shift_right_u_$s(\@fbit_to_bits_$s(self.data), $mant_hex), $exp_field_mask)";
     my $raw_exp_i32 = $bits < 32 ? "($raw_exp as $uname as Int32)" : "($raw_exp as $uname).to_int32_wrapping()";

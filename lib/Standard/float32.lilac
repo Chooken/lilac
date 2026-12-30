@@ -7,12 +7,32 @@
 /// itself included (`is_nan` finds one). Use `approximately_equals` for a
 /// tolerance, `total_compare` for sorting and `@mem_eql` for the bits.
 ///
+/// What has no answer, such as `0.0 / 0.0` or `Float32.sqrt(-1.0)`, panics in Debug
+/// (`build.nan-checks`) and is a `NaN` in other builds. One that goes in comes out.
+///
 /// What math writes as a function is one of the type's: `Float32.sin(x)`,
 /// `Float32.sqrt(x)`. What adjusts a number is a method: `x.abs()`, `x.round()`.
 Float32: structure {
 
     private {
         data: @fbit32
+
+        // When an operation has no answer: IEEE 754's invalid ones, which are
+        // those that make a NaN from numbers.
+
+        is_nothing: function (value: @fbit32) Bool => @f_less_than_or_equal_32(@f_abs_32(value), 0.0)
+        is_endless: function (value: @fbit32) Bool =>
+            @f_greater_than_or_equal_32(@f_abs_32(value), INFINITY.data)
+        is_number: function (value: @fbit32) Bool =>
+            @f_less_than_or_equal_32(@f_abs_32(value), INFINITY.data)
+
+        has_no_sum: function (a: @fbit32, b: @fbit32) Bool => is_endless(a) and b == @f_negate_32(a)
+        has_no_product: function (a: @fbit32, b: @fbit32) Bool =>
+            (is_nothing(a) and is_endless(b)) or (is_endless(a) and is_nothing(b))
+        has_no_fused_sum: function (a: @fbit32, b: @fbit32, c: @fbit32) Bool =>
+            is_endless(c)
+            and ((is_endless(a) and is_number(b)) or (is_number(a) and is_endless(b)))
+            and @f_less_than_32(@f_mul_32(@f_mul_32(@f_copy_sign_32(1.0, a), @f_copy_sign_32(1.0, b)), c), 0.0)
     }
 
     /// Archimedes' constant π.
@@ -72,11 +92,16 @@ Float32: structure {
     /// The number of exponent bits.
     EXPONENT_BITS: Uint32 => 8
 
-    @add: function (lhs: Float32, rhs: Float32) Float32 => Float32 { data = @f_add_32(lhs.data, rhs.data) }
-    @sub: function (lhs: Float32, rhs: Float32) Float32 => Float32 { data = @f_sub_32(lhs.data, rhs.data) }
-    @mul: function (lhs: Float32, rhs: Float32) Float32 => Float32 { data = @f_mul_32(lhs.data, rhs.data) }
-    @div: function (lhs: Float32, rhs: Float32) Float32 => Float32 { data = @f_div_32(lhs.data, rhs.data) }
-    @mod: function (lhs: Float32, rhs: Float32) Float32 => Float32 { data = @f_mod_32(lhs.data, rhs.data) }
+    @add: function (lhs: Float32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_sum(lhs.data, rhs.data) then @panic("infinity - infinity is not a number") else @f_add_32(lhs.data, rhs.data) }
+    @sub: function (lhs: Float32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_sum(lhs.data, @f_negate_32(rhs.data)) then @panic("infinity - infinity is not a number") else @f_sub_32(lhs.data, rhs.data) }
+    @mul: function (lhs: Float32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_product(lhs.data, rhs.data) then @panic("0.0 * infinity is not a number") else @f_mul_32(lhs.data, rhs.data) }
+    @div: function (lhs: Float32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_nothing(lhs.data) and is_nothing(rhs.data) then @panic("0.0 / 0.0 is not a number") else if @builtin.Build.nan_checks and is_endless(lhs.data) and is_endless(rhs.data) then @panic("infinity / infinity is not a number") else @f_div_32(lhs.data, rhs.data) }
+    @mod: function (lhs: Float32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_nothing(rhs.data) and is_number(lhs.data) then @panic("the remainder of a division by 0.0 is not a number") else if @builtin.Build.nan_checks and is_endless(lhs.data) and is_number(rhs.data) then @panic("the remainder of infinity is not a number") else @f_mod_32(lhs.data, rhs.data) }
 
     @less_than: function (lhs: Float32, rhs: Float32) Bool => @f_less_than_32(lhs.data, rhs.data)
     @greater_than: function (lhs: Float32, rhs: Float32) Bool => @f_greater_than_32(lhs.data, rhs.data)
@@ -88,11 +113,16 @@ Float32: structure {
 
     // With a float container on either side, so a literal operand
     // takes this type's width: `x * 2.0`, `1.0 < x`, `x == 0.5`.
-    @add: function (lhs: Float32, rhs: @fbit32) Float32 => Float32 { data = @f_add_32(lhs.data, rhs) }
-    @sub: function (lhs: Float32, rhs: @fbit32) Float32 => Float32 { data = @f_sub_32(lhs.data, rhs) }
-    @mul: function (lhs: Float32, rhs: @fbit32) Float32 => Float32 { data = @f_mul_32(lhs.data, rhs) }
-    @div: function (lhs: Float32, rhs: @fbit32) Float32 => Float32 { data = @f_div_32(lhs.data, rhs) }
-    @mod: function (lhs: Float32, rhs: @fbit32) Float32 => Float32 { data = @f_mod_32(lhs.data, rhs) }
+    @add: function (lhs: Float32, rhs: @fbit32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_sum(lhs.data, rhs) then @panic("infinity - infinity is not a number") else @f_add_32(lhs.data, rhs) }
+    @sub: function (lhs: Float32, rhs: @fbit32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_sum(lhs.data, @f_negate_32(rhs)) then @panic("infinity - infinity is not a number") else @f_sub_32(lhs.data, rhs) }
+    @mul: function (lhs: Float32, rhs: @fbit32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_product(lhs.data, rhs) then @panic("0.0 * infinity is not a number") else @f_mul_32(lhs.data, rhs) }
+    @div: function (lhs: Float32, rhs: @fbit32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_nothing(lhs.data) and is_nothing(rhs) then @panic("0.0 / 0.0 is not a number") else if @builtin.Build.nan_checks and is_endless(lhs.data) and is_endless(rhs) then @panic("infinity / infinity is not a number") else @f_div_32(lhs.data, rhs) }
+    @mod: function (lhs: Float32, rhs: @fbit32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_nothing(rhs) and is_number(lhs.data) then @panic("the remainder of a division by 0.0 is not a number") else if @builtin.Build.nan_checks and is_endless(lhs.data) and is_number(rhs) then @panic("the remainder of infinity is not a number") else @f_mod_32(lhs.data, rhs) }
 
     @less_than: function (lhs: Float32, rhs: @fbit32) Bool => @f_less_than_32(lhs.data, rhs)
     @greater_than: function (lhs: Float32, rhs: @fbit32) Bool => @f_greater_than_32(lhs.data, rhs)
@@ -100,11 +130,16 @@ Float32: structure {
     @greater_than_or_equal: function (lhs: Float32, rhs: @fbit32) Bool => @f_greater_than_or_equal_32(lhs.data, rhs)
     @eql: function (lhs: Float32, rhs: @fbit32) Bool => @f_less_than_or_equal_32(lhs.data, rhs) and @f_greater_than_or_equal_32(lhs.data, rhs)
 
-    @add: function (lhs: @fbit32, rhs: Float32) Float32 => Float32 { data = @f_add_32(lhs, rhs.data) }
-    @sub: function (lhs: @fbit32, rhs: Float32) Float32 => Float32 { data = @f_sub_32(lhs, rhs.data) }
-    @mul: function (lhs: @fbit32, rhs: Float32) Float32 => Float32 { data = @f_mul_32(lhs, rhs.data) }
-    @div: function (lhs: @fbit32, rhs: Float32) Float32 => Float32 { data = @f_div_32(lhs, rhs.data) }
-    @mod: function (lhs: @fbit32, rhs: Float32) Float32 => Float32 { data = @f_mod_32(lhs, rhs.data) }
+    @add: function (lhs: @fbit32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_sum(lhs, rhs.data) then @panic("infinity - infinity is not a number") else @f_add_32(lhs, rhs.data) }
+    @sub: function (lhs: @fbit32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_sum(lhs, @f_negate_32(rhs.data)) then @panic("infinity - infinity is not a number") else @f_sub_32(lhs, rhs.data) }
+    @mul: function (lhs: @fbit32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and has_no_product(lhs, rhs.data) then @panic("0.0 * infinity is not a number") else @f_mul_32(lhs, rhs.data) }
+    @div: function (lhs: @fbit32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_nothing(lhs) and is_nothing(rhs.data) then @panic("0.0 / 0.0 is not a number") else if @builtin.Build.nan_checks and is_endless(lhs) and is_endless(rhs.data) then @panic("infinity / infinity is not a number") else @f_div_32(lhs, rhs.data) }
+    @mod: function (lhs: @fbit32, rhs: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_nothing(rhs.data) and is_number(lhs) then @panic("the remainder of a division by 0.0 is not a number") else if @builtin.Build.nan_checks and is_endless(lhs) and is_number(rhs.data) then @panic("the remainder of infinity is not a number") else @f_mod_32(lhs, rhs.data) }
 
     @less_than: function (lhs: @fbit32, rhs: Float32) Bool => @f_less_than_32(lhs, rhs.data)
     @greater_than: function (lhs: @fbit32, rhs: Float32) Bool => @f_greater_than_32(lhs, rhs.data)
@@ -165,13 +200,16 @@ Float32: structure {
     round_even: function (self: Float32) Float32 => Float32 { data = @f_round_even_32(self.data) }
 
     /// Fractional part of `self` (`self - self.trunc()`).
-    fract: function (self: Float32) Float32 => Float32 { data = @f_sub_32(self.data, @f_trunc_32(self.data)) }
+    fract: function (self: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_endless(self.data) then @panic("infinity has no fractional part") else @f_sub_32(self.data, @f_trunc_32(self.data)) }
 
     /// `√x`, correctly rounded (`NaN` when `x < -0.0`).
-    sqrt: function (x: Float32) Float32 => Float32 { data = @f_sqrt_32(x.data) }
+    sqrt: function (x: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and @f_less_than_32(x.data, 0.0) then @panic("the square root of a negative number is not a number") else @f_sqrt_32(x.data) }
 
     /// `self * b + c` rounded once (fused multiply-add).
-    multiply_add: function (self: Float32, b: Float32, c: Float32) Float32 => Float32 { data = @f_multiply_add_32(self.data, b.data, c.data) }
+    multiply_add: function (self: Float32, b: Float32, c: Float32) Float32 =>
+        Float32 { data = if @builtin.Build.nan_checks and is_number(c.data) and has_no_product(self.data, b.data) then @panic("0.0 * infinity is not a number") else if @builtin.Build.nan_checks and has_no_fused_sum(self.data, b.data, c.data) then @panic("infinity - infinity is not a number") else @f_multiply_add_32(self.data, b.data, c.data) }
 
     /// IEEE 754 `minimum`: propagates `NaN` and orders `-0.0 < +0.0`.
     min: function (self: Float32, other: Float32) Float32 => Float32 { data = @f_min_32(self.data, other.data) }
@@ -216,7 +254,7 @@ Float32: structure {
 
     /// Unit in the last place of `self` (`NaN` for `±∞` and `NaN`).
     ulp: function (self: Float32) Float32 =>
-        if not self.is_finite() then Float32.NAN else if @i_less_than_u_32(@bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF), 0x00800000) then Float32.MIN_SUBNORMAL else if @bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF) == 0x7F7FFFFF then Float32 { data = @f_sub_32(Float32.MAX.data, @bits_to_fbit_32(@i_sub_32(0x7F7FFFFF, 0x1))) } else Float32 { data = @f_sub_32(@bits_to_fbit_32(@i_add_32(@bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF), 0x1)), @bits_to_fbit_32(@bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF))) }
+        if @builtin.Build.nan_checks and self.is_infinite() then @panic("infinity has no unit in the last place") else if not self.is_finite() then Float32.NAN else if @i_less_than_u_32(@bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF), 0x00800000) then Float32.MIN_SUBNORMAL else if @bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF) == 0x7F7FFFFF then Float32 { data = @f_sub_32(Float32.MAX.data, @bits_to_fbit_32(@i_sub_32(0x7F7FFFFF, 0x1))) } else Float32 { data = @f_sub_32(@bits_to_fbit_32(@i_add_32(@bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF), 0x1)), @bits_to_fbit_32(@bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF))) }
 
     /// The unbiased exponent field of `self` (`((bits >> MANTISSA_BITS) & mask) - 127`).
     exponent: function (self: Float32) Int32 => (@bit_and_32(@bit_shift_right_u_32(@fbit_to_bits_32(self.data), 0x17), 0xFF) as Uint32).to_int32_wrapping() - 127
@@ -359,7 +397,7 @@ Float32: structure {
 
     /// It, moved `step` closer to `target`, and never past it.
     move_toward: function (self: Float32, target: Float32, step: Float32) Float32 =>
-        if (target - self).abs() <= step then target else self + step.copy_sign(target - self)
+        if self == target or (target - self).abs() <= step then target else self + step.copy_sign(target - self)
 
     /// It, brought to between `low` and before `high` by going round, as a clock does:
     /// between 0 and 360, 370 is 10. Panics unless `low` is less than `high`.
@@ -457,6 +495,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.ln_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.ln({x}) is not a number")
+            }
         }
     }
 
@@ -469,6 +511,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.log2_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.log2({x}) is not a number")
+            }
         }
     }
 
@@ -481,6 +527,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.log10_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.log10({x}) is not a number")
+            }
         }
     }
 
@@ -493,6 +543,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.ln_1p_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.ln_1p({x}) is not a number")
+            }
         }
     }
 
@@ -529,6 +583,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.gamma_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.gamma({x}) is not a number")
+            }
         }
     }
 
@@ -601,6 +659,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.acosh_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.acosh({x}) is not a number")
+            }
         }
     }
 
@@ -613,6 +675,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.atanh_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.atanh({x}) is not a number")
+            }
         }
     }
 
@@ -637,6 +703,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.asin_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.asin({x}) is not a number")
+            }
         }
     }
 
@@ -649,6 +719,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.acos_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.acos({x}) is not a number")
+            }
         }
     }
 
@@ -661,6 +735,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.sin_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.sin({x}) is not a number")
+            }
         }
     }
 
@@ -673,6 +751,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.cos_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.cos({x}) is not a number")
+            }
         }
     }
 
@@ -685,6 +767,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.tan_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.tan({x}) is not a number")
+            }
         }
     }
 
@@ -697,6 +783,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.sin_pi_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.sin_pi({x}) is not a number")
+            }
         }
     }
 
@@ -709,6 +799,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.cos_pi_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.cos_pi({x}) is not a number")
+            }
         }
     }
 
@@ -721,6 +815,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.tan_pi_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.tan_pi({x}) is not a number")
+            }
         }
     }
 
@@ -734,6 +832,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.log_slow(x as Float64, base as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan() or base.is_nan()) {
+                @panic($"Float32.log({x}, {base}) is not a number")
+            }
         }
     }
 
@@ -750,6 +852,10 @@ Float32: structure {
             @unlikely()
             sine = Float32.sin_slow(x as Float64)
             cosine = Float32.cos_slow(x as Float64)
+
+            if @builtin.Build.nan_checks and sine.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.sin_cos({x}) is not a number")
+            }
         }
     }
 
@@ -779,6 +885,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.pow_slow(x as Float64, y as Float64)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan() or y.is_nan()) {
+                @panic($"Float32.pow({x}, {y}) is not a number")
+            }
         }
     }
 
@@ -828,6 +938,10 @@ Float32: structure {
         if r.is_nan() {
             @unlikely()
             r = Float32.root_slow(x as Float64, n)
+
+            if @builtin.Build.nan_checks and r.is_nan() and not (x.is_nan()) {
+                @panic($"Float32.root({x}, {n}) is not a number")
+            }
         }
     }
 
@@ -855,6 +969,16 @@ Float32: structure {
         ln_slow: function (x: Float64) r: Float32 {
             s: Scaled = ln_kernel(x)
             r = if s.sure32() then s.round32() else mp_round32(ln_accurate(x))
+        }
+
+        // For `Float32x4`, whose lanes are never checked.
+        ln_unchecked: function (x: Float32) r: Float32 {
+            r = quick32(single_ln(x as Float64))
+
+            if r.is_nan() {
+                @unlikely()
+                r = Float32.ln_slow(x as Float64)
+            }
         }
 
         log2_slow: function (x: Float64) r: Float32 {
@@ -920,9 +1044,29 @@ Float32: structure {
             r = if s.sure32() then s.round32() else mp_round32(asin_accurate(x))
         }
 
+        // For `Float32x4`, whose lanes are never checked.
+        asin_unchecked: function (x: Float32) r: Float32 {
+            r = quick32(single_asin(x as Float64))
+
+            if r.is_nan() {
+                @unlikely()
+                r = Float32.asin_slow(x as Float64)
+            }
+        }
+
         acos_slow: function (x: Float64) r: Float32 {
             s: Scaled = acos_kernel(x)
             r = if s.sure32() then s.round32() else mp_round32(acos_accurate(x))
+        }
+
+        // For `Float32x4`, whose lanes are never checked.
+        acos_unchecked: function (x: Float32) r: Float32 {
+            r = quick32(single_acos(x as Float64))
+
+            if r.is_nan() {
+                @unlikely()
+                r = Float32.acos_slow(x as Float64)
+            }
         }
 
         sin_slow: function (x: Float64) r: Float32 {
@@ -930,14 +1074,44 @@ Float32: structure {
             r = if s.sure32() then s.round32() else mp_round32(sin_accurate(x))
         }
 
+        // For `Float32x4`, whose lanes are never checked.
+        sin_unchecked: function (x: Float32) r: Float32 {
+            r = quick32(single_sin(x as Float64))
+
+            if r.is_nan() {
+                @unlikely()
+                r = Float32.sin_slow(x as Float64)
+            }
+        }
+
         cos_slow: function (x: Float64) r: Float32 {
             s: Scaled = cos_kernel(x)
             r = if s.sure32() then s.round32() else mp_round32(cos_accurate(x))
         }
 
+        // For `Float32x4`, whose lanes are never checked.
+        cos_unchecked: function (x: Float32) r: Float32 {
+            r = quick32(single_cos(x as Float64))
+
+            if r.is_nan() {
+                @unlikely()
+                r = Float32.cos_slow(x as Float64)
+            }
+        }
+
         tan_slow: function (x: Float64) r: Float32 {
             s: Scaled = tan_kernel(x)
             r = if s.sure32() then s.round32() else mp_round32(tan_accurate(x))
+        }
+
+        // For `Float32x4`, whose lanes are never checked.
+        tan_unchecked: function (x: Float32) r: Float32 {
+            r = quick32(single_tan(x as Float64))
+
+            if r.is_nan() {
+                @unlikely()
+                r = Float32.tan_slow(x as Float64)
+            }
         }
 
         sin_pi_slow: function (x: Float64) r: Float32 {
@@ -968,6 +1142,16 @@ Float32: structure {
         pow_slow: function (x: Float64, y: Float64) r: Float32 {
             s: Scaled = pow_kernel(x, y)
             r = if s.sure32() then s.round32() else mp_round32(pow_accurate(x, y))
+        }
+
+        // For `Float32x4`, whose lanes are never checked.
+        pow_unchecked: function (x: Float32, y: Float32) r: Float32 {
+            r = quick32(single_pow(x as Float64, y as Float64))
+
+            if r.is_nan() {
+                @unlikely()
+                r = Float32.pow_slow(x as Float64, y as Float64)
+            }
         }
 
         pow_int_slow: function (x: Float64, n: Int32) r: Float32 {

@@ -264,6 +264,10 @@ pub struct Config {
     /// but `release-unsafe`
     /// ([`Config::checks_overflow`]).
     pub overflow_checks: Option<bool>,
+    /// Whether a calculation that makes a NaN from numbers panics, which
+    /// `@builtin.Build.nan_checks` says: by default, in Debug alone
+    /// ([`Config::checks_nan`]).
+    pub nan_checks: Option<bool>,
     /// Whether every function keeps where its caller is
     /// (`build.frame-pointers`), which `@builtin.Build.frame_pointers` says.
     pub frame_pointers: bool,
@@ -383,6 +387,12 @@ impl Config {
         self.overflow_checks
             .unwrap_or(self.optimize.checks_overflow())
     }
+
+    /// Whether this build's calculations panic when they make a NaN.
+    #[must_use]
+    pub fn checks_nan(&self) -> bool {
+        self.nan_checks.unwrap_or(self.optimize.checks_nan())
+    }
 }
 
 impl Default for Config {
@@ -395,6 +405,7 @@ impl Default for Config {
             opts: Opts::default(),
             optimize: OptimizeMode::default(),
             overflow_checks: None,
+            nan_checks: None,
             frame_pointers: false,
             cpu: Cpu::default(),
             entry: Entry::CMain,
@@ -719,11 +730,16 @@ impl Session {
             entry: self.config.entry,
             mode: self.config.optimize,
             overflow_checks: self.config.checks_overflow(),
+            nan_checks: self.config.checks_nan(),
             frame_pointers: self.config.frame_pointers,
             fingerprint: builtin::fingerprint(
                 (self.config.target, self.config.cpu),
                 self.config.entry,
-                (self.config.optimize, self.config.checks_overflow()),
+                (
+                    self.config.optimize,
+                    self.config.checks_overflow(),
+                    self.config.checks_nan(),
+                ),
                 &project,
                 &self.source_map,
             ),
@@ -1335,6 +1351,7 @@ mod tests {
             entry,
             mode,
             overflow_checks: mode.checks_overflow(),
+            nan_checks: mode.checks_nan(),
             frame_pointers: false,
             fingerprint: 0x1234,
             export_count: 2,
@@ -1361,6 +1378,7 @@ mod tests {
         assert!(features.contains("neon: @bit8 => 0x0\n"), "{features}");
         assert!(build.contains("mode: Mode => .Release\n"), "{build}");
         assert!(build.contains("overflow_checks: @bit8 => 0x1\n"), "{build}");
+        assert!(build.contains("nan_checks: @bit8 => 0x0\n"), "{build}");
         assert!(build.contains("fingerprint: @bit64 => 0x1234\n"), "{build}");
         assert!(
             build.contains("export_count: @bit_native => 0x2\n"),
@@ -1380,6 +1398,7 @@ mod tests {
         assert!(target.contains("libc: @bit8 => 0x1\n"), "{target}");
         assert!(build.contains("mode: Mode => .Debug\n"), "{build}");
         assert!(build.contains("overflow_checks: @bit8 => 0x1\n"), "{build}");
+        assert!(build.contains("nan_checks: @bit8 => 0x1\n"), "{build}");
 
         let [_, (_, target), _, _] = builtin::sources(facts(
             "x86_64-unknown-linux-gnu",
@@ -2608,6 +2627,7 @@ main: function () nothing {
             entry: session.config.entry,
             mode: session.config.optimize,
             overflow_checks: true,
+            nan_checks: true,
             frame_pointers: false,
             fingerprint: 0,
             export_count: 0,

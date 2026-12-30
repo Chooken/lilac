@@ -1,0 +1,12 @@
+// expect-error: E085
+// expect-stderr: error[E085]: infinity - infinity is not a number
+// expect-stderr: error[E085]: the square root of a negative number is not a number
+// A constant that would be a NaN is refused where it's written.
+
+using Standard
+
+GAP: Float = Float.INFINITY - Float.INFINITY
+
+main: function () nothing {
+    _side: Float = Float.sqrt(-2.0)
+}

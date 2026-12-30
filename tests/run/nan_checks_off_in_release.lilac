@@ -1,0 +1,17 @@
+// build-arg: --mode=release
+// expect-stdout: nan nan nan nan
+// expect-stdout: 0
+// Only Debug refuses a calculation that has no answer: here each gives a NaN, as IEEE 754 says.
+
+using Standard
+using Standard.Io
+
+nothing_much: Float = 0.0
+negative: Float = -1.0
+
+main: function () nothing {
+    infinity: Float = 1.0 / nothing_much
+    print_line($"{nothing_much / nothing_much} {infinity - infinity} {Float.sqrt(negative)} {Float.ln(negative)}")
+    checks: Uint8 = @builtin.Build.nan_checks
+    print_line($"{checks}")
+}

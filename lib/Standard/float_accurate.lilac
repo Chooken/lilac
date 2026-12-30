@@ -104,13 +104,13 @@ private {
         l = mp_ln(mp_add(mp_one(), u))
     }
 
-    exp_accurate: function (x: Float64) Mp => mp_exp(mp_of_float(x))
+    exp_accurate: function (x: PlainFloat) Mp => mp_exp(mp_of_float(x))
 
-    exp2_accurate: function (x: Float64) Mp => mp_exp(mp_mul(mp_of_float(x), mp_ln_2()))
+    exp2_accurate: function (x: PlainFloat) Mp => mp_exp(mp_mul(mp_of_float(x), mp_ln_2()))
 
-    exp10_accurate: function (x: Float64) Mp => mp_exp(mp_mul(mp_of_float(x), mp_ln_10()))
+    exp10_accurate: function (x: PlainFloat) Mp => mp_exp(mp_mul(mp_of_float(x), mp_ln_10()))
 
-    exp_m1_accurate: function (x: Float64) r: Mp {
+    exp_m1_accurate: function (x: PlainFloat) r: Mp {
         y: Mp = mp_of_float(x)
         if x.abs() < 0.5 {
             r = mp_exp_m1_small(y)
@@ -119,15 +119,15 @@ private {
         }
     }
 
-    ln_accurate: function (x: Float64) Mp => mp_ln(mp_of_float(x))
+    ln_accurate: function (x: PlainFloat) Mp => mp_ln(mp_of_float(x))
 
-    log2_accurate: function (x: Float64) Mp => mp_div(mp_ln(mp_of_float(x)), mp_ln_2())
+    log2_accurate: function (x: PlainFloat) Mp => mp_div(mp_ln(mp_of_float(x)), mp_ln_2())
 
-    log10_accurate: function (x: Float64) Mp => mp_div(mp_ln(mp_of_float(x)), mp_ln_10())
+    log10_accurate: function (x: PlainFloat) Mp => mp_div(mp_ln(mp_of_float(x)), mp_ln_10())
 
-    ln_1p_accurate: function (x: Float64) Mp => mp_ln_1p(mp_of_float(x))
+    ln_1p_accurate: function (x: PlainFloat) Mp => mp_ln_1p(mp_of_float(x))
 
-    log_base_accurate: function (x: Float64, base: Float64) Mp =>
+    log_base_accurate: function (x: PlainFloat, base: PlainFloat) Mp =>
         mp_div(mp_ln(mp_of_float(x)), mp_ln(mp_of_float(base)))
 
     // ---- trigonometry ----------------------------------------------------------
@@ -142,8 +142,8 @@ private {
     /// `|x|` reduced by Payne-Hanek: `|x| = M 2^E` times nine words of
     /// `2 / pi` from the first one that can matter (the words before give
     /// multiples of 4), which leaves at least 575 bits of fraction.
-    mp_reduce: function (x: Float64) res: MpAngle {
-        a: Float64 = x.abs()
+    mp_reduce: function (x: PlainFloat) res: MpAngle {
+        a: PlainFloat = x.abs()
         if a < 0.7853981633974483 {
             res = MpAngle { quadrant = 0, angle = mp_of_float(a) }
             return
@@ -190,11 +190,11 @@ private {
     }
 
     /// `x pi` reduced exactly: `|x| = n / 2 + u` with `|u| <= 1/4`.
-    mp_reduce_pi: function (x: Float64) res: MpAngle {
-        a: Float64 = x.abs()
-        t: Float64 = a % 2.0
-        q: Float64 = (t * 2.0).floor()
-        u: Float64 = t - q * 0.5
+    mp_reduce_pi: function (x: PlainFloat) res: MpAngle {
+        a: PlainFloat = x.abs()
+        t: PlainFloat = a % 2.0
+        q: PlainFloat = (t * 2.0).floor()
+        u: PlainFloat = t - q * 0.5
         if u > 0.25 {
             q = q + 1.0
             u = u - 0.5
@@ -281,19 +281,19 @@ private {
     }
 
     /// `v`, negated when `x` is negative.
-    mp_odd: function (v: Mp, x: Float64) Mp => if x.sign_bit() then mp_neg(v) else v
+    mp_odd: function (v: Mp, x: PlainFloat) Mp => if x.sign_bit() then mp_neg(v) else v
 
-    sin_accurate: function (x: Float64) Mp => mp_odd(mp_sin_of(mp_reduce(x)), x)
+    sin_accurate: function (x: PlainFloat) Mp => mp_odd(mp_sin_of(mp_reduce(x)), x)
 
-    cos_accurate: function (x: Float64) Mp => mp_cos_of(mp_reduce(x))
+    cos_accurate: function (x: PlainFloat) Mp => mp_cos_of(mp_reduce(x))
 
-    tan_accurate: function (x: Float64) Mp => mp_odd(mp_tan_of(mp_reduce(x)), x)
+    tan_accurate: function (x: PlainFloat) Mp => mp_odd(mp_tan_of(mp_reduce(x)), x)
 
-    sin_pi_accurate: function (x: Float64) Mp => mp_odd(mp_sin_of(mp_reduce_pi(x)), x)
+    sin_pi_accurate: function (x: PlainFloat) Mp => mp_odd(mp_sin_of(mp_reduce_pi(x)), x)
 
-    cos_pi_accurate: function (x: Float64) Mp => mp_cos_of(mp_reduce_pi(x))
+    cos_pi_accurate: function (x: PlainFloat) Mp => mp_cos_of(mp_reduce_pi(x))
 
-    tan_pi_accurate: function (x: Float64) Mp => mp_odd(mp_tan_of(mp_reduce_pi(x)), x)
+    tan_pi_accurate: function (x: PlainFloat) Mp => mp_odd(mp_tan_of(mp_reduce_pi(x)), x)
 
     // ---- inverse trigonometry ------------------------------------------------------
 
@@ -340,9 +340,9 @@ private {
         }
     }
 
-    atan_accurate: function (x: Float64) Mp => mp_atan(mp_of_float(x))
+    atan_accurate: function (x: PlainFloat) Mp => mp_atan(mp_of_float(x))
 
-    asin_accurate: function (x: Float64) r: Mp {
+    asin_accurate: function (x: PlainFloat) r: Mp {
         if x.abs() == 1.0 {
             r = mp_odd(mp_pi_2(), x)
             return
@@ -352,7 +352,7 @@ private {
         r = mp_atan(mp_div(v, mp_sqrt(mp_mul(mp_sub(one, v), mp_add(one, v)))))
     }
 
-    acos_accurate: function (x: Float64) r: Mp {
+    acos_accurate: function (x: PlainFloat) r: Mp {
         if x == -1.0 {
             r = mp_pi()
             return
@@ -363,7 +363,7 @@ private {
     }
 
     /// `atan2(y, x)` for finite `y` and `x`, not both zero.
-    atan2_accurate: function (y: Float64, x: Float64) r: Mp {
+    atan2_accurate: function (y: PlainFloat, x: PlainFloat) r: Mp {
         if x.is_zero() {
             r = mp_odd(mp_pi_2(), y)
             return
@@ -385,7 +385,7 @@ private {
 
     // ---- hyperbolic functions -------------------------------------------------------
 
-    sinh_accurate: function (x: Float64) r: Mp {
+    sinh_accurate: function (x: PlainFloat) r: Mp {
         v: Mp = mp_of_float(x)
         if x.abs() < 0.5 {
             r = mp_scale(mp_sub(mp_exp_m1_small(v), mp_exp_m1_small(mp_neg(v))), -1)
@@ -395,12 +395,12 @@ private {
         r = mp_scale(mp_sub(e, mp_div(mp_one(), e)), -1)
     }
 
-    cosh_accurate: function (x: Float64) r: Mp {
+    cosh_accurate: function (x: PlainFloat) r: Mp {
         e: Mp = mp_exp(mp_of_float(x))
         r = mp_scale(mp_add(e, mp_div(mp_one(), e)), -1)
     }
 
-    tanh_accurate: function (x: Float64) r: Mp {
+    tanh_accurate: function (x: PlainFloat) r: Mp {
         two_x: Mp = mp_of_float(x.abs() * 2.0)
         if x.abs() < 0.25 {
             e: Mp = mp_exp_m1_small(two_x)
@@ -412,7 +412,7 @@ private {
         r = mp_odd(r, x)
     }
 
-    asinh_accurate: function (x: Float64) r: Mp {
+    asinh_accurate: function (x: PlainFloat) r: Mp {
         one: Mp = mp_one()
         v: Mp = mp_abs(mp_of_float(x))
         v2: Mp = mp_sqr(v)
@@ -420,14 +420,14 @@ private {
         r = mp_odd(r, x)
     }
 
-    acosh_accurate: function (x: Float64) r: Mp {
+    acosh_accurate: function (x: PlainFloat) r: Mp {
         one: Mp = mp_one()
         v: Mp = mp_of_float(x)
         below: Mp = mp_sub(v, one)
         r = mp_ln_1p(mp_add(below, mp_sqrt(mp_mul(below, mp_add(v, one)))))
     }
 
-    atanh_accurate: function (x: Float64) r: Mp {
+    atanh_accurate: function (x: PlainFloat) r: Mp {
         v: Mp = mp_of_float(x)
         r = mp_scale(mp_ln_1p(mp_div(mp_scale(v, 1), mp_sub(mp_one(), v))), -1)
     }
@@ -436,22 +436,22 @@ private {
 
     /// `x^y` for a finite nonzero result: `e^(y ln |x|)`, negative for a
     /// negative `x` and an odd integer `y`.
-    pow_accurate: function (x: Float64, y: Float64) r: Mp {
+    pow_accurate: function (x: PlainFloat, y: PlainFloat) r: Mp {
         r = mp_exp(mp_mul(mp_of_float(y), mp_ln(mp_of_float(x.abs()))))
         if x < 0.0 and (y * 0.5).floor() != y * 0.5 {
             r = mp_neg(r)
         }
     }
 
-    cbrt_accurate: function (x: Float64) Mp =>
+    cbrt_accurate: function (x: PlainFloat) Mp =>
         mp_odd(mp_exp(mp_div_small(mp_ln(mp_of_float(x.abs())), 0x3)), x)
 
-    hypot_accurate: function (x: Float64, y: Float64) Mp =>
+    hypot_accurate: function (x: PlainFloat, y: PlainFloat) Mp =>
         mp_sqrt(mp_add(mp_sqr(mp_of_float(x)), mp_sqr(mp_of_float(y))))
 
     /// The `n`-th root, `n` nonzero: `e^(ln |x| / n)`, negative for a
     /// negative `x` (`n` is odd then).
-    root_accurate: function (x: Float64, n: Int32) r: Mp {
+    root_accurate: function (x: PlainFloat, n: Int32) r: Mp {
         k: Int = n
         l: Mp = mp_ln(mp_of_float(x.abs()))
         if k < 0 {

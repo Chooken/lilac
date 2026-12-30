@@ -1,4 +1,4 @@
-// Float `%` is C's `fmod`, exact, with no C library: the backend defines
+// `@f_mod_*`, which float `%` is, is C's `fmod`, exact, with no C library: the backend defines
 // it (math plan phase 0). The quotient truncates, so the result has the
 // dividend's sign; zero or NaN divisors and infinite dividends give NaN,
 // and a dividend smaller than the divisor comes back unchanged. Each
@@ -14,17 +14,11 @@ check: function (ok: @bit8, code: @bit32) nothing {
 }
 
 remainder64: function (x: @bit64, y: @bit64) bits: @bit64 {
-    left: Float64 = @bits_to_fbit_64(x)
-    right: Float64 = @bits_to_fbit_64(y)
-    result: @fbit64 = left % right
-    bits = @fbit_to_bits_64(result)
+    bits = @fbit_to_bits_64(@f_mod_64(@bits_to_fbit_64(x), @bits_to_fbit_64(y)))
 }
 
 remainder32: function (x: @bit32, y: @bit32) bits: @bit32 {
-    left: Float32 = @bits_to_fbit_32(x)
-    right: Float32 = @bits_to_fbit_32(y)
-    result: @fbit32 = left % right
-    bits = @fbit_to_bits_32(result)
+    bits = @fbit_to_bits_32(@f_mod_32(@bits_to_fbit_32(x), @bits_to_fbit_32(y)))
 }
 
 remainder16: function (x: @bit16, y: @bit16) bits: @bit16 {
