@@ -216,6 +216,50 @@ fn it_says_where_the_time_went() {
     expect_all(&said, &["and ended with code 3", "mix"]);
 }
 
+/// The recorder has threads of its own from the beginning on, and samples may be
+/// asked for in `main`. Neither uses a global of the program's, so it may still
+/// set one before it starts a thread.
+#[test]
+fn threads_of_the_recorder_are_none_of_the_programs() {
+    let code = r#"using Standard
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Threads
+
+rounds: Int = 0
+
+Worker: structure {
+    sum: Int
+
+    run: function (self) nothing {
+        self.sum = rounds
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 100
+
+    if Process.arguments().get_count() > 5 {
+        recording: Profiling.Recording = Profiling.start_with(options)
+        print_line($"{recording.report()}")
+    }
+
+    rounds = 7
+    thread: Thread[Worker] = .start(Worker { sum = 0 })
+    print_line($"sum {thread.join().sum}")
+}
+"#;
+    let Some(project) = Project::new("globals", code) else {
+        return;
+    };
+    let out = project.profile(&["-q"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    expect_all(&said, &["sum 7", "sample ran for "]);
+}
+
 /// A program that is built as ever has nothing of all that.
 #[test]
 fn an_ordinary_program_records_nothing() {

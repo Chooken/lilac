@@ -191,7 +191,15 @@ private {
 
         @atomic_store_release_32(ref sampler_goes_on as ref unknown as ref @bit32, 0x1)
 
-        match Os.spawn(ref look_at_threads, @address_to_ptr(0x0)) {
+        // It runs nothing of the program's and uses none of its globals. The check of globals would take it for
+        // one that may, and refuse a program that sets a global after this and then starts a thread.
+        started: Result[Os.Thread, Os.Error] = Os.unsafe_spawn_in_turn(
+            ref look_at_threads,
+            @address_to_ptr(0x0),
+            Os.default_stack_size
+        )
+
+        match started {
             .Ok -> worker: Os.Thread {
                 sampler().worker = worker
             }
