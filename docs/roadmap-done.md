@@ -3024,7 +3024,7 @@ and what is left off it: `docs/files-tests-read-plan.md`, "Other libraries".
 - **Waffle**, on a copy with 514 tests: 208 always ran, and 151 do now, so 363 are skipped and not 306. **The time is about the same**, 77 to 109 s on a computer that others used too, against 59 to 110 s before: 58 of
   those left start SDL with a window or a graphics card, and they are the slow ones.
 - **What would help next in Waffle** is on its side: `Io.rename` and `Io.list_folder` for the 10 tests that call SDL's own, past any wrapper.
-- **Checked** with 12 edits against a run of every test each time, among them another shared library in the place of the first (`tests/files_tests_read.rs`), and in Waffle with a damaged font: the same 13 tests failed as with `--all`.
+- **Checked** with 13 edits against a run of every test each time, among them another shared library in the place of the first (`tests/files_tests_read.rs`), and in Waffle with a damaged font: the same 13 tests failed as with `--all`.
 
 ## Stage 25: Less copying, and the rest of the review
 
