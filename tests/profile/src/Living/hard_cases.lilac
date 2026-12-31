@@ -391,13 +391,13 @@ test "who waits, who allocates and how much each thread worked come too" {
     expect_equal(kept.get_count(), 200)
 }
 
-/// Whether the sleep of 30 milliseconds came. Two clocks tell when it began and how long it was, and those
-/// go a few millionths apart.
+/// Whether the sleep of 30 milliseconds came. It ends by the system's clock and is measured by the processor's
+/// counter, and the system's goes some hundredths slower or quicker while it is set right.
 has_slept: function (profile: readonly LiveProfile) slept: Bool {
     slept = false
 
     profile.timeline(0, Int.MAX).waits.view().for_each((wait) {
-        slept = slept or wait.kind == .Sleep and wait.length >= 29990000
+        slept = slept or wait.kind == .Sleep and wait.length >= 30000000 / 20 * 19
     })
 }
 

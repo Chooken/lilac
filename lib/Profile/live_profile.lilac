@@ -219,7 +219,7 @@ LiveProfile: structure {
     /// The parts of all threads since the recording began, those that go on with what they took until now. Tracks that
     /// are no threads are only in [timeline].
     parts: function (self: readonly LiveProfile) PartTree =>
-        self.sums.tree(self.logs, self.length(), self.sections.names)
+        self.sums.tree(self.logs, self.sections.clock, self.sections.names)
 
     /// Everything from the moment `start` until `end`, in nanoseconds since the recording began. A part that began
     /// before is cut off there. Where records are gone already it begins with the oldest that are left.

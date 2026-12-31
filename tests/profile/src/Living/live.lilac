@@ -1,6 +1,7 @@
 // A program that is watched while it runs. Here it watches itself, through the pipe that another one would open.
 
 using Standard
+using Standard.Bytes
 using Standard.Collections
 using Standard.Os as Os
 using Standard.Profiling as Profiling
@@ -94,9 +95,7 @@ expect_same: function (ours: String, theirs: String) nothing {
     expect_equal(ours, theirs)
 }
 
-/// That both have the same parts equally often, and as long but for a thousandth. What is summed up while
-/// one watches goes by what was known then of how long the counter's ticks are, which gets better
-/// with time.
+/// That both have the same parts equally often, and as long but for what each part was rounded by.
 expect_alike: function (ours: readonly PartTree, theirs: readonly PartTree) nothing {
     expect_equal(ours.nodes.get_count(), theirs.nodes.get_count())
 
@@ -107,13 +106,95 @@ expect_alike: function (ours: readonly PartTree, theirs: readonly PartTree) noth
         expect_equal(our.name, their.name)
         expect_equal(our.depth, their.depth)
         expect_equal(our.count, their.count)
-        expect(is_near(our.total, their.total) and is_near(our.own, their.own))
+        expect_with(
+            is_near(our.total, their.total) and is_near(our.own, their.own),
+            $"{our.name} has {our.total} and {our.own}, and should have {their.total} and {their.own}"
+        )
         index += 1
     }
 }
 
-/// Whether two times are the same but for a thousandth and a microsecond.
-is_near: function (ours: Int, theirs: Int) Bool => (ours - theirs).abs() <= theirs / 1000 + 1000
+/// Whether two times are the same but for a microsecond.
+is_near: function (ours: Int, theirs: Int) Bool => (ours - theirs).abs() <= 1000
+
+// The system sets its clock right while a program runs, by letting it go slower or quicker for a while. So how long a
+// tick of the processor's counter is can turn out a little different with each look. What was summed up before
+// kept the old length once, and a file's reader takes the last one for all.
+test "parts of all looks go by the length of a tick that is known last" {
+    _recording: Profiling.Recording = Profiling.start()
+
+    view: Profiling.OwnView = Profiling.OwnView.open() else {
+        @panic("no view")
+    }
+
+    all: List[Byte] = List[Byte].new()
+    outer: Profiling.Part = Profiling.measure("outer")
+
+    look: Int = 0
+    loop if look < 4 {
+        inner: Profiling.Part = Profiling.measure("inner")
+        work_for(5)
+        inner.end()
+
+        if look == 2 {
+            outer.end()
+            // This one goes on at the end.
+            outer = Profiling.measure("outer")
+        }
+
+        bytes: List[Byte] = view.read() else {
+            @panic("it is over already")
+        }
+
+        // Each length but the last is wrong, and each in another way.
+        if look < 3 {
+            bytes = with_longer_ticks(bytes, look == 0, 1.02 - 0.01 * look as Float)
+        }
+
+        all.add_view(bytes.view())
+        look += 1
+    }
+
+    outer.end()
+    profile: LiveProfile = LiveProfile.new()
+    profile.add(all.view()) else -> error: ProfileError {
+        @panic($"{error}")
+    }
+
+    saved: SavedProfile = SavedProfile.of_bytes(all) else -> error: ProfileError {
+        @panic($"{error}")
+    }
+
+    expect_equal(count_of(profile, "inner"), 4)
+    expect_equal(count_of(profile, "outer"), 2)
+    expect_alike(profile.parts(), PartTree.of(saved.timeline))
+}
+
+/// What a view gave for one look, with the length of a tick times `factor`. The first one has the head of a
+/// profile before its sections.
+with_longer_ticks: function (bytes: List[Byte], is_first: Bool, factor: Float) other: List[Byte] {
+    other = bytes
+    changed: Int = 0
+
+    sections_from(bytes, if is_first then 12 else 0).view().for_each((section) {
+        if section.kind == 2 {
+            // Behind the moment when the recording began, by two clocks.
+            at: Int = section.start + 5 + 16
+
+            input: ByteReader = ByteReader.of(bytes.view_range(Range.of(at, at + 8)))
+            length: Float = input.float64() else {
+                @panic("no length")
+            }
+
+            writer: ByteWriter = ByteWriter.new()
+            writer.float64(length * factor)
+            other.replace_range(Range.of(at, at + 8), writer.bytes.get_unsafe_slice())
+            changed += 1
+        }
+    })
+
+    expect_equal(changed, 1)
+}
 
 test "a window can ask for a stretch of what is watched, and for one thread" {
     _live: Profiling.LiveAccess = Profiling.allow_live()
@@ -146,8 +227,8 @@ test "a window can ask for a stretch of what is watched, and for one thread" {
         worked: Int = work.times.worked
 
         // When a sample was is said by the processor's counter, and how long it stands for by the system's
-        // clock. Those two go a few millionths apart.
-        expect_with(worked > 0 and worked <= 250000000 + 250000, $"{worked}")
+        // clock. That one goes some hundredths slower or quicker while the system sets it right.
+        expect_with(worked > 0 and worked <= 250000000 / 20 * 21, $"{worked}")
 
         // The profile's own way to ask, for all threads.
         times: FunctionTimes = profile.functions_between(began, began + 250000000, "")

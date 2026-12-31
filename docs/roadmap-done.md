@@ -3753,6 +3753,7 @@ memory. `--live=game` watches one that runs already. For viewers `Profile` has `
 - **How late it is:** a tenth of a second at most, when both have a core.
 - **What it costs:** nothing is recorded while nobody watches. Then a part costs 28 to 43 ns, as in any recording.
 - **A viewer that is slow or dies** keeps nobody waiting. It is told how many records it missed.
+- **All parts go by one clock.** A system can let its clock go more than one in a hundred slower or quicker for a while to set it right. So what is summed up stays in ticks of the processor's counter, and the live table is the one that a file of the same bytes gives.
 - **All that comes was sent before it is named.** A program makes new calls while a look is written, so what names one is taken first and sent last. A viewer that is told of one that it doesn't have says that the stream is damaged.
 - **Quick with a long recording:** with 2,160,000 parts, less than 0.1 ms for functions and parts, and 1.4 ms for a stretch with a thousand of them.
 

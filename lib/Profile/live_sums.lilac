@@ -11,8 +11,9 @@ private {
     /// A part that hasn't ended.
     OpenPart: structure {
         node: Int
+        /// In ticks since the recording began.
         began: Int
-        /// How much of it was in parts inside it.
+        /// How many ticks of it were in parts inside it.
         inside: Int
     }
 
@@ -37,6 +38,8 @@ private {
 
     LiveSums: structure {
         work: WorkSums
+        /// In ticks. How long one is turns out better with each look, and a system may set its clock right meanwhile: then
+        /// it changes by more than one in a hundred. All parts go by what is known last, as in a file.
         parts: GrowingTree
         /// A small number for each thread.
         threads: Map[Uint32, Int]
@@ -81,7 +84,7 @@ private {
 
                 match record.kind {
                     1 => self.open(ref log, record, sections)
-                    2 => self.close(ref log, record.depth, clock.nanos_at(record.ticks))
+                    2 => self.close(ref log, record.depth, clock.since_began(record.ticks))
                     7 => {
                         if log.open.get_count() < record.depth {
                             self.open(ref log, record, sections)
@@ -153,10 +156,11 @@ private {
         tree: function (
             self: readonly LiveSums,
             logs: readonly List[LiveLog],
-            now: Int,
+            clock: ProfileClock,
             names: readonly List[Profiling.PartName]
         ) tree: PartTree {
             growing: GrowingTree = self.parts
+            now: Int = clock.since_began(clock.looked).max(0)
 
             logs.view().for_each((log) {
                 index: Int = 0
@@ -167,18 +171,24 @@ private {
                     index += 1
 
                     if index < log.open.get_count() {
-                        inside += (now - log.open.read(index).began).max(0)
+                        inside = inside.saturating_add((now - log.open.read(index).began).max(0))
                     }
 
                     if index == 1 {
-                        growing.nodes.get(0).total += length
+                        program: ref GrowingNode = ref growing.nodes.get(0)
+                        program.total = program.total.saturating_add(length)
                     }
 
                     node: ref GrowingNode = ref growing.nodes.get(part.node)
                     node.count += 1
-                    node.total += length
-                    node.own += (length - inside).max(0)
+                    node.total = node.total.saturating_add(length)
+                    node.own = node.own.saturating_add((length - inside).max(0))
                 }
+            })
+
+            growing.nodes.for_each((node) {
+                node.total = clock.nanos_of(node.total as Float)
+                node.own = clock.nanos_of(node.own as Float)
             })
 
             tree = growing.to_tree(names)
@@ -225,7 +235,7 @@ private {
 
                 log.open.add(OpenPart {
                     node = self.parts.inside(parent, name)
-                    began = sections.clock.nanos_at(record.ticks)
+                    began = sections.clock.since_began(record.ticks)
                     inside = 0
                 })
             }
@@ -243,7 +253,7 @@ private {
                     node.own = node.own.saturating_add((length - part.inside).max(0))
 
                     if log.open.last() -> outer: ref OpenPart {
-                        outer.inside += length
+                        outer.inside = outer.inside.saturating_add(length)
                     } else {
                         all: ref GrowingNode = ref self.parts.nodes.get(0)
                         all.total = all.total.saturating_add(length)

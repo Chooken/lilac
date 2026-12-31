@@ -186,10 +186,13 @@ Section: structure {
     end: Int
 }
 
-sections_of: function (stream: readonly List[Byte]) sections: List[Section] {
+sections_of: function (stream: readonly List[Byte]) List[Section] => sections_from(stream, 12)
+
+/// Those from the byte `start` on.
+sections_from: function (stream: readonly List[Byte], start: Int) sections: List[Section] {
     sections = List[Section].new()
 
-    at: Int = 12
+    at: Int = start
     loop if at < stream.get_count() {
         size: Int = number_at(stream, at + 1)
         end: Int = at + 5 + size
