@@ -51,7 +51,11 @@ private {
         }
 
         if timeline.frames.get_count() > 0 {
-            frames: TimelineTrack = TimelineTrack { name = "frames", is_thread = false }
+            frames: TimelineTrack = TimelineTrack {
+                name = "frames"
+                is_thread = false
+                is_main = false
+            }
             write_track(ref stream.writer(), frames, timeline.tracks.get_count())
         }
 

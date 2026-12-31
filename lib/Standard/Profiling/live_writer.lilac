@@ -157,6 +157,8 @@ private {
                     self.body.text($"{thread_at(next).name}")
                 }
 
+                self.body.uint32(main_thread_number(first) as Uint32)
+
                 self.end_section(SECTION_THREADS)
             }
 

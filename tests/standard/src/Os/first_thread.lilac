@@ -1,0 +1,30 @@
+// Which thread the program began with.
+
+using Standard
+using Standard.Os as Os
+using Standard.Testing
+using Standard.Threads
+
+/// Says what it knows of the first thread and of itself.
+Asker: structure {
+    first: @bit64
+    own: @bit64
+
+    run: function (self) nothing {
+        self.first = Os.first_thread_id()
+        self.own = Os.current_thread_id()
+    }
+}
+
+test "every thread knows which one was first" {
+    main: @bit64 = Os.current_thread_id()
+    expect(Os.first_thread_id() == main)
+
+    rounds: Int = 0
+    loop if rounds < 20 {
+        asker: Asker = Thread[Asker].start(Asker { first = 0x0, own = 0x0 }).join()
+        expect(asker.first == main)
+        expect(asker.own != main)
+        rounds += 1
+    }
+}

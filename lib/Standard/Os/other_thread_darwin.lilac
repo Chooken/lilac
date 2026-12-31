@@ -29,6 +29,19 @@ private {
         MacOs.vm_deallocate(task, list, @i_mul_native(length, 0x4))
     }
 
+    /// The one with the lowest number: the system counts on for each new thread.
+    darwin_first_thread: function () id: @bit64 {
+        id = 0x0
+
+        darwin_threads((thread) is_kept: Bool {
+            is_kept = false
+
+            if thread.id != 0x0 and (id == 0x0 or @i_less_than_u_64(thread.id, id)) {
+                id = thread.id
+            }
+        })
+    }
+
     darwin_thread: function (port: @bit32) thread: OtherThread {
         thread = OtherThread { id = 0x0, handle = @extend_zero(port), stack_end = 0x0 }
         info: MacOs.thread_identifier_info = MacOs.thread_identifier_info {

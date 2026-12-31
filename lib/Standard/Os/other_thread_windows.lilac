@@ -42,6 +42,36 @@ private {
         }
     }
 
+    /// The one that was made first.
+    windows_first_thread: function () id: @bit64 {
+        id = 0x0
+        oldest: @bit64 = 0x0
+
+        windows_threads((thread) is_kept: Bool {
+            is_kept = false
+            made: Windows.FILETIME = Windows.FILETIME { dwLowDateTime = 0x0, dwHighDateTime = 0x0 }
+            ended: Windows.FILETIME = made
+            in_system: Windows.FILETIME = made
+            in_program: Windows.FILETIME = made
+
+            if Windows.GetThreadTimes(
+                @address_to_ptr(thread.handle),
+                ref made,
+                ref ended,
+                ref in_system,
+                ref in_program
+            ) == Windows.FALSE {
+                return
+            }
+
+            // They come in the order they were made in, so of two at the same moment it is the first.
+            if id == 0x0 or @i_less_than_u_64(steps_of(made), oldest) {
+                id = thread.id
+                oldest = steps_of(made)
+            }
+        })
+    }
+
     /// Where the thread's own block says where its stack ends. It is asked each time, since a
     /// thread may go to another stack (a fiber's).
     stack_end_place: function (handle: @bit_native) place: @bit_native {

@@ -1,0 +1,122 @@
+// Which thread the program began with, in a recording, in its file and in those from before.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads
+using Profile
+
+/// Another thread without a name.
+Nameless: structure {
+    run: function (self) nothing {
+        work(3)
+    }
+}
+
+/// The names of the tracks that are the main thread.
+main_tracks: function (timeline: readonly Profiling.Timeline) text: String {
+    text = ""
+
+    timeline.tracks.view().for_each((track) {
+        if track.is_main {
+            expect(track.is_thread)
+            text.add($"{track.name}; ")
+        }
+    })
+}
+
+/// The same for what the threads worked.
+main_workers: function (work: readonly Profiling.WorkReport) text: String {
+    text = ""
+
+    work.threads.view().for_each((thread) {
+        if thread.is_main {
+            text.add($"{thread.name}; ")
+        }
+    })
+}
+
+test "the main thread is known, though another one was seen before it" {
+    recording: Profiling.Recording = Profiling.start()
+    Thread[Nameless].start(Nameless {}).join()
+    work(3)
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.tracks.get_count(), 2)
+    expect_equal(timeline.tracks.get(0).name, "thread 1")
+    expect(not timeline.tracks.get(0).is_main)
+    expect_equal(main_tracks(timeline), "main thread; ")
+    expect_equal(main_workers(recording.work()), "; ")
+    expect(recording.work().threads.get_count() >= 2)
+    table: String = $"{recording.work()}"
+    expect(table.contains("\nmain thread "))
+
+    profile: SavedProfile = read_back(save(recording))
+    expect_equal(main_tracks(profile.timeline), "main thread; ")
+    expect_equal(main_workers(profile.work.get_or_panic()), "; ")
+}
+
+test "a main thread keeps the name that it was given" {
+    set_name("the game")
+    recording: Profiling.Recording = Profiling.start()
+    work(1)
+    expect_equal(main_tracks(recording.timeline()), "the game; ")
+    profile: SavedProfile = read_back(save(recording))
+    expect_equal(main_tracks(profile.timeline), "the game; ")
+    expect_equal(main_workers(profile.work.get_or_panic()), "the game; ")
+}
+
+test "a main thread that only waits is known by its samples" {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+
+    tries: Int = 0
+    loop if tries < 1000 and main_tracks(recording.timeline()).is_empty() {
+        sleep(5)
+        tries += 1
+    }
+
+    expect_equal(main_tracks(recording.timeline()), "main thread; ")
+    expect_equal(main_tracks(read_back(save(recording)).timeline), "main thread; ")
+}
+
+/// A profile with threads of these numbers. `main` is what stands behind them, nothing when it is below 0.
+with_threads: function (numbers: List[Int], main: Int) timeline: Profiling.Timeline {
+    out: ByteWriter = ByteWriter.new()
+    out.uint64(0x46525043414C494C)
+    out.uint32(1)
+
+    threads: ByteWriter = ByteWriter.new()
+    threads.count(numbers.get_count())
+
+    numbers.view().for_each((number) {
+        threads.uint32(number.to_uint32_wrapping())
+        threads.text("")
+    })
+
+    if main >= 0 {
+        threads.uint32(main.to_uint32_wrapping())
+    }
+
+    section(ref out, 4, @move(threads))
+    section(ref out, 7, ByteWriter.new())
+    timeline = read_back(out.bytes).timeline
+}
+
+test "a file from before doesn't say which thread it is, and a wrong number is none" {
+    before: Profiling.Timeline = with_threads(List[Int] { 1, 2 }, -1)
+    expect_equal(main_tracks(before), "")
+    expect_equal(before.tracks.get(0).name, "thread 1")
+    expect_equal(main_tracks(with_threads(List[Int] { 1, 2 }, 2)), "main thread; ")
+    expect_equal(main_tracks(with_threads(List[Int] { 1, 2 }, 0)), "")
+    expect_equal(main_tracks(with_threads(List[Int] { 0, 2 }, 0)), "")
+    expect_equal(main_tracks(with_threads(List[Int] { 1, 2 }, 7)), "")
+
+    // One that is there twice is one thread.
+    twice: Profiling.Timeline = with_threads(List[Int] { 1, 2, 1 }, 1)
+    expect_equal(twice.tracks.get_count(), 2)
+    expect_equal(main_tracks(twice), "main thread; ")
+}

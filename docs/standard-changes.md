@@ -62,6 +62,16 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Mended.** A file with a very deep way through one library without names took time by the square of its depth.
 - **Tests.** `tests/profile` (`Telling/working.lilac`), `bench/profile-reader`.
 
+## Which thread is the main one (33.8)
+
+- **What.** `TimelineTrack.is_main` and `ThreadWork.is_main` mark the thread that the program began with, also where it only waits. Without a name of its own it is called
+  "main thread" in place of "thread 1". The saved file and the live view say it too. In a file from before no track is marked.
+- **In `Standard.Os`.** `first_thread_id`. On Linux it is the process's number, on Windows and macOS the oldest thread.
+- **Changed.** Both structures have a field more, for whoever writes all of them out. On Linux the main thread is no longer called like the program's file, which is the system's name for it.
+  `SymbolError.NoNames` is "" when a program doesn't say which file has its names.
+- **Mended.** In `Profile`'s sentences names come in one pair of backticks each, also those that have some themselves. In the live view a thread that got another name had two tracks.
+- **Tests.** `tests/profile`'s `Reading/main_thread` and `Telling/marks`, `tests/standard`'s `Os/first_thread`, `shared_library.rs`.
+
 ## Who allocates and who waits: `Recording.allocations` and `Recording.waits` (33.4)
 
 - **What.** With `bytes_per_allocation_sample` in the `RecordingOptions`, `recording.allocations()` says who allocated what, what is still there, how long it lived, and how much of it was

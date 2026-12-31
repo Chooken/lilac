@@ -21,6 +21,7 @@ private {
     SeenThread: structure {
         number: @bit32
         name: String
+        is_main: Bool
     }
 
     /// While there is one, none of its blocks is used again.
@@ -155,6 +156,7 @@ private {
                         self.threads.add(SeenThread {
                             number = thread.number
                             name = $"{thread.name}"
+                            is_main = thread.is_main
                         })
                     }
 

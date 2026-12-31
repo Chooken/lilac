@@ -1,0 +1,190 @@
+// A window shows what lies between two backticks as code. So in every sentence they come in pairs, with a name
+// or path between them.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+
+/// Has marks of its own, as a name can.
+STRANGE: String => "an `odd name'"
+
+/// Fails unless the marks of `text` come in pairs with something in between, and gives what is in the first pair.
+first_marked: function (text: readonly String) first: String {
+    first = ""
+    pieces: List[String] = List[String].new()
+
+    texts: StringSplitView = text.split_view("`")
+    loop if texts.next() -> piece: StringView {
+        pieces.add(piece.to_string())
+    }
+
+    expect_with(pieces.get_count() % 2 == 1, $"not in pairs: {text}")
+
+    index: Int = 1
+    loop if index < pieces.get_count() {
+        marked: String = pieces.get(index)
+        expect_with(not marked.is_empty(), $"nothing between two marks: {text}")
+
+        // A sentence that was put between them begins or ends with a space, or has an article.
+        expect_with(
+            not marked.starts_with(" ")
+                and not marked.ends_with(" ")
+                and not marked.starts_with("a "),
+            $"no name: {text}"
+        )
+
+        if first.is_empty() {
+            first = marked
+        }
+
+        index += 2
+    }
+}
+
+test "what is wrong with a file is said with its path as code" {
+    unread: UnreadFile = UnreadFile { path = STRANGE, error = .NotFound }
+    damage: Damage = Damage { part = .Lines, at = 7 }
+
+    errors: List[SymbolError] = List[SymbolError] {
+        .CannotRead(unread),
+        .NotAProgram,
+        .NoNames("C:/games/no.pdb"),
+        .NoNames(STRANGE),
+        .NoNames(""),
+        .OtherBuild(STRANGE),
+        .Damaged(damage)
+    }
+
+    errors.view().for_each((error) {
+        first_marked($"{error}")
+        first_marked($"{NameProblem.Unreadable(error)}")
+    })
+
+    expect_equal(first_marked($"{errors.get(2)}"), "C:/games/no.pdb")
+    expect_equal(first_marked($"{errors.get(3)}"), "an 'odd name'")
+    expect_text(
+        $"{errors.get(4)}",
+        "it has no names of its functions, and doesn't say which file has them"
+    )
+
+    List[NameProblem] { .OtherBuild, .NotHere }.view().for_each((problem) {
+        first_marked($"{problem}")
+    })
+
+    List[ProfileError] {
+        .CannotRead(unread), .NotAProfile, .TooNew(9), .Damaged(ByteError {
+            at = 1
+            problem = .Ended
+        })
+    }.view().for_each((error) {
+        first_marked($"{error}")
+    })
+}
+
+/// Looks at the marks of each, and notes which kinds there were.
+see: function (kinds: ref List[AdviceKind], list: List[Advice]) nothing {
+    list.view().for_each((advice) {
+        first_marked(advice.text)
+        is_new: Bool = true
+
+        kinds.view().for_each((kind) {
+            is_new = is_new and kind != advice.kind
+        })
+
+        if is_new {
+            kinds.add(advice.kind)
+        }
+    })
+}
+
+test "every piece of advice has its names as code" {
+    kinds: List[AdviceKind] = List[AdviceKind].new()
+
+    slow: Profiling.Timeline = framed(1200)
+    slow.names.for_each((name) {
+        name.name = STRANGE
+    })
+
+    slow.recorder.part_cost = 30.0
+    slow.recorder.given_up = 3145728
+    slow.recorder.lost = 12000
+    see(ref kinds, Advice.about_timeline(slow))
+
+    parts: Profiling.Timeline = nested()
+    parts.names.for_each((name) {
+        name.name = STRANGE
+    })
+
+    see(ref kinds, Advice.about_timeline(parts))
+
+    memory: Profiling.MemoryReport = make_memory(mebibytes(20))
+    memory.allocators.get(0).name = STRANGE
+    memory.owners.add(Profiling.OwnerReport { owner = .Others, bytes = mebibytes(300) })
+
+    List[String] { STRANGE, "" }.view().for_each((name) {
+        memory.types.add(Profiling.TypeReport {
+            name = name
+            taken = 1234567
+            taken_bytes = mebibytes(40)
+            given_back = 5
+            given_back_bytes = 500
+        })
+    })
+
+    see(ref kinds, Advice.about_memory(memory))
+    see(ref kinds, Advice.about_work(work_of(1000, .Some(400 * MILLISECOND), 250000), 100))
+
+    places: AllocationPlaces = places_of(10, 9, 11, 10)
+    places.places.get(0).amounts.type = STRANGE
+    places.places.get(0).place.name = STRANGE
+    places.places.get(0).place.source = STRANGE
+    see(ref kinds, Advice.about_allocations(some_profile(), places))
+
+    waits: WaitPlaces = waits_of(.Lock, 400, 390)
+    waits.places.get(0).what.name = STRANGE
+    waits.places.get(0).blamed.get(0).place.name = STRANGE
+    waits.places.get(0).blamed.get(0).place.source = STRANGE
+    see(ref kinds, Advice.about_waits(waits, 1000 * MILLISECOND))
+    see(ref kinds, Advice.about_waits(waits_of(.Lock, 400, 10), 1000 * MILLISECOND))
+
+    // A file that isn't here, and few samples.
+    profile: SavedProfile = with_samples(
+        List[Profiling.ThreadSample] { sample(0, 0, 100), sample(0, 1, 30) },
+        List[Profiling.SampledCall] { call(-1, 16), call(0, 32) }
+    )
+    profile.timeline.files.get(0).path = STRANGE
+    profile.program.mode = "Debug"
+    profile.is_whole = false
+    times: FunctionTimes = FunctionTimes.of(profile)
+    see(ref kinds, Advice.about(profile))
+    see(ref kinds, Advice.about_functions(times))
+
+    // Enough of them, all in one function that another one called.
+    loop if profile.timeline.samples.get_count() < 400 {
+        profile.timeline.samples.add(Profiling.ThreadSample {
+            at = profile.timeline.samples.get_count()
+            track = 0
+            call = 0
+            length = 100
+            is_whole = true
+        })
+    }
+
+    times = FunctionTimes.of(profile)
+    times.files.clear()
+    times.functions.for_each((found) {
+        found.name = STRANGE
+        found.file = ""
+    })
+
+    times.functions.get(0).caller = "`other`"
+    times.functions.get(0).own_for_caller = 40
+    times.functions.get(0).busiest_line =
+        .Some(LineTime { source = STRANGE, line = 4, own = 90, total = 90 })
+    see(ref kinds, Advice.about_functions(times))
+    expect_equal(kinds.get_count(), 16)
+}

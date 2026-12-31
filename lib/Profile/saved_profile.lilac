@@ -123,7 +123,7 @@ ProfileError: either {
     @format: function (self: readonly ProfileError, out: ref Formatter) nothing {
         match self {
             .CannotRead -> file: readonly UnreadFile => {
-                out.write($"`{file.path}` can't be read: {file.error}")
+                out.write($"{marked(file.path)} can't be read: {file.error}")
             }
             .NotAProfile => out.write("it is no profile")
             .TooNew -> version: Uint32 => {

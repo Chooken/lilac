@@ -199,7 +199,7 @@ private {
             list.add(Advice.new(
                 .MissingNames,
                 name,
-                $"{percent_text(file.worked, times.worked)} of the work was in `{name}`, and nobody can say in which of its functions: {problem}."
+                $"{percent_text(file.worked, times.worked)} of the work was in {marked(name)}, and nobody can say in which of its functions: {problem}."
             ))
         })
 
@@ -226,11 +226,11 @@ private {
         }
 
         margin: Float = times.share(largest.own).margin * 100.0
-        text: String = $"`{largest.name}` takes {percent_text(largest.own, times.worked)} of the work by itself, give or take {margin.fixed(1)}: {time_text(largest.own)}"
+        text: String = $"{marked(largest.name)} takes {percent_text(largest.own, times.worked)} of the work by itself, give or take {margin.fixed(1)}: {time_text(largest.own)}"
 
         if not largest.caller.is_empty() and largest.caller != largest.name {
             text.add(
-                $", {percent_text(largest.own_for_caller, largest.own)} of that for `{largest.caller}`"
+                $", {percent_text(largest.own_for_caller, largest.own)} of that for {marked(largest.caller)}"
             )
         }
 
@@ -253,7 +253,7 @@ private {
                 )
                 off: Float = part.margin * 100.0
                 text.add(
-                    $" {percent_text(line.own, largest.own)} of its own time, give or take {off.fixed(1)}, is line {line.line} of `{file_name(line.source)}`."
+                    $" {percent_text(line.own, largest.own)} of its own time, give or take {off.fixed(1)}, is line {line.line} of {marked(file_name(line.source))}."
                 )
             }
         }
@@ -296,11 +296,11 @@ private {
             }
 
             said += 1
-            what: String = if amounts.type.is_empty() then "memory" else $"`{amounts.type_name()}`"
+            what: String = if amounts.type.is_empty() then "memory" else marked(amounts.type_name())
             advice: Advice = Advice.new(
                 .Leak,
                 place.place.name,
-                $"This looks like a leak: {bytes_text(amounts.in_use_bytes)} of {what} that `{place.place.name}`{place_text(place.place)} took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong."
+                $"This looks like a leak: {bytes_text(amounts.in_use_bytes)} of {what} that {marked(place.place.name)}{place_text(place.place)} took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong."
             )
             advice.place = place.place.source_place()
             list.add(advice)
@@ -308,7 +308,7 @@ private {
     }
 
     place_text: function (place: readonly CallPlace) String =>
-        if place.line > 0 then $" ({file_name(place.source)}:{place.line})" else ""
+        if place.line > 0 then $" ({unmarked(file_name(place.source))}:{place.line})" else ""
 
     /// Less than 10 ms of waiting isn't worth a word.
     MUCH_WAITING: Int => 10000000
@@ -325,7 +325,7 @@ private {
                 return
             }
 
-            text: String = $"The threads waited {time_text(total)} for {wait.what.title()}, and worked for {time_text(worked)}."
+            text: String = $"The threads waited {time_text(total)} for {unmarked(wait.what.title())}, and worked for {time_text(worked)}."
 
             if wait.blamed.get_count() > 0 {
                 holder: readonly NamedBlame = ref wait.blamed.read(0)
@@ -334,7 +334,7 @@ private {
                     text.add(" Most of that time nobody is known to have had it.")
                 } else {
                     text.add(
-                        $" `{holder.place.name}`{place_text(holder.place)} had it for {time_text(holder.time)} of that."
+                        $" {marked(holder.place.name)}{place_text(holder.place)} had it for {time_text(holder.time)} of that."
                     )
                 }
             }
@@ -496,7 +496,7 @@ private {
         advice: Advice = Advice.new(
             .LargePart,
             name,
-            $"`{name}` takes {percent_text(time, all)} of the measured time by itself: {time_text(time)}, in {count_text(counts.get(largest))} times. Twice as quick, it would save {half}."
+            $"{marked(name)} takes {percent_text(time, all)} of the measured time by itself: {time_text(time)}, in {count_text(counts.get(largest))} times. Twice as quick, it would save {half}."
         )
         advice.moment = longest_part(timeline, largest)
         list.add(advice)
@@ -607,7 +607,8 @@ private {
         }
 
         name: String = timeline.names.read(largest).name
-        text = $" `{name}` took {time_text(time)} of it, and {time_text(usual)} in the others."
+        text =
+            $" {marked(name)} took {time_text(time)} of it, and {time_text(usual)} in the others."
     }
 
     judge_owners: function (
@@ -652,7 +653,7 @@ private {
             list.add(Advice.new(
                 .UnusedMemory,
                 name,
-                $"The allocator `{name}` holds {bytes_text(allocator.held)}, and {bytes_text(allocator.used)} of it are in use. {why_unused(allocator.unused)}"
+                $"The allocator {marked(name)} holds {bytes_text(allocator.held)}, and {bytes_text(allocator.used)} of it are in use. {why_unused(allocator.unused)}"
             ))
         })
     }
@@ -679,7 +680,7 @@ private {
                 return
             }
 
-            name: String = if kind.name.is_empty() then "no type" else $"`{kind.name}`"
+            name: String = if kind.name.is_empty() then "no type" else marked(kind.name)
             list.add(Advice.new(
                 .GrowingType,
                 kind.name,

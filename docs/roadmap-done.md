@@ -3764,6 +3764,7 @@ what it called, and the tree of functions from the outside in and turned round. 
 - **`Advice` says where**: a line, a moment or a function, so that a click can go there.
 - **Checked** against adding up made-up samples one by one, with lines and inlined functions of a real program too.
 - **A mistake it found**: a file with a very deep way through one library without names took time by the square of its depth.
+- **The main thread is marked**, also where it only waits, and called that when nobody gave it a name.
 
 ### 33.9 How much each thread worked
 

@@ -160,7 +160,7 @@ private {
                 if file.problem.read() -> problem: readonly NameProblem {
                     // Windows' own are without names on every computer.
                     if self.is_first(file) {
-                        text.add($"No names for `{file_name(file.path)}`: {problem}.\n")
+                        text.add($"No names for {marked(file_name(file.path))}: {problem}.\n")
                     }
                 }
             })

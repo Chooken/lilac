@@ -65,6 +65,8 @@ ProfileSections: structure {
     clock: ProfileClock
     names: List[Profiling.PartName]
     threads: List[ProfileThread]
+    /// The number of the thread that the program began with, 0 for unknown.
+    main_thread: Uint32
     blocks: List[ProfileBlock]
     recorder: Profiling.RecorderUse
     memory: Optional[Profiling.MemoryReport]
@@ -114,6 +116,7 @@ ProfileSections: structure {
             clock = ProfileClock.NONE
             names = List[Profiling.PartName].new()
             threads = List[ProfileThread].new()
+            main_thread = 0
             blocks = List[ProfileBlock].new()
             recorder = Profiling.RecorderUse { part_cost = 0.0, memory = 0, given_up = 0, lost = 0 }
             memory = .None
@@ -312,6 +315,15 @@ ProfileSections: structure {
                 name: String = input.text() else fail
                 self.threads.add(ProfileThread { number = number, name = name })
                 left -= 1
+            }
+
+            // A `lilac` before this one didn't write it.
+            if input.get_left() >= 4 {
+                number: Uint32 = input.uint32() else fail
+
+                if number != 0 {
+                    self.main_thread = number
+                }
             }
         }
 
@@ -751,9 +763,20 @@ private {
             report.threads.add(Profiling.ThreadWork {
                 track = number.to_int_wrapping()
                 name = name
+                is_main = false
                 has_ended = has_ended
                 work = work
             })
+        }
+
+        // The main thread's place in the list, from 1. A `lilac` before this one didn't write it.
+        if input.get_left() >= 4 {
+            number: Uint32 = input.uint32() else fail
+            main: Int = number.to_int_wrapping()
+
+            if main > 0 and main <= report.threads.get_count() {
+                report.threads.get(main - 1).is_main = true
+            }
         }
     }
 

@@ -164,7 +164,7 @@ Symbols: structure {
             }
 
             wanted: PdbName = named.get() else {
-                error = .NoNames("a `.pdb` file")
+                error = .NoNames("")
                 fail
             }
 

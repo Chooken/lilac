@@ -18,7 +18,7 @@ versions add there. A change that an old reader would misread gets a new version
 | 1 | The program | texts: system, processor, mode. 8 bytes: the build's fingerprint. 8 bytes: cores the program may use |
 | 2 | The clock | see below |
 | 3 | Names | a count, then a name and its kind for each, both texts. The first has the number 1 |
-| 4 | Threads | a count, then for each its number (4 bytes) and its name, a text, empty for none |
+| 4 | Threads | a count, then for each its number (4 bytes) and its name, a text, empty for none. Behind them the number of the main thread (4 bytes), the one that the program began with, 0 when it isn't known or did nothing here. Older files end before that |
 | 5 | Records | one block of a log: see below. There are many of these |
 | 6 | The recorder | 8 bytes each: bytes of older records given up for newer ones, records lost, bytes held, and nanoseconds that a part costs (a float) |
 | 7 | The end | nothing. A file without it was cut off |
@@ -83,6 +83,7 @@ had a core, page faults, how many of those read from a disk, how often it was ta
 - Five numbers of the whole program. How many nanoseconds of its work were the profiler's own thread's.
 - How many threads ended that aren't listed, and their five numbers together.
 - A count, then each thread: its number (4 bytes, 0 when it isn't in section 4), its name, a text, 1 if it ended and else 0 (1 byte), and its five numbers.
+- Which of these is the main thread (4 bytes), from 1, and 0 for none. Older files end before this.
 
 What the program worked and no thread here did was in threads that ended and couldn't say so.
 
@@ -150,7 +151,8 @@ of it stands for as much more. For a signal or a channel it is the last one in t
 Version 2 is what comes out of the pipe of a program that lets others watch it (`Profiling.allow_live`), and out of an `OwnView`. Kept as it comes, it is a file that every
 reader of version 2 reads. It says again and again what is new:
 
-- **Names (3), threads (4) and calls (12)** have only the new ones. Their numbers go on from those before. A thread that comes again has another name now.
+- **Names (3), threads (4) and calls (12)** have only the new ones. Their numbers go on from those before. A thread that comes again has another name now. The number of the main thread behind them
+  is 0 until it did something.
 - **Code files (13)** are there when something changed, and then all of them.
 - **All others but 5** take the place of the ones before. The memory (8 to 11) and the notes (15 to 17) come about once a second.
 - **32 has the new records of one block**, in place of 5: the log (8 bytes), the block (8), the thread (4), how many records of this block came before (4), how many there are (4), and

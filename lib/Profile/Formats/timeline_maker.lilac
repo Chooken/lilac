@@ -70,10 +70,22 @@ TimelineMaker: structure {
         }
 
         sections.threads.view().for_each((thread) {
-            name: String =
-                if thread.name.is_empty() then $"thread {thread.number}" else thread.name
+            is_main: Bool = thread.number != 0 and thread.number == sections.main_thread
+            name: String = if not thread.name.is_empty() then thread.name
+                else if is_main then "main thread" else $"thread {thread.number}"
+
+            // One that is there again has another name now.
+            if maker.threads.read(thread.number) -> known: readonly Int {
+                maker.timeline.tracks.get(known).name = name
+                return
+            }
+
             maker.threads.add(thread.number, maker.timeline.tracks.get_count())
-            maker.timeline.tracks.add(Profiling.TimelineTrack { name = name, is_thread = true })
+            maker.timeline.tracks.add(Profiling.TimelineTrack {
+                name = name
+                is_thread = true
+                is_main = is_main
+            })
         })
     }
 
@@ -447,7 +459,7 @@ TimelineMaker: structure {
 
             index = self.timeline.tracks.get_count()
             self.timeline.tracks.add(
-                Profiling.TimelineTrack { name = name, is_thread = is_thread }
+                Profiling.TimelineTrack { name = name, is_thread = is_thread, is_main = false }
             )
         }
 

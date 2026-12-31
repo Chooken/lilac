@@ -32,7 +32,11 @@ make_profile: function (
 
     index: Int = 0
     loop if index < 8 {
-        timeline.tracks.add(Profiling.TimelineTrack { name = $"{index}", is_thread = true })
+        timeline.tracks.add(Profiling.TimelineTrack {
+            name = $"{index}"
+            is_thread = true
+            is_main = index == 0
+        })
         index += 1
     }
 

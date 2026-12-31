@@ -182,6 +182,17 @@ watch_to_the_end: function () is_over: Bool {
 
     expect(saved.is_whole)
     window: Profiling.Timeline = profile.timeline(0, Int.MAX)
+
+    // This one, which has no name.
+    mains: Int = 0
+    window.tracks.view().for_each((track) {
+        if track.is_main {
+            expect_equal(track.name, "main thread")
+            mains += 1
+        }
+    })
+
+    expect_equal(mains, 1)
     expect_equal(window.parts.get_count(), saved.timeline.parts.get_count())
     expect_equal(window.samples.get_count(), saved.timeline.samples.get_count())
     expect_equal(window.numbers.get_count(), 5)

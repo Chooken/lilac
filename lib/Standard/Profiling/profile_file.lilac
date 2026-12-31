@@ -42,6 +42,7 @@ private {
         snapshot: Snapshot = Snapshot.take()
         file: ProfileWriter = ProfileWriter { out = out, body = Bytes.ByteWriter.new() }
         head: Bytes.ByteWriter = Bytes.ByteWriter.new()
+
         head.uint64(PROFILE_MARK)
         head.uint32(PROFILE_VERSION)
         head.pass_on(out) else fail
@@ -163,14 +164,22 @@ private {
 
     write_threads: function (out: ref Bytes.ByteWriter, snapshot: readonly Snapshot) nothing {
         out.count(snapshot.threads.get_count())
+        main: Uint32 = 0
 
         index: Int = 0
         loop if index < snapshot.threads.get_count() {
             thread: readonly SeenThread = ref snapshot.threads.read(index)
             out.uint32(thread.number as Uint32)
             out.text(thread.name)
+
+            if thread.is_main {
+                main = thread.number as Uint32
+            }
+
             index += 1
         }
+
+        out.uint32(main)
     }
 
     write_records: function (out: ref Bytes.ByteWriter, block: SeenBlock) nothing {
@@ -304,6 +313,7 @@ private {
         out.int(work.more_count)
         write_done(ref out, work.more)
         out.count(work.threads.get_count())
+        main: Int = 0
 
         index: Int = 0
         loop if index < work.threads.get_count() {
@@ -314,7 +324,13 @@ private {
             out.byte(if thread.has_ended then 1 else 0)
             write_done(ref out, thread.work)
             index += 1
+
+            if thread.is_main {
+                main = index
+            }
         }
+
+        out.uint32(main.to_uint32_wrapping())
     }
 
     /// -1 for what the system doesn't say.

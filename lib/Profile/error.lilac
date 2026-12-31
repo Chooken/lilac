@@ -11,7 +11,8 @@ SymbolError: either {
     /// The file is no program that this reads.
     NotAProgram
 
-    /// The program was built without names, or they aren't beside it. What was looked for.
+    /// The program was built without names, or they aren't beside it. The path of the file that was looked for,
+    /// "" when the program doesn't say.
     NoNames: String
 
     /// The names are those of another build. The file that has them.
@@ -23,14 +24,20 @@ SymbolError: either {
     @format: function (self: readonly SymbolError, out: ref Formatter) nothing {
         match self {
             .CannotRead -> file: readonly UnreadFile => {
-                out.write($"`{file.path}` can't be read: {file.error}")
+                out.write($"{marked(file.path)} can't be read: {file.error}")
             }
             .NotAProgram => out.write("it is no program for Windows, Linux or macOS")
             .NoNames -> wanted: readonly String => {
-                out.write($"it has no names of its functions, and there is no `{wanted}`")
+                out.write("it has no names of its functions, and ")
+
+                if wanted.is_empty() {
+                    out.write("doesn't say which file has them")
+                } else {
+                    out.write($"there is no {marked(wanted)}")
+                }
             }
             .OtherBuild -> path: readonly String => {
-                out.write($"`{path}` has the names of another build")
+                out.write($"{marked(path)} has the names of another build")
             }
             .Damaged -> damage: readonly Damage => out.write($"it is damaged: {damage}")
         }

@@ -126,6 +126,25 @@ each_thread: function (take: scoped function (OtherThread) Bool) nothing {
     }
 }
 
+/// What `current_thread_id` says in the thread that this program began with, 0 when nobody can say. On
+/// Linux that one has the number of the process. The others don't mark theirs, so there it is the oldest
+/// one that hasn't ended.
+first_thread_id: function () id: @bit64 {
+    id = 0x0
+
+    match PLATFORM {
+        .Windows => {
+            id = windows_first_thread()
+        }
+        .Linux => {
+            id = @extend_zero(Linux.getpid())
+        }
+        .Darwin => {
+            id = darwin_first_thread()
+        }
+    }
+}
+
 /// Gives back what `each_thread` gave.
 forget_thread: function (thread: OtherThread) nothing {
     match PLATFORM {

@@ -45,6 +45,8 @@ ThreadWork: structure {
     track: Int
     /// What it is called, "" for nothing.
     name: String
+    /// Whether it is the thread that the program began with. None is in a file of an older `lilac`.
+    is_main: Bool
     /// Whether it ended before somebody looked.
     has_ended: Bool
     work: WorkDone
@@ -226,6 +228,7 @@ WorkReport: structure {
             self.threads.add(ThreadWork {
                 track = number_as_int(thread.number) - 1
                 name = $"{thread.name}"
+                is_main = is_main_thread(thread.id)
                 has_ended = has_ended
                 work = done_of(thread.counts, scale)
             })
@@ -438,7 +441,8 @@ private {
 
         if title == "" {
             // As [Timeline] calls it, where it is there.
-            title = if thread.track < 0 then "without a name" else $"thread {thread.track + 1}"
+            title = if thread.is_main then "main thread"
+                else if thread.track < 0 then "without a name" else $"thread {thread.track + 1}"
         }
 
         if thread.has_ended {

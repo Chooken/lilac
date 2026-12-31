@@ -557,6 +557,7 @@ fill_with: function (
         timeline.tracks.add(Profiling.TimelineTrack {
             name = $"{timeline.tracks.get_count()}"
             is_thread = true
+            is_main = false
         })
     }
 

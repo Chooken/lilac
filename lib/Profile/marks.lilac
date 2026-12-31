@@ -1,0 +1,18 @@
+// Names inside sentences. A window shows what lies between two backticks as code, so they come in pairs.
+
+using Standard
+
+private {
+    /// A name or path in backticks.
+    marked: function (name: readonly String) String => $"`{unmarked(name)}`"
+
+    /// A name to put in a sentence. Those that Microsoft's compiler makes have backticks themselves, such as
+    /// `` `anonymous namespace' ``, and a part can be called anything.
+    unmarked: function (name: readonly String) text: String {
+        text = name
+
+        if text.contains("`") {
+            text.replace("`", "'")
+        }
+    }
+}

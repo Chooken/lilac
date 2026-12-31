@@ -311,6 +311,7 @@ private {
     begin_with: function (options: RecordingOptions) has_begun: Bool {
         blocks: Int = (options.most_memory / BLOCK_SIZE).max(FEWEST_BLOCKS)
         choose_clock()
+        find_main_thread()
         has_begun = begin_recording(blocks)
 
         if not has_begun {

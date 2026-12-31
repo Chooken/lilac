@@ -13,6 +13,9 @@ private {
         /// number then.
         id: @bit64
         name: Threads.ThreadName
+
+        /// Whether the program began with it.
+        is_main: Bool
     }
 
     /// The newest one, and pages with room for more. Behind `recorder_lock`.
@@ -26,6 +29,31 @@ private {
     THREADS_SIZE: Int => 0x10000
 
     known_threads: KnownThreads
+
+    /// What `Os.current_thread_id` says in the thread that the program began with, 0 for unknown.
+    main_thread: @bit64 = 0x0
+
+    /// Before a recording begins, so that it is known when the first thread writes something.
+    find_main_thread: function () nothing {
+        @atomic_store_64(ref main_thread, Os.first_thread_id())
+    }
+
+    is_main_thread: function (id: @bit64) Bool =>
+        id != 0x0 and id == @atomic_load_64(ref main_thread)
+
+    /// The number of the main thread in the list that begins at `first`, 0 when it isn't there.
+    main_thread_number: function (first: @bit_native) number: @bit32 {
+        number = 0x0
+
+        address: @bit_native = first
+        loop if address != 0x0 and number == 0x0 {
+            if thread_at(address).is_main {
+                number = thread_at(address).number
+            }
+
+            address = thread_at(address).next
+        }
+    }
 
     threads: function () ref KnownThreads =>
         ref known_threads as ref unknown as ref KnownThreads
@@ -130,6 +158,7 @@ private {
                     number = number
                     id = id
                     name = name
+                    is_main = is_main_thread(id)
                 }
             )
 

@@ -219,7 +219,7 @@ Where a program's time goes, by names that you give.
   a `WaitPlace` for each lock and so on, with who kept the others waiting (`WaitBlame`), and a `ThreadWaits` for each thread. The timeline has each `ThreadWait` and
   `ThreadWake`.
 - **`recording.timeline()`** is everything in order, for a program that draws it: a `Timeline` of `TimelinePart`s with a `PartName`,
-  `TimelineTrack`s, `TimelineFrame`s and `TimelineNumber`s.
+  `TimelineTrack`s, `TimelineFrame`s and `TimelineNumber`s. `TimelineTrack.is_main` is the thread that the program began with.
 - **A library that `Runtime.load` loaded** records with its program: what it measures is in the program's recording. `SharedRecorder`, `use_recorder` and
   `stop_using_recorder` do that, and a program never needs them.
 - **`recording.save_trace("it.json")`** is for https://ui.perfetto.dev, and `save` writes [Lilac's own format](docs/profile-format.md).

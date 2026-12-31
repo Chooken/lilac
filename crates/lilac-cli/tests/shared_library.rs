@@ -192,6 +192,15 @@ main: function () nothing {
     check(first == first_calls and other == calls - first_calls, "every part of the libraries")
     check(inside == calls, "all of them inside the program's parts")
     check(timeline.frames.get_count() == calls, "a frame each time")
+
+    // Whoever writes the first record, the main thread is the program's.
+    mains: Int = 0
+    timeline.tracks.view().for_each((track) {
+        if track.is_main and track.name == "main thread" {
+            mains += 1
+        }
+    })
+    check(mains == 1, "the program's main thread")
     check(timeline.numbers.get_count() == calls, "a number each time")
 
     if timeline.sampler.looks > 0 {

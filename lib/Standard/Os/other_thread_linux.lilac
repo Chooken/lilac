@@ -297,15 +297,42 @@ private {
 
         close(file)
 
-        // Every thread begins with the name of the one that started it, at first the program's.
+        // Every thread begins with the name of the one that started it, and the first one with the
+        // program's.
         process: @bit64 = @extend_zero(Linux.getpid())
 
-        if thread.id != process and is_programs_name(into, length) {
+        if is_programs_name(into, length)
+                or thread.id != process and is_first_threads_name(into, length) {
             length = 0
         }
     }
 
+    /// Whether it is the name of the program's file, cut as the system cuts it.
     is_programs_name: function (name: ref unknown, length: Int) is_same: Bool {
+        is_same = false
+        path: @array(Byte, 1024) = @array(Byte, 1024) {}
+        count: Int = process_path(@truncate(Linux.getpid()), ref path as ref unknown, 1024)
+
+        start: Int = count
+        loop if start > 0 and @array_at(ref path, (start - 1) as @bit_native) != 47 {
+            start -= 1
+        }
+
+        if length == 0 or (count - start).min(15) != length {
+            return
+        }
+
+        is_same = true
+
+        index: Int = 0
+        loop if index < length {
+            byte: Byte = @ptr_add(name, index as @bit_native) as ref Byte
+            is_same = is_same and byte == @array_at(ref path, (start + index) as @bit_native)
+            index += 1
+        }
+    }
+
+    is_first_threads_name: function (name: ref unknown, length: Int) is_same: Bool {
         is_same = false
         text: @array(@bit64, 2) = @array(@bit64, 2) {}
         own: @array(@bit64, 2) = @array(@bit64, 2) {}

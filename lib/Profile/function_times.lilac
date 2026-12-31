@@ -142,7 +142,7 @@ FunctionTimes: structure {
             }
 
             out.write(
-                $"No names for {self.share(file.worked)} in `{file.name()}`: {problem}.\n"
+                $"No names for {self.share(file.worked)} in {marked(file.name())}: {problem}.\n"
             )
         }
     }

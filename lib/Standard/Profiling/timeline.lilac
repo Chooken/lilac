@@ -254,10 +254,13 @@ Timeline: structure {
 
 /// A thread, or something else that parts were added for.
 TimelineTrack: structure {
-    /// The thread's name, or a number when it has none.
+    /// The thread's name. One without a name is "main thread" or has a number.
     name: String
     /// Whether it is a thread.
     is_thread: Bool
+    /// Whether it is the thread that the program began with, whatever it is called. No track is when that
+    /// thread did nothing that was recorded, and in a file of an older `lilac`, which doesn't say.
+    is_main: Bool
 }
 
 /// What a part was called.
@@ -400,10 +403,15 @@ private {
                 name: String = thread.name
 
                 if name.is_empty() {
-                    name = $"thread {number_as_int(thread.number)}"
+                    name = if thread.is_main then "main thread"
+                        else $"thread {number_as_int(thread.number)}"
                 }
 
-                reader.timeline.tracks.add(TimelineTrack { name = name, is_thread = true })
+                reader.timeline.tracks.add(TimelineTrack {
+                    name = name
+                    is_thread = true
+                    is_main = thread.is_main
+                })
                 put(ref reader.thread_places, thread.number, reader.timeline.tracks.get_count())
             })
         }
@@ -630,7 +638,11 @@ private {
                 }
 
                 index = self.timeline.tracks.get_count()
-                self.timeline.tracks.add(TimelineTrack { name = name, is_thread = is_thread })
+                self.timeline.tracks.add(TimelineTrack {
+                    name = name
+                    is_thread = is_thread
+                    is_main = false
+                })
             }
 
             name_index: function (self, number: @bit32) index: Int {
