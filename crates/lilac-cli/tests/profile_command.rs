@@ -977,6 +977,15 @@ fn a_program_that_runs_already_is_shown() {
             .stderr(Stdio::piped()),
     );
     watcher.wait_for("spinner has run for ");
+
+    // Somebody else in the same folder is sent away, and leaves the first one's file alone.
+    let out = project.command().args(["profile", &look]).limited();
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    expect_all(
+        &said,
+        &["can't be watched: somebody else watches it already"],
+    );
     program.end();
     let out = watcher.finish();
     let said = text(&out);

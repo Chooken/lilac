@@ -77,7 +77,7 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
     ours: Options = options
     ours.program = process.path
     place: String = $"{options.folder}/{ours.name()}.profile"
-    kept: KeptFile = KeptFile.create(place) else fail
+    kept: KeptFile = KeptFile.later(place)
     table: LiveTable = LiveTable.new(ours)
     table.note = "Ctrl+C stops watching. The program goes on."
 
@@ -119,6 +119,12 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
 
         if kept.size < MOST_KEPT {
             count: Int = table.profile.whole_bytes() - kept.size
+
+            // Not sooner: while somebody else watches the program, that is the file they are writing.
+            if count > 0 and kept.size == 0 {
+                kept.begin() else fail
+            }
+
             kept.add_view(rest.view_range(Range.of(0, count)))
             rest.remove_range(Range.of(0, count))
         }
@@ -236,16 +242,27 @@ private {
 
     /// A file that grows.
     KeptFile: structure {
-        file: File
+        path: String
+        /// `.None` until it begins.
+        file: Optional[File]
         size: Int
 
         create: function (path: readonly String) kept: KeptFile else problem: String {
-            file: File = File.create(path) else -> error: Error {
-                problem = $"`{path}` can't be written: {error}"
+            kept = KeptFile.later(path)
+            kept.begin() else fail
+        }
+
+        /// One that [KeptFile.begin] makes. Before that nothing is there, or what was.
+        later: function (path: readonly String) KeptFile =>
+            KeptFile { path = path, file = .None, size = 0 }
+
+        begin: function (self) nothing else problem: String {
+            file: File = File.create(self.path) else -> error: Error {
+                problem = $"`{self.path}` can't be written: {error}"
                 fail
             }
 
-            kept = KeptFile { file = @move(file), size = 0 }
+            self.file = .Some(@move(file))
         }
 
         /// What doesn't fit on the disk is left out.
@@ -254,11 +271,13 @@ private {
                 return
             }
 
-            self.file.writer().write_bytes(bytes.unsafe_slice()) else {
-                return
-            }
+            if self.file.get_ref() -> file: ref File {
+                file.writer().write_bytes(bytes.unsafe_slice()) else {
+                    return
+                }
 
-            self.size += bytes.get_count()
+                self.size += bytes.get_count()
+            }
         }
 
         /// Closes it.
