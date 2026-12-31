@@ -36,8 +36,9 @@ private {
     write_profile: function (out: Io.Writer, cost: Float) nothing else error: Io.Error {
         // First, so that what writing the rest needs isn't in it.
         _quiet: Quiet = Quiet.begin()
-        memory: MemoryReport = look_at_memory()
+        // Allocations are told by when they were, so before anything that takes time.
         allocations: AllocationReport = take_allocations()
+        memory: MemoryReport = look_at_memory()
         work: WorkReport = WorkReport.take()
         snapshot: Snapshot = Snapshot.take()
         file: ProfileWriter = ProfileWriter { out = out, body = Bytes.ByteWriter.new() }
@@ -283,6 +284,13 @@ private {
                 quarter += 1
             }
 
+            index += 1
+        }
+
+        index = 0
+
+        loop if index < report.sites.get_count() {
+            out.int(report.sites.read(index).first)
             index += 1
         }
     }

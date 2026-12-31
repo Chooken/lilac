@@ -388,6 +388,7 @@ needs no word from the collection. What it doesn't find: a list that was full on
 - **A leak** can be told by growth or by age. LeakBot and Cork go by types that grow, which is wrong for a type that only grows for a while; SWAT and Hound by memory that nobody touched for long, which needs a look at each access (summaries
   of the papers, not read). JFR keeps when each sampled object was taken. Here it is growth over the whole time, by function: some of what is there is from each quarter of it. A
   sixteenth is enough for one, since a full computer gave a program that did the same all the time between 11 and 40 of 100 for a quarter. The sentence says what was seen and that it may be right so.
+  A program can begin slowly, so quarters before the place's first allocation don't count, as long as that was in the first half of the time.
 - **A wait** is only a problem when a thread had something to do. For a lock and a file that is so. For a signal or a channel nobody can tell from outside, so nothing is said.
 
 ### What came out otherwise (step 4)

@@ -69,7 +69,7 @@ Advice: structure {
         places: readonly AllocationPlaces
     ) list: List[Advice] {
         list = List[Advice].new()
-        judge_leaks(ref list, profile.allocations.bytes_per_sample, places)
+        judge_leaks(ref list, profile.allocations, places)
     }
 
     /// What there is to say about who waits. It is apart from [Advice.about], as the functions are.
@@ -286,26 +286,36 @@ private {
     MOST_LEAKS: Int => 3
 
     /// What a program needs from the beginning on, such as a level, was taken in one part of the time.
-    /// What is there of each quarter grows with the time.
+    /// What is there of each quarter grows with the time. A program can begin slowly, so the quarters before a
+    /// place allocated at all don't count, but it has to have done so for half of the time.
     judge_leaks: function (
         list: ref List[Advice],
-        bytes_per_sample: Int,
+        allocations: readonly Profiling.AllocationReport,
         places: readonly AllocationPlaces
     ) nothing {
-        least: Int = MUCH_KEPT.max(bytes_per_sample.saturating_multiply(ENOUGH_KEPT))
+        least: Int = MUCH_KEPT.max(allocations.bytes_per_sample.saturating_multiply(ENOUGH_KEPT))
         said: Int = 0
 
         places.places.view().for_each((place) {
             amounts: readonly Profiling.AllocationSite = ref place.amounts
-            grows: Bool = amounts.in_use_bytes >= least
+            length: Int = allocations.at.max(1)
+            grows: Bool = amounts.in_use_bytes >= least and amounts.first <= length / 2
 
-            amounts.in_use_by_age.view().for_each((quarter) {
-                // It would be a fourth each if a program did the same all the time, on a computer that
-                // does nothing else.
-                if quarter < amounts.in_use_bytes / 16 {
+            // The first quarter of which the place had at least a half.
+            index: Int = 0
+            loop if index < 2 and amounts.first > length / 8 * (index * 2 + 1) {
+                index += 1
+            }
+
+            // It would be a fourth each if a program did the same all the time, on a computer that does
+            // nothing else.
+            loop if index < 4 {
+                if amounts.in_use_by_age.read(index) < amounts.in_use_bytes / 16 {
                     grows = false
                 }
-            })
+
+                index += 1
+            }
 
             if not grows or said == MOST_LEAKS {
                 return

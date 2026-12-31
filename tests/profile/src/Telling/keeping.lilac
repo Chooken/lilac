@@ -20,6 +20,7 @@ places_of: function (a: Int, b: Int, c: Int, d: Int) AllocationPlaces => Allocat
                 call = 0
                 type = "Standard.Memory.Memory[Standard.Int]"
                 noted = 100
+                first = 0
                 taken = 1000
                 taken_bytes = (a + b + c + d + 50) * MEBIBYTE
                 given_back = 500
@@ -88,6 +89,31 @@ test "what was taken once, or gives way to newer, is no leak" {
     expect_equal(count_leaks(places_of(0, 0, 0, 0)), 0)
 }
 
+/// The same for a place that allocated first after so many hundredths of the time.
+count_later_leaks: function (hundredths: Int, places: AllocationPlaces) count: Int {
+    profile: SavedProfile = some_profile()
+    profile.allocations.at = 1000 * MILLISECOND
+    later: AllocationPlaces = places
+    later.places.get(0).amounts.first = hundredths * 10 * MILLISECOND
+    count = Advice.about_allocations(profile, later).get_count()
+}
+
+test "a program that begins slowly has a leak all the same" {
+    expect_equal(count_later_leaks(20, places_of(2, 13, 12, 13)), 1)
+    expect_equal(count_later_leaks(24, places_of(0, 13, 12, 13)), 1)
+    expect_equal(count_later_leaks(30, places_of(0, 11, 15, 14)), 1)
+    expect_equal(count_later_leaks(49, places_of(0, 1, 20, 20)), 1)
+
+    // It allocated from the beginning on, and only the newest is there.
+    expect_equal(count_later_leaks(0, places_of(0, 13, 12, 13)), 0)
+    expect_equal(count_later_leaks(10, places_of(0, 13, 12, 13)), 0)
+    // A level that was loaded later.
+    expect_equal(count_later_leaks(30, places_of(0, 20, 20, 0)), 0)
+    expect_equal(count_later_leaks(45, places_of(0, 20, 20, 0)), 0)
+    // Too short a part of the time to say anything.
+    expect_equal(count_later_leaks(60, places_of(0, 0, 20, 20)), 0)
+}
+
 /// Threads waited for so many milliseconds, `known` of them while `work` had the lock.
 waits_of: function (kind: Profiling.WaitKind, total: Int, known: Int) waits: WaitPlaces {
     blamed: List[NamedBlame] = List[NamedBlame] {
@@ -143,6 +169,7 @@ test "a lock that takes a good part of the time is worth a word" {
     moment: ProfileMoment = list.get(0).moment.get_or(
         ProfileMoment { began = -1, length = 0, track = .None }
     )
+
     expect_equal(moment.began, 5)
     expect_equal(moment.track.get_or(-1), 1)
 }

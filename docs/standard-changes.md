@@ -1068,7 +1068,7 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **In `Standard.Os`.** `hold_interrupts` and `take_interrupt` keep Ctrl+C from ending a program. `process_work` and `counts_work_in_ticks` say how long it has worked.
 - **In `Profile`.** `Comparison`, `Changes`, `FunctionChange`, `Change`, `Difference` and `NOT_YOURS`, and `FunctionTimes.of_folder`, `FunctionTime.is_yours`, `with_others` and
   `is_whole_file`. `Advice.about_allocations`, `about_waits` and `about_work` say what looks like a leak, which lock keeps the threads from working, and when there are too few cores, and `Changes.taken` how much memory was taken.
-- **In `Standard.Profiling`.** `AllocationSite.in_use_by_age`: from which quarter of the time that is which is still there.
+- **In `Standard.Profiling`.** `AllocationSite.in_use_by_age`: from which quarter of the time that is which is still there. `AllocationSite.first`: when the place allocated first, one field more for whoever writes all of them out.
 - **In `Profile`, later.** `Advice.has_too_many_threads` and `waits_much_for_cores`: a program is told to start fewer threads only when it alone wants more than all cores. `NameProblem.InSystem` is for macOS' own libraries, which are no files.
 - **Mended.** `take_interrupt` never saw Ctrl+C on macOS unless the main thread asked. A program that was started to ignore Ctrl+C, as a script's jobs in the background are, now goes on ignoring it
   after `hold_interrupts`. `lilac profile` starts no program after Ctrl+C, and ends one that began too late to notice it.

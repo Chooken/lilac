@@ -72,6 +72,8 @@ One in some was noted, picked by chance, and stands for others: all numbers but 
   many were noted; how many were taken, and their bytes; how many were given back, their bytes, and how many of those by another thread; how many there are now, their bytes, and how many bytes at their ends are still zero;
   how long those lived that were given back, on average and at most, in nanoseconds; and how many of the bytes that are there now were taken in each quarter of the time since the recording began.
 
+- For each of these places, in the same order: when its first one was noted, in nanoseconds since the recording began. Older files end before this.
+
 Memory that was moved to grow counts as given back and taken again. What was taken before the recording isn't here.
 
 ## The work of the threads

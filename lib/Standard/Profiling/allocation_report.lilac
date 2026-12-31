@@ -164,15 +164,16 @@ AllocationReport: structure {
                 return
             }
 
-            look: AllocationLook = AllocationLook.take(began.nanos.to_int_wrapping())
+            start: Int = began.nanos.to_int_wrapping()
+            look: AllocationLook = AllocationLook.take(start)
             _quiet: Quiet = Quiet.begin()
-            report.at = (look.at - began.nanos.to_int_wrapping()).max(0)
+            report.at = (look.at - start).max(0)
             report.bytes_per_sample = look.distance
             report.missed = look.missed
 
             index: Int = 0
             loop if index < look.site_count {
-                report.sites.add(AllocationSite.of(index, look.site(index), look.now(index)))
+                report.sites.add(AllocationSite.of(index, start, look.site(index), look.now(index)))
                 report.noted += look.site(index).noted
                 index += 1
             }
@@ -221,6 +222,8 @@ AllocationSite: structure {
     type: String
     /// How many of these were noted. All the others are estimates.
     noted: Int
+    /// When the first one was noted, in nanoseconds since the recording began. 0 in a file of an older `lilac`.
+    first: Int
     /// How many there were, and their bytes.
     taken: Int
     taken_bytes: Int
@@ -252,6 +255,7 @@ AllocationSite: structure {
         self.lived = mean_life(self, other, 1)
         self.lived_longest = self.lived_longest.max(other.lived_longest)
         self.noted += other.noted
+        self.first = self.first.min(other.first)
         self.taken += other.taken
         self.taken_bytes += other.taken_bytes
         self.given_back += other.given_back
@@ -269,12 +273,18 @@ AllocationSite: structure {
     }
 
     private {
-        of: function (number: Int, site: NotedSite, now: SiteNow) result: AllocationSite {
+        of: function (
+            number: Int,
+            start: Int,
+            site: NotedSite,
+            now: SiteNow
+        ) result: AllocationSite {
             result = AllocationSite {
                 number = number
                 call = number_as_int(site.call) - 1
                 type = if site.name == 0x0 then "" else name_text(site.name)
                 noted = site.noted
+                first = (site.first - start).max(0)
                 taken = rounded(site.taken)
                 taken_bytes = rounded(site.taken_bytes)
                 given_back = rounded(site.given)

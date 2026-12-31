@@ -3718,7 +3718,7 @@ computer with all cores taken, a program compared with itself had 198.42 and 201
 
 Of 60 answers about a program compared with itself, in 30 comparisons, 3 said that something had changed, as many as it announces, and none named a function.
 
-**Who takes memory, what looks like a leak, and who keeps others waiting** are told too, when there is something to say. A function whose memory is still there from each quarter of the time looks like a leak; a level that was
+**Who takes memory, what looks like a leak, and who keeps others waiting** are told too, when there is something to say. A function whose memory is still there from each quarter of the time, since it allocated first, looks like a leak; a level that was
 loaded once doesn't. Of waits only those for locks and files are told, since a thread that sleeps or waits for work loses nothing. `--compare` has the memory that was taken in all, which is counted and not
 estimated: 254.4 MiB twice was "the same, within 0.1%" with six runs. A program that only allocates took 2 to 5% longer for it, eight threads on one lock and one that only computes nothing that shows (21 pairs of runs).
 With more than one thread it also says how many cores they had at work and, where the system says it, how long they waited for one, and it counts the page faults (33.9).

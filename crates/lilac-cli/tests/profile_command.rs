@@ -324,7 +324,9 @@ fn told_of(name: &str, code: &str) -> Option<String> {
     Some(said[at..].to_owned())
 }
 
-/// It keeps something of all that it does, for half a second or longer.
+/// It keeps something of all that it does, for two seconds or longer: on a full
+/// computer it may stand still for a tenth of one. Before that it does nothing for a
+/// while, as a program that loads something does.
 #[test]
 fn a_leak_is_told_with_who_took_it() {
     let code = r#"using Standard
@@ -346,10 +348,11 @@ forget: function (answer: readonly String) nothing {
 main: function () nothing {
     answer: String = String.repeat("so it is. ", 20000)
     question: Int = 0
+    sleep(700)
     loop if question < 250 {
         remember(answer)
         forget(answer)
-        sleep(2)
+        sleep(8)
         question += 1
     }
 }

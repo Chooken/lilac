@@ -34,6 +34,9 @@ private {
         /// The number of the type's name, 0 for memory that no type was said of.
         name: @bit32
         noted: Int
+
+        /// When the first one was noted: `now`.
+        first: Int
         taken: Float64
         taken_bytes: Float64
         given: Float64
@@ -330,6 +333,11 @@ private {
         }
 
         site: ref NotedSite = ref site_at(number)
+
+        if site.noted == 0 {
+            site.first = block.taken
+        }
+
         site.noted += 1
         site.taken += block.weight
         site.taken_bytes += block.weight * block.size as Float64
@@ -498,6 +506,7 @@ private {
                 call = call
                 name = name
                 noted = 0
+                first = 0
                 taken = 0.0
                 taken_bytes = 0.0
                 given = 0.0

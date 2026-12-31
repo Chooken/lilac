@@ -660,6 +660,15 @@ private {
             report.noted += site.noted
             report.sites.add(site)
         }
+
+        // When each place allocated first. A `lilac` before this one didn't write it.
+        if input.get_left() >= 8 * report.sites.get_count() {
+            index: Int = 0
+            loop if index < report.sites.get_count() {
+                report.sites.get(index).first = read_number(ref input) else fail
+                index += 1
+            }
+        }
     }
 
     read_site: function (
@@ -692,6 +701,7 @@ private {
             call = call.to_int_wrapping() - 1
             type = type
             noted = noted
+            first = 0
             taken = taken
             taken_bytes = taken_bytes
             given_back = given_back
