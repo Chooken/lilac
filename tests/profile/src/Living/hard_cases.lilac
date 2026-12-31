@@ -218,6 +218,18 @@ test "one thread that notes much more than can be sent doesn't keep the samples 
     expect_equal(recording.report().recorder.lost, 0)
 }
 
+beginning_of: function (timeline: readonly Profiling.Timeline, name: String) began: Int {
+    began = -1
+
+    timeline.parts.view().for_each((part) {
+        if timeline.names.read(part.name).name == name {
+            began = part.began
+        }
+    })
+
+    expect(began >= 0)
+}
+
 has_work: function (timeline: readonly Profiling.Timeline) has: Bool {
     has = false
 
@@ -337,14 +349,13 @@ test "a part that goes on is in each stretch, though nothing else was noted for 
     read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
 
     outer: Profiling.Part = Profiling.measure("outer")
-    before: Int = profile.length()
     Threads.sleep(300)
 
     // It fills more blocks after that, so the one from before has an end.
     measure_many(20000)
     outer.end()
     read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "outer") == 1)
-    start: Int = before + 150000000
+    start: Int = beginning_of(profile.timeline(0, Int.MAX), "outer") + 150000000
     quiet: Profiling.Timeline = profile.timeline(start, start + 1000000)
     expect_equal(quiet.names.get(quiet.parts.get(0).name).name, "outer")
     expect_equal(quiet.parts.get(0).length, 1000000)
