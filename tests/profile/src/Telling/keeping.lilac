@@ -70,6 +70,7 @@ test "memory that grows all the time looks like a leak" {
         $"{list.get(0)}",
         "This looks like a leak: 40.0 MiB of `Memory[Int]` that `remember` (main.lilac:20) took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong."
     )
+    expect_equal(list.get(0).place.get_or(SourcePlace { file = "", line = 0 }).line, 20)
 
     // A computer that was busy with something else for a while.
     expect_equal(count_leaks(places_of(20, 3, 14, 3)), 1)
@@ -109,6 +110,7 @@ waits_of: function (kind: Profiling.WaitKind, total: Int, known: Int) waits: Wai
     waits = WaitPlaces {
         places = List[NamedWait] {
             NamedWait {
+                longest = .Some(ProfileMoment { began = 5, length = 100, track = .Some(1) })
                 what = Profiling.WaitPlace {
                     kind = kind
                     name = "Standard.Sync.Mutex[Standard.Int]"
@@ -137,6 +139,12 @@ test "a lock that takes a good part of the time is worth a word" {
         $"{list.get(0)}",
         "The threads waited 400.00 ms for a lock: Mutex[Int], and worked for 1.00 s. `work` (main.lilac:7) had it for 390.00 ms of that. Do less while a thread has it, or let each thread work on something of its own."
     )
+    expect_equal(list.get(0).place.get_or(SourcePlace { file = "", line = 0 }).line, 7)
+    moment: ProfileMoment = list.get(0).moment.get_or(
+        ProfileMoment { began = -1, length = 0, track = .None }
+    )
+    expect_equal(moment.began, 5)
+    expect_equal(moment.track.get_or(-1), 1)
 }
 
 test "nobody is named whom nobody knows" {

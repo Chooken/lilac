@@ -23,10 +23,18 @@ WaitPlaces: structure {
         result = WaitPlaces { places = List[NamedWait].new(), problems = "" }
         calls: CallPlaces = CallPlaces.of(profile)
         report: Profiling.WaitReport = Profiling.WaitReport.of(profile.timeline)
+        longest: Map[String, ProfileMoment] = longest_waits(profile.timeline)
 
         report.places.view().for_each((place) {
+            moment: Optional[ProfileMoment] = .None
+
+            if longest.read($"{place.target} {place.name}") -> known: readonly ProfileMoment {
+                moment = .Some(known)
+            }
+
             result.places.add(NamedWait {
                 what = place
+                longest = moment
                 blamed = name_all(ref calls, profile.timeline, place.blamed)
                 waiting = name_all(ref calls, profile.timeline, place.waiting)
             })
@@ -58,6 +66,9 @@ WaitPlaces: structure {
 /// Something that threads waited for, with the functions. In an f-string it is some lines for people.
 NamedWait: structure {
     what: Profiling.WaitPlace
+    /// The longest that a thread waited for it at once. None but for a lock, a signal or a channel, since
+    /// only those are told apart.
+    longest: Optional[ProfileMoment]
     /// Who had the lock, or ended the wait for a signal or a channel: the one that took the most time
     /// first. Where a lock was held is where it was unlocked.
     blamed: List[NamedBlame]
@@ -95,6 +106,34 @@ NamedBlame: structure {
 
 private {
     MOST_BLAMED_SHOWN: Int => 3
+
+    /// The longest wait for each target, by its address and name: a later one can be where an earlier one was.
+    longest_waits: function (
+        timeline: readonly Profiling.Timeline
+    ) longest: Map[String, ProfileMoment] {
+        longest = Map[String, ProfileMoment].new()
+
+        timeline.waits.view().for_each((wait) {
+            if wait.target == 0 {
+                return
+            }
+
+            key: String = $"{wait.target} {wait.name}"
+            moment: ProfileMoment = ProfileMoment {
+                began = wait.began
+                length = wait.length
+                track = .Some(wait.track)
+            }
+
+            if longest.get(key) -> known: ref ProfileMoment {
+                if moment.length > known.length {
+                    known = moment
+                }
+            } else {
+                longest.add(key, moment)
+            }
+        })
+    }
 
     /// Puts together what is at one place.
     name_all: function (

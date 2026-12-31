@@ -1,0 +1,355 @@
+// Who called whom, as a tree that is made while somebody looks at it.
+
+using Standard
+using Standard.Collections
+using Profile.Formats
+
+/// Functions, each under the one that called it, or turned round, each under the one that it called. The
+/// same function in the same place is one node, from however many of its lines the calls were made.
+///
+///     tree: FunctionTree = FunctionTree.of(work)
+///
+///     tree.children(work, 0).view().for_each((node) {
+///         print_line($"{tree.nodes.get(node).name} {work.times.share(tree.nodes.get(node).total)}")
+///     })
+///
+/// A node's time is in exactly one of those inside it or its own, so they add up in every tree. One that
+/// calls itself is inside itself.
+///
+/// The nodes inside one are made when somebody asks for them. That takes as long as there are calls in it,
+/// however many samples: turned round, a whole tree can be far larger than the recording. A tree
+/// belongs to the [FunctionWork] that it is made of, and has to be asked with the same.
+FunctionTree: structure {
+    /// All that were made so far. The first is what the tree is of.
+    nodes: List[FunctionNode]
+
+    private {
+        is_turned_round: Bool
+        // For each node where in the calls it is, until those inside it are made.
+        members: List[List[TreeMember]]
+    }
+
+    /// The tree of all threads, from the outside in: under each function what it called. The first node
+    /// stands for the threads, and has what was at a place that is known.
+    of: function (work: readonly FunctionWork) tree: FunctionTree {
+        tree = FunctionTree.all_of(work, false)
+
+        call: Int = work.outermost
+        loop if call >= 0 {
+            known: readonly WorkCall = ref work.calls.read(call)
+            tree.members.get(0).add(
+                TreeMember { call = call, frame = known.frames.count, time = known.total }
+            )
+            call = known.beside
+        }
+    }
+
+    /// The same turned round: the functions by what they worked themselves, and under each who called it.
+    turned_round: function (work: readonly FunctionWork) tree: FunctionTree {
+        tree = FunctionTree.all_of(work, true)
+
+        index: Int = 0
+        loop if index < work.calls.get_count() {
+            own: Int = work.calls.read(index).own
+
+            if own > 0 {
+                tree.members.get(0).add(TreeMember { call = index, frame = -1, time = own })
+            }
+
+            index += 1
+        }
+    }
+
+    /// What the function with this number called, wherever it was called itself. The first node is the
+    /// function. Nothing when it did no work.
+    inside: function (
+        work: readonly FunctionWork,
+        number: Int
+    ) tree: FunctionTree else nothing {
+        tree = FunctionTree.of_function(work, number, false) else fail
+    }
+
+    /// Who called the function with this number, for all its work and that of what it called. The first
+    /// node is the function. One that calls itself is looked at from its outermost place, so
+    /// [FunctionWork.detail] can have callers that aren't here. Nothing when it did no work.
+    around: function (
+        work: readonly FunctionWork,
+        number: Int
+    ) tree: FunctionTree else nothing {
+        tree = FunctionTree.of_function(work, number, true) else fail
+    }
+
+    /// The places in [FunctionTree.nodes] of those right inside `node`, the one that took longest first.
+    /// `work` is what the tree was made of.
+    children: function (
+        self,
+        work: readonly FunctionWork,
+        node: Int
+    ) children: readonly List[Int] {
+        if not self.nodes.get(node).is_open {
+            self.open(work, node)
+        }
+
+        children = ref self.nodes.read(node).children
+    }
+
+    /// Makes all nodes down to `depth` that are inside one of `least` nanoseconds or more: all that a
+    /// drawing shows where shorter ones are too small to see. There can be no more of those for each
+    /// depth than `least` fits into the work.
+    open_all: function (
+        self,
+        work: readonly FunctionWork,
+        depth: Int,
+        least: Int
+    ) nothing {
+        index: Int = 0
+        loop if index < self.nodes.get_count() {
+            node: readonly FunctionNode = ref self.nodes.read(index)
+
+            if not node.is_open and node.depth < depth and node.total >= least {
+                self.open(work, index)
+            }
+
+            index += 1
+        }
+    }
+
+    private {
+        all_of: function (
+            work: readonly FunctionWork,
+            is_turned_round: Bool
+        ) FunctionTree => FunctionTree {
+            nodes = List[FunctionNode] {
+                FunctionNode {
+                    number = -1
+                    name = ""
+                    parent = -1
+                    depth = 0
+                    own = 0
+                    total = work.times.worked - work.times.nowhere
+                    is_open = false
+                    children = List[Int].new()
+                }
+            }
+            is_turned_round = is_turned_round
+            members = List[List[TreeMember]] { List[TreeMember].new() }
+        }
+
+        /// It begins at the outermost places of the function, which have all of its time once.
+        of_function: function (
+            work: readonly FunctionWork,
+            number: Int,
+            is_turned_round: Bool
+        ) tree: FunctionTree else nothing {
+            function_time: readonly FunctionTime = work.find(number) else fail
+            tree = FunctionTree.all_of(work, is_turned_round)
+            node: ref FunctionNode = ref tree.nodes.get(0)
+            node.number = number
+            node.name = function_time.name
+            node.total = function_time.total
+            open: Int = 0
+
+            walk: CallWalk = work.walk()
+            loop if walk.step(work.calls) -> index: Int, is_entering: Bool {
+                call: readonly WorkCall = ref work.calls.read(index)
+
+                frame: Int = call.frames.count
+                loop if frame > 0 {
+                    frame -= 1
+
+                    if work.frames.read(call.frames.first + frame).number != number {
+                        continue
+                    }
+
+                    if not is_entering {
+                        open -= 1
+                        continue
+                    }
+
+                    if open == 0 {
+                        member: TreeMember =
+                            TreeMember { call = index, frame = frame, time = call.total }
+                        node.own += own_of(work, member, is_turned_round)
+                        tree.members.get(0).add(member)
+                    }
+
+                    open += 1
+                }
+            }
+        }
+
+        open: function (self, work: readonly FunctionWork, node: Int) nothing {
+            members: List[TreeMember] = self.members.get(node)
+            self.members.get(node) = List[TreeMember].new()
+            self.nodes.get(node).is_open = true
+            growing: GrowingChildren = GrowingChildren {
+                nodes = Map[Int, Int].new()
+                places = Map[Int, Int].new()
+            }
+
+            members.view().for_each((member) {
+                call: readonly WorkCall = ref work.calls.read(member.call)
+
+                if self.is_turned_round {
+                    if member.frame + 1 < call.frames.count {
+                        next: TreeMember = TreeMember {
+                            call = member.call
+                            frame = member.frame + 1
+                            time = member.time
+                        }
+                        self.add_member(ref growing, work, node, next)
+                    } else if call.caller >= 0 {
+                        next: TreeMember =
+                            TreeMember { call = call.caller, frame = 0, time = member.time }
+                        self.add_member(ref growing, work, node, next)
+                    }
+
+                    return
+                }
+
+                if member.frame > 0 {
+                    next: TreeMember = TreeMember {
+                        call = member.call
+                        frame = member.frame - 1
+                        time = member.time
+                    }
+                    self.add_member(ref growing, work, node, next)
+                    return
+                }
+
+                inside: Int = call.inside
+                loop if inside >= 0 {
+                    next: readonly WorkCall = ref work.calls.read(inside)
+                    self.add_member(
+                        ref growing,
+                        work,
+                        node,
+                        TreeMember {
+                            call = inside
+                            frame = next.frames.count - 1
+                            time = next.total
+                        }
+                    )
+
+                    inside = next.beside
+                }
+            })
+
+            children: List[Int] = self.nodes.get(node).children
+            children.sort_by((a, b) =>
+                    if self.nodes.read(a).total != self.nodes.read(b).total
+                        then self.nodes.read(a).total > self.nodes.read(b).total
+                    else self.nodes.read(a).number < self.nodes.read(b).number)
+            self.nodes.get(node).children = children
+        }
+
+        add_member: function (
+            self,
+            growing: ref GrowingChildren,
+            work: readonly FunctionWork,
+            parent: Int,
+            member: TreeMember
+        ) nothing {
+            frames: FramesAt = work.calls.read(member.call).frames
+            number: Int = work.frames.read(frames.first + member.frame).number
+            node: Int = self.nodes.get_count()
+
+            if growing.nodes.read(number) -> known: readonly Int {
+                node = known
+            } else {
+                growing.nodes.add(number, node)
+                self.nodes.get(parent).children.add(node)
+
+                self.nodes.add(FunctionNode {
+                    number = number
+                    name = work.times.functions.read(work.places.read(number)).name
+                    parent = parent
+                    depth = self.nodes.get(parent).depth + 1
+                    own = 0
+                    total = 0
+                    is_open = false
+                    children = List[Int].new()
+                })
+
+                self.members.add(List[TreeMember].new())
+            }
+
+            grown: ref FunctionNode = ref self.nodes.get(node)
+            grown.total += member.time
+            grown.own += own_of(work, member, self.is_turned_round)
+
+            if not self.is_turned_round {
+                self.members.get(node).add(member)
+                return
+            }
+
+            // Outwards the ways to different calls become the same one, which is gone only once.
+            key: Int = member.call * MOST_INLINED + member.frame
+
+            if growing.places.read(key) -> known: readonly Int {
+                self.members.get(node).get(known).time += member.time
+            } else {
+                growing.places.add(key, self.members.get(node).get_count())
+                self.members.get(node).add(member)
+            }
+        }
+
+        /// How much of a member's time is in none of the nodes inside its own.
+        own_of: function (
+            work: readonly FunctionWork,
+            member: TreeMember,
+            is_turned_round: Bool
+        ) own: Int {
+            call: readonly WorkCall = ref work.calls.read(member.call)
+            own = 0
+
+            if is_turned_round {
+                if call.caller < 0 and member.frame + 1 == call.frames.count {
+                    own = member.time
+                }
+            } else if member.frame == 0 {
+                own = call.own
+            }
+        }
+    }
+}
+
+/// A function in one place of a tree.
+FunctionNode: structure {
+    /// The function's number, as in [FunctionTime.number]. -1 for the threads.
+    number: Int
+    /// Its name. "" for the threads.
+    name: String
+    /// The place in [FunctionTree.nodes] of the node that it is in, -1 for the first one.
+    parent: Int
+    /// How many nodes it is in.
+    depth: Int
+    /// How many nanoseconds of the total none of those inside it have: from the outside in what the
+    /// function worked itself, and turned round what nobody is known to have called it for.
+    own: Int
+    /// How many nanoseconds they worked in this place: from the outside in with all that was called from
+    /// there, and turned round for how much of the tree's beginning this was on the way.
+    total: Int
+
+    private {
+        is_open: Bool
+        children: List[Int]
+    }
+}
+
+private {
+    /// One frame of a call, and how much of the work it stands for. From the outside in the threads' own are
+    /// one further out than there are frames, and turned round one further in.
+    TreeMember: structure {
+        call: Int
+        frame: Int
+        time: Int
+    }
+
+    /// The nodes that are made inside one: for each function which one it is, and for a call and its frame
+    /// where it is in the members of its node.
+    GrowingChildren: structure {
+        nodes: Map[Int, Int]
+        places: Map[Int, Int]
+    }
+}

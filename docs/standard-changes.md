@@ -52,6 +52,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Below**, `Os` has `program_counts`, `own_counts` and `thread_counts`, and `process_work`.
 - **Tests.** `tests/standard`'s `Profiling.Working`, `tests/profile` (`Reading/work.lilac`), and `shared_library.rs`.
 
+## `Profile` answers a window's questions (33.8)
+
+- **What.** `FunctionNames` looks each name up once, and says how long the threads worked in any stretch of time and on any threads (`WorkFilter`). Its answer, a `FunctionWork`, has the
+  table of functions as before, and for one of them its lines, callers and callees (`FunctionDetail`). `FunctionTree` is the tree of functions, both ways.
+- **`Advice` says where:** a line (`place`), a stretch of the recording (`moment`) and a function (`function_number`), where they are known.
+- **Changed.** `FunctionTime` has three fields more (`number`, `slowest_line`, `busiest_line`), `Advice` those three, and `NamedWait` one (`longest`), for whoever writes all of them out.
+- **Mended.** A file with a very deep way through one library without names took time by the square of its depth.
+- **Tests.** `tests/profile` (`Telling/working.lilac`), `bench/profile-reader`.
+
 ## Who allocates and who waits: `Recording.allocations` and `Recording.waits` (33.4)
 
 - **What.** With `bytes_per_allocation_sample` in the `RecordingOptions`, `recording.allocations()` says who allocated what, what is still there, how long it lived, and how much of it was

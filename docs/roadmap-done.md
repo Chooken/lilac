@@ -3730,6 +3730,17 @@ and a recording keeps 16. A `--link-arg` can ask for another kind. A program for
 searches a text 2.7 times slower (0.53 s instead of 0.20 s) and its code twice as large. Now only a build without optimizations does that. In Release a debugger shows
 the variables that the optimizer left.
 
+### 33.8 What a window asks of a profile
+
+The library's part of Waffle's step. For any stretch of time and any threads: how long the threads worked in each function, a function's slowest lines, who called it and
+what it called, and the tree of functions from the outside in and turned round. Each number says how sure it is.
+
+- **Quick enough for a drag**: 12 to 25 ms with 1,000,000 samples, 4 to 7 with 100,000. Names are looked up once.
+- **A function that calls itself** counts once wherever it is, and in a tree what is inside a node and its own time are always its total.
+- **`Advice` says where**: a line, a moment or a function, so that a click can go there.
+- **Checked** against adding up made-up samples one by one, with lines and inlined functions of a real program too.
+- **A mistake it found**: a file with a very deep way through one library without names took time by the square of its depth.
+
 ### 33.9 How much each thread worked
 
 `recording.work()`, and section 17 of a profile: how long each thread had a core, page faults, and how often a thread lost its core, by the system's own count.

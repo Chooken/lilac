@@ -125,6 +125,14 @@ test "a part that takes half of the time is worth a word" {
         $"{list.get(0)}",
         "`a` takes 80.0% of the measured time by itself: 3.20 µs, in 2 times. Twice as quick, it would save 40.0%."
     )
+    // The longest of its two times was on the other thread.
+    moment: ProfileMoment = list.get(0).moment.get_or(
+        ProfileMoment { began = -1, length = 0, track = .None }
+    )
+    expect_equal(moment.began, 0)
+    expect_equal(moment.length, 3000)
+    expect_equal(moment.track.get_or(-1), 1)
+    expect(list.get(0).place.is_none())
 
     even: Profiling.Timeline = make_timeline(List[Profiling.TimelinePart] {
         part(0, 0, 0, 0, 400, 400), part(1, 0, 0, 400, 300, 300), part(2, 0, 0, 700, 300, 300)
@@ -167,6 +175,13 @@ test "a frame ten times as long is named, with what made it long" {
         $"{list.get(list.get_count() - 1)}",
         "Frame 8 took 1.20 µs, 12 times as long as the middle one with 100 ns. `b` took 1.13 µs of it, and 30 ns in the others."
     )
+
+    moment: ProfileMoment = list.get(list.get_count() - 1).moment.get_or(
+        ProfileMoment { began = -1, length = 0, track = .None }
+    )
+    expect_equal(moment.began, 700)
+    expect_equal(moment.length, 1200)
+    expect(moment.track.is_none())
 
     Advice.about_timeline(framed(900)).view().for_each((advice) {
         expect(advice.kind != .SlowFrame)

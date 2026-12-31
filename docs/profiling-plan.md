@@ -196,7 +196,7 @@ another runtime can do the same.
    faster uses it.
 7. **Live** (M): the same profile over a pipe while the program runs. *Done when* a second program shows the first one's functions half a
    second later.
-8. **Waffle** (M, in its own repository): `Waffle.Profiling` keeps the card, its kinds and its advice. The window becomes a program
+8. **Waffle** (M, in its own repository; what it needs of the library is [done](roadmap-done.md), 33.8): `Waffle.Profiling` keeps the card, its kinds and its advice. The window becomes a program
    of its own too, with pages for memory, waiting and the tree. *Done when* it shows a Lilac program that has nothing of Waffle, and the editor's profiler can do all it does today.
 9. **How much each thread worked** (M): processor time, page faults, lost cores. The processor's own counters were to come here, and are left out.
 
@@ -473,6 +473,34 @@ say less than their number: they are of different length, and threads that are l
 `--compare` answers by running several times.
 
 **Never a wrong name.** A path in a profile is somebody else's choice. One that leads to another computer isn't opened, since asking tells that computer who asks, and neither is a device.
+
+## One function, and the trees (looked up on 2026-12-31, for step 8)
+
+**Needed:** for a window: a function's slowest lines, its callers and callees, and the tree both ways, for any stretch of time and any threads. It asks again for each step of a drag over
+the recording, so the whole answer has to be there within a frame or two.
+
+| | How | Known faults | What we take |
+|---|---|---|---|
+| [Superluminal](https://www.superluminal.eu/docs/documentation.html) (read) | A list of functions, and for the chosen one two trees: *called by* and *calls*. Its lines are beside it. A stretch of time and the chosen threads count for all of them | One that calls itself is a long way down the tree. A button folds it into one node | The three together, and that all go by the same choice. Folding is the window's |
+| [Instruments](https://developer.apple.com/documentation/xcode/analyzing-cpu-profiles-with-call-tree-views) (read) | *Top Functions* has each function once, with a tree of who called it or of what it calls beside it | None said | The same, and the tree of one function |
+| [Firefox](https://github.com/firefox-devtools/profiler/blob/main/src/profile-logic/call-node-info.ts) (source, by a summary) | Makes a node of the turned round tree when somebody opens the one around it | Made whole it takes too long: there can be far more nodes than calls | That, for both ways. Ways that meet again further out are put together, so opening a node never takes longer than there are calls |
+| [pprof](https://github.com/google/pprof/blob/main/internal/graph/graph.go) (source read for step 5) | A sample counts once for each function and once for each pair of caller and callee | It leaves out that a function calls itself | The counting. A function that calls itself is among its own callers, since that says something |
+| [Visual Studio](https://learn.microsoft.com/en-us/archive/blogs/mgoldin/why-function-callees-sum-up-with-more-than-100-in-callercallee-view) (read) | The same lists | People asked why the callees are more than 100% together. It is right: with recursion a sample lies in several | The documentation says so. In a tree each sample is in one place, so what is inside a node and its own time are always its total |
+| [`gprof`](https://www.sourceware.org/binutils/docs/gprof.html) (read) | Makes one entry of all functions that call each other in a circle | Their own numbers are left blank | Not that |
+
+Nothing newer was found on this than what these programs do.
+
+**How.** `FunctionNames` keeps the names, and answers a question with a `FunctionWork`. That has the table, `detail` for one function, and what a `FunctionTree` is made of. A sample
+stands for the time before it, so at the edge of a stretch only that part of it counts, and two stretches beside each other have as much work as both in one.
+
+**How sure.** A function is as sure as its own samples are. A thousand short samples elsewhere don't make its one long sample surer.
+
+**Lines.** In an optimized program a slow instruction can count for the one after it, and so for the next line. The documentation says so. Advice names a line only when it has half of
+the function's own time.
+
+**What it costs** (`bench/profile-reader`, 8 threads, 3,000 functions, on a Ryzen 7700X): with 1,000,000 samples in 100,000 different calls 25 ms for all of it, 17 ms for a tenth of the
+time and 12 ms for a hundredth. With 100,000 samples in 20,000 calls it is 7, 5 and 4 ms. One function takes 1 to 6 ms more, and the tree down to a thousandth of the work 3 to 9. The names
+came from the program the first time, in 30 ms.
 
 ## What a reader says in sentences (looked up on 2026-12-30, for step 5)
 

@@ -1,0 +1,233 @@
+// What a question about a recording costs, as a window asks one for each step of a drag over it: from the
+// repository's folder
+//
+//     lilac build bench/profile-reader/main.lilac --release --debug-info=on --lib=Standard=lib/Standard --lib=Profile=lib/Profile -o reader
+//     ./reader
+//
+// The recording is made up: 8 threads, 20,000 or 100,000 different ways to call one of this program's own
+// functions, up to 60 deep, and samples of 1 ms.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Random
+using Profile
+
+make_profile: function (
+    sample_count: Int,
+    call_count: Int,
+    base: readonly Profiling.Timeline,
+    file: readonly Profiling.CodeFile,
+    places: readonly List[Int]
+) profile: SavedProfile {
+    random: Random = Random.seeded(42)
+    timeline: Profiling.Timeline = base
+    timeline.tracks.clear()
+    timeline.samples.clear()
+    timeline.calls.clear()
+    timeline.files = List[Profiling.CodeFile] { file }
+    depths: List[Int] = List[Int].new()
+
+    index: Int = 0
+    loop if index < 8 {
+        timeline.tracks.add(Profiling.TimelineTrack { name = $"{index}", is_thread = true })
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < call_count {
+        // Most are near those that came right before, so the ways are deep.
+        caller: Int = index - 1 - random.int_in(Range.of(0, 200))
+
+        if caller < 0 or depths.get(caller) >= 60 {
+            caller = -1
+        }
+
+        depths.add(if caller < 0 then 1 else depths.get(caller) + 1)
+        timeline.calls.add(Profiling.SampledCall {
+            caller = caller
+            file = 0
+            place = places.read(random.int_in(Range.of(0, places.get_count())))
+        })
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < sample_count {
+        timeline.samples.add(Profiling.ThreadSample {
+            at = (index / 8 + 1) * 1000000
+            track = index % 8
+            call = random.int_in(Range.of(0, call_count))
+            length = 1000000
+            is_whole = true
+        })
+
+        index += 1
+    }
+
+    profile = SavedProfile {
+        program = ProgramFacts.UNKNOWN
+        timeline = timeline
+        memory = .None
+        allocations = Profiling.AllocationReport.NONE
+        work = .None
+        is_whole = true
+    }
+}
+
+millis: function (nanos: Int) text: String {
+    text = $"{(nanos as Float / 1000000.0).fixed(2)} ms"
+}
+
+/// Asks `question` 20 times, and says the middle one.
+measure: function (title: String, question: scoped function () nothing) nothing {
+    times: List[Int] = List[Int].new()
+    loop if times.get_count() < 21 {
+        began: Int = Profiling.now()
+        question()
+        times.add(Profiling.now() - began)
+    }
+
+    times.sort()
+    print_line($"  {title}: {millis(times.get(10))}")
+}
+
+try_with: function (
+    sample_count: Int,
+    call_count: Int,
+    base: readonly Profiling.Timeline,
+    file: readonly Profiling.CodeFile,
+    places: readonly List[Int]
+) nothing {
+    profile: SavedProfile = make_profile(sample_count, call_count, base, file, places)
+    print_line($"{sample_count} samples in {call_count} different calls")
+
+    names: FunctionNames = FunctionNames.of(profile, "")
+    began: Int = Profiling.now()
+    work: FunctionWork = names.work(profile.timeline, WorkFilter.ALL)
+    print_line($"  the first question, with the names: {millis(Profiling.now() - began)}")
+    print_line($"  {work.times.functions.get_count()} functions")
+
+    end: Int = profile.timeline.samples.get(sample_count - 1).at
+    tenth: WorkFilter = WorkFilter.between(end / 2, end / 2 + end / 10)
+
+    measure(
+        "all of it",
+        () {
+            work = names.work(profile.timeline, WorkFilter.ALL)
+        }
+    )
+
+    measure(
+        "one thread",
+        () {
+            work = names.work(profile.timeline, WorkFilter.ALL.on_track(3))
+        }
+    )
+
+    measure(
+        "a tenth of the time",
+        () {
+            work = names.work(profile.timeline, tenth)
+        }
+    )
+
+    measure(
+        "a hundredth",
+        () {
+            work = names.work(profile.timeline, WorkFilter.between(end / 2, end / 2 + end / 100))
+        }
+    )
+
+    work = names.work(profile.timeline, WorkFilter.ALL)
+    number: Int = work.times.functions.get(0).number
+    count: Int = 0
+
+    measure(
+        "one function",
+        () {
+            if work.detail(number) -> detail: FunctionDetail {
+                count += detail.lines.get_count()
+            }
+        }
+    )
+
+    measure(
+        "the tree, down to a thousandth",
+        () {
+            tree: FunctionTree = FunctionTree.of(work)
+            tree.open_all(work, 100, work.times.worked / 1000)
+            count = tree.nodes.get_count()
+        }
+    )
+
+    print_line($"    {count} nodes")
+
+    measure(
+        "turned round, the first two levels",
+        () {
+            tree: FunctionTree = FunctionTree.turned_round(work)
+            tree.open_all(work, 2, 1)
+            count = tree.nodes.get_count()
+        }
+    )
+
+    print_line($"    {count} nodes")
+
+    measure(
+        "turned round, down to a thousandth",
+        () {
+            tree: FunctionTree = FunctionTree.turned_round(work)
+            tree.open_all(work, 100, work.times.worked / 1000)
+            count = tree.nodes.get_count()
+        }
+    )
+
+    print_line($"    {count} nodes")
+}
+
+/// This program's own file, once somebody has looked where this thread is.
+own_file: function (recording: readonly Profiling.Recording) file: Profiling.CodeFile {
+    loop {
+        files: List[Profiling.CodeFile] = recording.timeline().files
+
+        index: Int = 0
+        loop if index < files.get_count() {
+            if files.get(index).path.contains("reader") {
+                file = files.get(index)
+                return
+            }
+
+            index += 1
+        }
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    file: Profiling.CodeFile = own_file(recording)
+    symbols: Symbols = Symbols.load(file.path) else -> error: SymbolError {
+        print_line($"{error}")
+        Process.exit(1)
+    }
+
+    functions: List[FunctionPlace] = symbols.functions() else -> error: SymbolError {
+        print_line($"{error}")
+        Process.exit(1)
+    }
+
+    places: List[Int] = List[Int].new()
+    functions.view().for_each((function_place) {
+        places.add(function_place.start + function_place.size / 2)
+    })
+
+    base: Profiling.Timeline = recording.timeline()
+    try_with(100000, 20000, base, file, places)
+    try_with(1000000, 100000, base, file, places)
+}

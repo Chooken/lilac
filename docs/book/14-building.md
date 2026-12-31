@@ -445,6 +445,8 @@ profile: SavedProfile = SavedProfile.load("it.profile") else -> error: ProfileEr
 print_line($"{FunctionTimes.of(profile)}")
 ```
 
+A program that asks more than once, such as a window, keeps the names in a `FunctionNames`. That can say who called a function too, for all of the recording or a part of it.
+
 For the names of the functions it needs the very program that ran, built in debug mode or with `--debug-info=on`. On Linux and macOS add
 `--frame-pointers=on`, or a sample doesn't say who called the function. That makes a program about 2% slower. `lilac profile` does both by itself.
 

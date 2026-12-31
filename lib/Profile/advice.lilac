@@ -19,6 +19,12 @@ Advice: structure {
     subject: String
     /// The sentences.
     text: String
+    /// Where in the source it is. None when nobody knows, or it is about no place.
+    place: Optional[SourcePlace]
+    /// When it was. None when it is about all of the recording.
+    moment: Optional[ProfileMoment]
+    /// The number of the function that it is about, for [FunctionWork.detail]. None for everything else.
+    function_number: Optional[Int]
 
     /// What there is to say about `profile`: first how far it can be believed, then the time, then
     /// the memory.
@@ -92,6 +98,35 @@ Advice: structure {
     @format: function (self: readonly Advice, out: ref Formatter) nothing {
         out.write($"{self.text}")
     }
+
+    private {
+        /// One that is about no place and all of the recording.
+        new: function (kind: AdviceKind, subject: String, text: String) Advice => Advice {
+            kind = kind
+            subject = subject
+            text = text
+            place = .None
+            moment = .None
+            function_number = .None
+        }
+    }
+}
+
+/// A line of a source file.
+SourcePlace: structure {
+    file: String
+    /// From 1.
+    line: Int
+}
+
+/// A stretch of a recording.
+ProfileMoment: structure {
+    /// When it began, in nanoseconds since the recording did.
+    began: Int
+    /// How many nanoseconds it took.
+    length: Int
+    /// The thread, by its place in [Profiling.Timeline.tracks]. None when it is about all of them.
+    track: Optional[Int]
 }
 
 /// What an [Advice] is about.
@@ -161,21 +196,21 @@ private {
             }
 
             name: String = file.name()
-            list.add(Advice {
-                kind = .MissingNames
-                subject = name
-                text = $"{percent_text(file.worked, times.worked)} of the work was in `{name}`, and nobody can say in which of its functions: {problem}."
-            })
+            list.add(Advice.new(
+                .MissingNames,
+                name,
+                $"{percent_text(file.worked, times.worked)} of the work was in `{name}`, and nobody can say in which of its functions: {problem}."
+            ))
         })
 
         if times.certainty < ENOUGH_SAMPLES {
             half: Share = Share.of(1, 2, times.certainty)
             margin: Float = half.margin * 100.0
-            list.add(Advice {
-                kind = .FewSamples
-                subject = ""
-                text = $"Only {count_text(times.samples)} times somebody looked at a thread that worked. A share can be off by {margin.fixed(0)} of 100, so record for longer."
-            })
+            list.add(Advice.new(
+                .FewSamples,
+                "",
+                $"Only {count_text(times.samples)} times somebody looked at a thread that worked. A share can be off by {margin.fixed(0)} of 100, so record for longer."
+            ))
             return
         }
 
@@ -202,7 +237,29 @@ private {
         text.add(
             $". Twice as quick, it would save {percent_text(largest.own / 2, times.worked)}."
         )
-        list.add(Advice { kind = .LargeFunction, subject = largest.name, text = text })
+
+        advice: Advice = Advice.new(.LargeFunction, largest.name, "")
+        advice.function_number = .Some(largest.number)
+
+        // Where its own time went. With less than a half there is no line to name.
+        if largest.busiest_line.read() -> line: readonly LineTime {
+            advice.place = .Some(SourcePlace { file = line.source, line = line.line })
+
+            if line.own * 2 >= largest.own {
+                part: Share = Share.of(
+                    line.own,
+                    largest.own,
+                    times.certainty * largest.own as Float / times.worked as Float
+                )
+                off: Float = part.margin * 100.0
+                text.add(
+                    $" {percent_text(line.own, largest.own)} of its own time, give or take {off.fixed(1)}, is line {line.line} of `{file_name(line.source)}`."
+                )
+            }
+        }
+
+        advice.text = text
+        list.add(advice)
     }
 
     /// What is less than this and still there isn't worth a word: 4 MiB. And how many of the noted
@@ -240,11 +297,13 @@ private {
 
             said += 1
             what: String = if amounts.type.is_empty() then "memory" else $"`{amounts.type_name()}`"
-            list.add(Advice {
-                kind = .Leak
-                subject = place.place.name
-                text = $"This looks like a leak: {bytes_text(amounts.in_use_bytes)} of {what} that `{place.place.name}`{place_text(place.place)} took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong."
-            })
+            advice: Advice = Advice.new(
+                .Leak,
+                place.place.name,
+                $"This looks like a leak: {bytes_text(amounts.in_use_bytes)} of {what} that `{place.place.name}`{place_text(place.place)} took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong."
+            )
+            advice.place = place.place.source_place()
+            list.add(advice)
         })
     }
 
@@ -283,7 +342,14 @@ private {
             text.add(
                 " Do less while a thread has it, or let each thread work on something of its own."
             )
-            list.add(Advice { kind = .BusyLock, subject = wait.what.name, text = text })
+            advice: Advice = Advice.new(.BusyLock, wait.what.name, text)
+            advice.moment = wait.longest
+
+            if wait.blamed.get_count() > 0 {
+                advice.place = wait.blamed.read(0).place.source_place()
+            }
+
+            list.add(advice)
         })
     }
 
@@ -296,11 +362,11 @@ private {
             return
         }
 
-        list.add(Advice {
-            kind = .BusyCores
-            subject = ""
-            text = $"The threads waited {time_text(waited)} for a core, and worked for {time_text(worked)}: there are more busy threads than cores. Start fewer threads, or close other programs and measure again."
-        })
+        list.add(Advice.new(
+            .BusyCores,
+            "",
+            $"The threads waited {time_text(waited)} for a core, and worked for {time_text(worked)}: there are more busy threads than cores. Start fewer threads, or close other programs and measure again."
+        ))
     }
 
     MUCH_FAULTS: Int => 1000
@@ -318,28 +384,28 @@ private {
             return
         }
 
-        list.add(Advice {
-            kind = .PageFaults
-            subject = ""
-            text = $"There are {count_text(faults / frames)} page faults for each frame: the system has to put new memory there each time. So memory is given back and taken again. Keep it for the next frame."
-        })
+        list.add(Advice.new(
+            .PageFaults,
+            "",
+            $"There are {count_text(faults / frames)} page faults for each frame: the system has to put new memory there each time. So memory is given back and taken again. Keep it for the next frame."
+        ))
     }
 
     judge_build: function (list: ref List[Advice], profile: readonly SavedProfile) nothing {
         if profile.program.mode == "Debug" {
-            list.add(Advice {
-                kind = .DebugBuild
-                subject = ""
-                text = "This was a Debug build. It is slow in other places than a Release build, so measure that before you change something."
-            })
+            list.add(Advice.new(
+                .DebugBuild,
+                "",
+                "This was a Debug build. It is slow in other places than a Release build, so measure that before you change something."
+            ))
         }
 
         if not profile.is_whole {
-            list.add(Advice {
-                kind = .CutOff
-                subject = ""
-                text = "The file has no end, so the program stopped while it wrote. What came after is missing."
-            })
+            list.add(Advice.new(
+                .CutOff,
+                "",
+                "The file has no end, so the program stopped while it wrote. What came after is missing."
+            ))
         }
     }
 
@@ -351,19 +417,19 @@ private {
 
         if recorder.given_up > 0 {
             size: String = bytes_text(recorder.given_up)
-            list.add(Advice {
-                kind = .MissingRecords
-                subject = ""
-                text = $"{size} of older records were given up for newer ones, so this is only the end of the recording. A larger `most_memory` keeps more."
-            })
+            list.add(Advice.new(
+                .MissingRecords,
+                "",
+                $"{size} of older records were given up for newer ones, so this is only the end of the recording. A larger `most_memory` keeps more."
+            ))
         }
 
         if recorder.lost > 0 {
-            list.add(Advice {
-                kind = .MissingRecords
-                subject = ""
-                text = $"{count_text(recorder.lost)} records are missing, since the system had no memory for them."
-            })
+            list.add(Advice.new(
+                .MissingRecords,
+                "",
+                $"{count_text(recorder.lost)} records are missing, since the system had no memory for them."
+            ))
         }
 
         all: Int = 0
@@ -374,22 +440,22 @@ private {
         stopped: Int = timeline.sampler.stopped
 
         if stopped as Float > (timeline.end - timeline.start) as Float * MEASURING_LIMIT * 2.0 {
-            list.add(Advice {
-                kind = .CostOfMeasuring
-                subject = ""
-                text = $"The threads stood still for {time_text(stopped)} so that somebody could look at them. It takes so long when the computer has more to do than cores: close other programs, and measure again."
-            })
+            list.add(Advice.new(
+                .CostOfMeasuring,
+                "",
+                $"The threads stood still for {time_text(stopped)} so that somebody could look at them. It takes so long when the computer has more to do than cores: close other programs, and measure again."
+            ))
         }
 
         cost: Float = timeline.parts.get_count() as Float * recorder.part_cost
 
         if all > 0 and cost > all as Float * MEASURING_LIMIT {
             share: String = percent_text(cost.to_int_truncated(), all)
-            list.add(Advice {
-                kind = .CostOfMeasuring
-                subject = ""
-                text = $"Measuring itself took about {share} of the measured time. Parts that are short look longer than they are: measure what is around them instead."
-            })
+            list.add(Advice.new(
+                .CostOfMeasuring,
+                "",
+                $"Measuring itself took about {share} of the measured time. Parts that are short look longer than they are: measure what is around them instead."
+            ))
         }
     }
 
@@ -427,10 +493,32 @@ private {
 
         name: String = timeline.names.read(largest).name
         half: String = percent_text(time / 2, all)
-        list.add(Advice {
-            kind = .LargePart
-            subject = name
-            text = $"`{name}` takes {percent_text(time, all)} of the measured time by itself: {time_text(time)}, in {count_text(counts.get(largest))} times. Twice as quick, it would save {half}."
+        advice: Advice = Advice.new(
+            .LargePart,
+            name,
+            $"`{name}` takes {percent_text(time, all)} of the measured time by itself: {time_text(time)}, in {count_text(counts.get(largest))} times. Twice as quick, it would save {half}."
+        )
+        advice.moment = longest_part(timeline, largest)
+        list.add(advice)
+    }
+
+    /// The longest time that the part with this name ran, the first of those that took as long.
+    longest_part: function (
+        timeline: readonly Profiling.Timeline,
+        name: Int
+    ) moment: Optional[ProfileMoment] {
+        moment = .None
+        most: Int = -1
+
+        timeline.parts.view().for_each((part) {
+            if part.name == name and part.length > most {
+                most = part.length
+                moment = .Some(ProfileMoment {
+                    began = part.began
+                    length = part.length
+                    track = .Some(part.track)
+                })
+            }
         })
     }
 
@@ -475,7 +563,13 @@ private {
         }
 
         text.add($"{reason_for(timeline, slowest, whole.get_count())}")
-        list.add(Advice { kind = .SlowFrame, subject = $"{slowest.number}", text = text })
+        advice: Advice = Advice.new(.SlowFrame, $"{slowest.number}", text)
+        advice.moment = .Some(ProfileMoment {
+            began = slowest.began
+            length = slowest.length
+            track = .None
+        })
+        list.add(advice)
     }
 
     /// The part that took more in `frame` than in others, as a sentence, or nothing when none did.
@@ -535,11 +629,11 @@ private {
             return
         }
 
-        list.add(Advice {
-            kind = .OthersMemory
-            subject = ""
-            text = $"{bytes_text(others)} of the {bytes_text(all)} that the process owns are of C libraries and drivers. No allocator here has them, so look at what you ask those for."
-        })
+        list.add(Advice.new(
+            .OthersMemory,
+            "",
+            $"{bytes_text(others)} of the {bytes_text(all)} that the process owns are of C libraries and drivers. No allocator here has them, so look at what you ask those for."
+        ))
     }
 
     /// Those that hold twice as much as is used, and more than a little.
@@ -555,11 +649,11 @@ private {
             }
 
             name: String = allocator.name
-            list.add(Advice {
-                kind = .UnusedMemory
-                subject = name
-                text = $"The allocator `{name}` holds {bytes_text(allocator.held)}, and {bytes_text(allocator.used)} of it are in use. {why_unused(allocator.unused)}"
-            })
+            list.add(Advice.new(
+                .UnusedMemory,
+                name,
+                $"The allocator `{name}` holds {bytes_text(allocator.held)}, and {bytes_text(allocator.used)} of it are in use. {why_unused(allocator.unused)}"
+            ))
         })
     }
 
@@ -586,11 +680,11 @@ private {
             }
 
             name: String = if kind.name.is_empty() then "no type" else $"`{kind.name}`"
-            list.add(Advice {
-                kind = .GrowingType
-                subject = kind.name
-                text = $"{bytes_text(more)} more are in use for {name} than when the recording began: {count_text(kind.taken)} were taken, and {count_text(kind.given_back)} given back. If it goes on like that, something keeps what it no longer needs."
-            })
+            list.add(Advice.new(
+                .GrowingType,
+                kind.name,
+                $"{bytes_text(more)} more are in use for {name} than when the recording began: {count_text(kind.taken)} were taken, and {count_text(kind.given_back)} given back. If it goes on like that, something keeps what it no longer needs."
+            ))
         })
     }
 

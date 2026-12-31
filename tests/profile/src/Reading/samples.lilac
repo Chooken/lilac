@@ -202,6 +202,31 @@ test "a sample says when, how long and where" {
     expect_equal(file.unloaded.get_or(0), 120)
 }
 
+/// Every question that a window can ask.
+ask_all: function (profile: readonly SavedProfile) nothing {
+    names: FunctionNames = FunctionNames.of(profile, "")
+
+    List[WorkFilter] {
+        WorkFilter.ALL,
+        WorkFilter.between(90, 95),
+        WorkFilter.between(Int.MIN, 0),
+        WorkFilter.between(0, Int.MAX).on_track(0)
+    }.view().for_each((filter) {
+        work: FunctionWork = names.work(profile.timeline, filter)
+        tree: FunctionTree = FunctionTree.of(work)
+        tree.open_all(work, 100, 1)
+        tree = FunctionTree.turned_round(work)
+        tree.open_all(work, 100, 1)
+
+        work.times.functions.view().for_each((function_time) {
+            detail: FunctionDetail = work.detail(function_time.number) else {
+                @panic("it is in the table")
+            }
+            expect_equal(detail.times.total, function_time.total)
+        })
+    })
+}
+
 test "a damaged one gives functions or an error" {
     bytes: List[Byte] = make_samples(1, 1, 2, true)
     read: Int = 0
@@ -216,6 +241,7 @@ test "a damaged one gives functions or an error" {
             if SavedProfile.of_bytes(bytes) -> profile: SavedProfile {
                 text: String = $"{FunctionTimes.of(profile)}"
                 expect(text.contains("\n"))
+                ask_all(profile)
                 read += 1
             }
         })

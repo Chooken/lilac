@@ -1,0 +1,567 @@
+// How long the threads worked in each function: the answer to one question about a recording.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+/// Which samples a question is about.
+///
+///     filter: WorkFilter = WorkFilter.between(2000000000, 2500000000).on_track(0)
+WorkFilter: structure {
+    /// The stretch of time, in nanoseconds since the recording began. A sample stands for the time right
+    /// before it, so one that began earlier counts for as much of it as is in there. Two stretches
+    /// beside each other so have as much work as both in one.
+    start: Int
+    end: Int
+    /// The threads, by their places in [Profiling.Timeline.tracks]. All of them when there is none here.
+    tracks: List[Int]
+
+    /// All of a recording.
+    ALL: WorkFilter => WorkFilter {
+        start = Int.MIN
+        end = Int.MAX
+        tracks = List[Int].new()
+    }
+
+    /// All threads from `start` until `end`.
+    between: function (start: Int, end: Int) WorkFilter =>
+        WorkFilter { start = start, end = end, tracks = List[Int].new() }
+
+    /// The same with only the threads that were named so far and this one.
+    on_track: function (self: readonly WorkFilter, track: Int) filter: WorkFilter {
+        filter = self
+        filter.tracks.add(track)
+    }
+}
+
+/// How long the threads worked in each function, and who called whom, in one stretch of time and on some
+/// threads: what [FunctionNames.work] gives. The trees are in [FunctionTree].
+FunctionWork: structure {
+    /// The table of the functions.
+    times: FunctionTimes
+
+    private {
+        // Those of the timeline, at the same places.
+        calls: List[WorkCall]
+        // The first of the calls that no other one is known of, -1 for none.
+        outermost: Int
+        // Those of the names that it is from.
+        frames: List[CallFrame]
+        lines: List[KnownLine]
+        sources: List[String]
+        // For the number of each function where it is in `times`, -1 for one that did nothing.
+        places: List[Int]
+    }
+
+    /// The function with this number, or nothing when it did no work here.
+    find: function (
+        self: readonly FunctionWork,
+        number: Int
+    ) function_time: readonly FunctionTime else nothing {
+        if number < 0 or number >= self.places.get_count() or self.places.read(number) < 0 {
+            fail
+        }
+
+        function_time = ref self.times.functions.read(self.places.read(number))
+    }
+
+    /// The lines of the function with this number, who called it and what it called. Nothing when it did
+    /// no work here.
+    detail: function (
+        self: readonly FunctionWork,
+        number: Int
+    ) detail: FunctionDetail else nothing {
+        function_time: readonly FunctionTime = self.find(number) else fail
+
+        callers: LinkSums = LinkSums.new(self.places.get_count())
+        callees: LinkSums = LinkSums.new(self.places.get_count())
+        lines: LinkSums = LinkSums.new(self.lines.get_count())
+        squares: Float = 0.0
+        without_caller: Int = 0
+        open: Int = 0
+
+        walk: CallWalk = self.walk()
+        loop if walk.step(self.calls) -> index: Int, is_entering: Bool {
+            call: WorkCall = self.calls.read(index)
+            around: Int = self.caller_function(call)
+
+            frame: Int = call.frames.count
+            loop if frame > 0 {
+                frame -= 1
+                at: CallFrame = self.frames.read(call.frames.first + frame)
+                own: Int = if frame == 0 then call.own else 0
+                outer: Int = around
+                around = at.number
+
+                if at.number != number and outer != number {
+                    continue
+                }
+
+                if not is_entering {
+                    if at.number == number {
+                        open -= 1
+                        lines.leave(at.line)
+                        callers.leave(outer)
+                    }
+
+                    if outer == number {
+                        callees.leave(at.number)
+                    }
+
+                    continue
+                }
+
+                if at.number == number {
+                    if open == 0 {
+                        squares += call.squares
+                    }
+
+                    if outer < 0 {
+                        without_caller += call.total
+                    }
+
+                    open += 1
+                    lines.enter(at.line, call.total, own)
+                    callers.enter(outer, call.total, own)
+                }
+
+                if outer == number {
+                    callees.enter(at.number, call.total, own)
+                }
+            }
+        }
+
+        // As sure as its own samples are, and no surer than its part of all of them.
+        total: Float = function_time.total as Float
+        certainty: Float = self.times.certainty * total / self.times.worked as Float
+
+        if squares > 0.0 {
+            certainty = certainty.min(total * total / squares)
+        }
+
+        detail = FunctionDetail {
+            times = function_time
+            lines = self.line_times(lines)
+            callers = self.linked(callers)
+            callees = self.linked(callees)
+            without_caller = without_caller
+            certainty = certainty
+        }
+    }
+
+    private {
+        of_calls: function (
+            calls: readonly List[Profiling.SampledCall],
+            sums: readonly WorkSums
+        ) work: FunctionWork {
+            work = FunctionWork {
+                times = FunctionTimes {
+                    functions = List[FunctionTime].new()
+                    files = List[NamedFile].new()
+                    worked = sums.worked
+                    nowhere = sums.nowhere
+                    cut_short = sums.cut_short
+                    samples = sums.samples
+                    certainty = sums.certainty()
+                }
+                calls = List[WorkCall].new()
+                outermost = -1
+                frames = List[CallFrame].new()
+                lines = List[KnownLine].new()
+                sources = List[String].new()
+                places = List[Int].new()
+            }
+
+            work.calls.reserve(calls.get_count())
+
+            calls.view().for_each((call) {
+                index: Int = work.calls.get_count()
+                is_known: Bool = index < sums.own.get_count()
+                own: Int = if is_known then sums.own.read(index) else 0
+                work.calls.add(WorkCall {
+                    caller = call.caller
+                    frames = FramesAt { first = 0, count = 0 }
+                    own = own
+                    total = own
+                    squares = if is_known then sums.own_squares.read(index) else 0.0
+                    inside = -1
+                    beside = -1
+                })
+            })
+
+            // A caller comes before those that it called, so from the last one on each is complete.
+            index: Int = calls.get_count() - 1
+            loop if index >= 0 {
+                call: WorkCall = work.calls.get(index)
+
+                // Nobody has to go where nothing worked.
+                if call.total > 0 {
+                    if call.caller >= 0 {
+                        caller: ref WorkCall = ref work.calls.get(call.caller)
+                        caller.total += call.total
+                        caller.squares += call.squares
+                        call.beside = caller.inside
+                        caller.inside = index
+                    } else {
+                        call.beside = work.outermost
+                        work.outermost = index
+                    }
+
+                    work.calls.get(index).beside = call.beside
+                }
+
+                index -= 1
+            }
+        }
+
+        note_places: function (self, count: Int) nothing {
+            self.places.reserve(count)
+
+            loop if self.places.get_count() < count {
+                self.places.add(-1)
+            }
+
+            index: Int = 0
+            loop if index < self.times.functions.get_count() {
+                self.places.get(self.times.functions.get(index).number) = index
+                index += 1
+            }
+        }
+
+        walk: function (self: readonly FunctionWork) CallWalk =>
+            CallWalk { at = self.outermost, is_entering = true }
+
+        /// The function that `call` was made from, -1 for unknown.
+        caller_function: function (self: readonly FunctionWork, call: WorkCall) number: Int {
+            number = -1
+
+            if call.caller >= 0 {
+                number = self.frames.read(self.calls.read(call.caller).frames.first).number
+            }
+        }
+
+        line_times: function (
+            self: readonly FunctionWork,
+            sums: readonly LinkSums
+        ) times: List[LineTime] {
+            times = List[LineTime].new()
+
+            sums.found.view().for_each((index) {
+                line: KnownLine = self.lines.read(index)
+                times.add(LineTime {
+                    source = self.sources.read(line.source)
+                    line = line.line
+                    own = sums.own.read(index)
+                    total = sums.total.read(index)
+                })
+            })
+
+            times.sort_by((a, b) =>
+                    if a.total != b.total then a.total > b.total
+                    else if a.own != b.own then a.own > b.own
+                    else a.line < b.line)
+        }
+
+        linked: function (
+            self: readonly FunctionWork,
+            sums: readonly LinkSums
+        ) functions: List[LinkedFunction] {
+            functions = List[LinkedFunction].new()
+
+            sums.found.view().for_each((number) {
+                functions.add(LinkedFunction {
+                    number = number
+                    name = self.times.functions.read(self.places.read(number)).name
+                    own = sums.own.read(number)
+                    total = sums.total.read(number)
+                })
+            })
+
+            functions.sort_by((a, b) =>
+                    if a.total != b.total then a.total > b.total
+                    else if a.own != b.own then a.own > b.own
+                    else a.number < b.number)
+        }
+    }
+}
+
+/// Where a function's time went, and for whom.
+///
+/// Where a function calls itself, straight or by others, a sample can lie in several of its lines, callers and
+/// callees. It counts once for each of them, so none has more than the function, but together they can.
+FunctionDetail: structure {
+    /// The function, with its times.
+    times: FunctionTime
+    /// Its lines, the one that took longest with all it called first. Empty when no line is known.
+    lines: List[LineTime]
+    /// Who called it, or it was inlined into, the one that it worked longest for first. It is one of them
+    /// itself when it calls itself.
+    callers: List[LinkedFunction]
+    /// What it called, or was inlined into it, the one that worked longest for it first.
+    callees: List[LinkedFunction]
+    /// How many nanoseconds nobody is known to have called it: a thread began with it, or a sample
+    /// doesn't say all callers.
+    without_caller: Int
+
+    private {
+        // How many samples say as much as those in the function do together.
+        certainty: Float
+    }
+
+    /// How much of the function's time `nanos` is, such as a line's [LineTime.total]. For how much it is of
+    /// all the work there is [FunctionTimes.share].
+    share: function (self: readonly FunctionDetail, nanos: Int) Share =>
+        Share.of(nanos, self.times.total, self.certainty)
+}
+
+/// A function that called another one, or was called by it.
+LinkedFunction: structure {
+    /// Its number, as in [FunctionTime.number].
+    number: Int
+    name: String
+    /// Of a caller: how many nanoseconds the other function worked itself when it was called from here. Of a
+    /// callee: how many this one worked itself.
+    own: Int
+    /// The same with all that was called from there.
+    total: Int
+}
+
+private {
+    /// A call of the timeline with its work.
+    WorkCall: structure {
+        caller: Int
+        frames: FramesAt
+        own: Int
+        total: Int
+        /// The squares of the samples in it, added up.
+        squares: Float
+        /// The first call that was made from it, and the next one that its caller made. -1 for none. Only
+        /// those with work.
+        inside: Int
+        beside: Int
+    }
+
+    /// Goes over all calls with work: to each before those made from it, and again after them.
+    CallWalk: structure {
+        at: Int
+        is_entering: Bool
+
+        step: function (
+            self,
+            calls: readonly List[WorkCall]
+        ) index: Int, is_entering: Bool else nothing {
+            if self.at < 0 {
+                fail
+            }
+
+            index = self.at
+            is_entering = self.is_entering
+            call: readonly WorkCall = ref calls.read(index)
+
+            if is_entering and call.inside >= 0 {
+                self.at = call.inside
+            } else if is_entering {
+                self.is_entering = false
+            } else if call.beside >= 0 {
+                self.at = call.beside
+                self.is_entering = true
+            } else {
+                self.at = call.caller
+            }
+        }
+    }
+
+    /// The times of what a function has to do with, each by its number, while a walk goes over the calls.
+    LinkSums: structure {
+        own: List[Int]
+        total: List[Int]
+        /// How often each is on the way to where the walk is.
+        open: List[Int]
+        /// Those that were met.
+        found: List[Int]
+
+        new: function (count: Int) sums: LinkSums {
+            sums = LinkSums {
+                own = zeros(count)
+                total = zeros(count)
+                open = zeros(count)
+                found = List[Int].new()
+            }
+        }
+
+        /// `number` is -1 for unknown.
+        enter: function (self, number: Int, total: Int, own: Int) nothing {
+            if number < 0 {
+                return
+            }
+
+            if self.open.get(number) == 0 {
+                if self.total.get(number) == 0 {
+                    self.found.add(number)
+                }
+
+                self.total.get(number) += total
+            }
+
+            self.own.get(number) += own
+            self.open.get(number) += 1
+        }
+
+        leave: function (self, number: Int) nothing {
+            if number >= 0 {
+                self.open.get(number) -= 1
+            }
+        }
+    }
+
+    /// How long the threads worked in each call, by samples that come one after the other.
+    WorkSums: structure {
+        /// For each call the work that was right there. Those after the last one had none.
+        own: List[Int]
+        /// For each call the squares of its samples, added up.
+        own_squares: List[Float]
+        worked: Int
+        nowhere: Int
+        cut_short: Int
+        samples: Int
+
+        /// For `certainty`: how long all looks were, their squares, and the look that goes on.
+        sum: Float
+        squares: Float
+        look: Float
+        number: Int
+        /// The last look that found each thread.
+        last_looks: List[Int]
+
+        new: function () WorkSums => WorkSums {
+            own = List[Int].new()
+            own_squares = List[Float].new()
+            worked = 0
+            nowhere = 0
+            cut_short = 0
+            samples = 0
+            sum = 0.0
+            squares = 0.0
+            look = 0.0
+            number = 1
+            last_looks = List[Int].new()
+        }
+
+        /// Those samples of `timeline` that `filter` lets through.
+        of: function (
+            timeline: readonly Profiling.Timeline,
+            filter: readonly WorkFilter
+        ) sums: WorkSums {
+            sums = WorkSums.new()
+            tracks: Int = timeline.tracks.get_count()
+
+            // Whether somebody still waits for a sample of each: those chosen, until one is past the end.
+            waits_for: List[Bool] = List[Bool].new()
+            waiting: Int = 0
+
+            loop if waits_for.get_count() < tracks {
+                waits_for.add(filter.tracks.get_count() == 0)
+            }
+
+            filter.tracks.view().for_each((track) {
+                if track >= 0 and track < tracks {
+                    waits_for.get(track) = true
+                }
+            })
+
+            waits_for.view().for_each((is_waiting) {
+                if is_waiting {
+                    waiting += 1
+                }
+            })
+
+            index: Int = first_after(timeline.samples, filter.start)
+            loop if index < timeline.samples.get_count() and waiting > 0 {
+                sample: Profiling.ThreadSample = timeline.samples.read(index)
+                index += 1
+
+                if not waits_for.get(sample.track) {
+                    continue
+                }
+
+                if sample.at > filter.end {
+                    // The next ones of this thread began after this one, so they are past the end.
+                    waits_for.get(sample.track) = false
+                    waiting -= 1
+                }
+
+                began: Int = (sample.at - sample.length).max(filter.start)
+                sample.length = sample.at.min(filter.end) - began
+                sums.add(sample)
+            }
+        }
+
+        add: function (self, sample: Profiling.ThreadSample) nothing {
+            if sample.length <= 0 {
+                return
+            }
+
+            length: Float = sample.length as Float
+            self.samples += 1
+            self.worked += sample.length
+
+            if not sample.is_whole {
+                self.cut_short += sample.length
+            }
+
+            if sample.call >= 0 {
+                fill_up(ref self.own, sample.call + 1)
+
+                loop if self.own_squares.get_count() < self.own.get_count() {
+                    self.own_squares.add(0.0)
+                }
+
+                self.own.get(sample.call) += sample.length
+                self.own_squares.get(sample.call) += length * length
+            } else {
+                self.nowhere += sample.length
+            }
+
+            // A look finds each thread once at most.
+            fill_up(ref self.last_looks, sample.track + 1)
+
+            if self.last_looks.get(sample.track) == self.number {
+                self.number += 1
+                self.squares += self.look * self.look
+                self.look = 0.0
+            }
+
+            self.last_looks.get(sample.track) = self.number
+            self.look += length
+            self.sum += length
+        }
+
+        /// How many samples would say as much, if each were as long as the others and hung together with
+        /// none. All threads that were found at work in one look are one here: they often do the same.
+        /// (Kish's effective size of a sample.)
+        certainty: function (self: readonly WorkSums) certainty: Float {
+            squares: Float = self.squares + self.look * self.look
+            certainty = if squares > 0.0 then self.sum * self.sum / squares else 0.0
+        }
+    }
+
+    /// The place of the first sample after the moment `at`.
+    first_after: function (
+        samples: readonly List[Profiling.ThreadSample],
+        at: Int
+    ) first: Int {
+        first = 0
+
+        end: Int = samples.get_count()
+        loop if first < end {
+            middle: Int = first + (end - first) / 2
+
+            if samples.read(middle).at <= at {
+                first = middle + 1
+            } else {
+                end = middle
+            }
+        }
+    }
+}

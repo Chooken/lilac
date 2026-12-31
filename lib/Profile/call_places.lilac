@@ -19,6 +19,11 @@ CallPlace: structure {
     /// for none.
     through: String
 
+    /// Its line, or nothing when that isn't known.
+    source_place: function (self: readonly CallPlace) Optional[SourcePlace] =>
+        if self.line > 0 then .Some(SourcePlace { file = self.source, line = self.line })
+        else .None
+
     @format: function (self: readonly CallPlace, out: ref Formatter) nothing {
         out.write(if self.name.is_empty() then "nobody knows where" else self.name)
 

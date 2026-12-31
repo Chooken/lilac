@@ -18,6 +18,8 @@ using Profile.Formats
 /// named by their file and place, and [FunctionTimes.files] says why.
 ///
 /// Samples can't say everything exactly, so a [Share] says how sure it is.
+///
+/// A program that asks more than once, or about a stretch of time, keeps the names in a [FunctionNames].
 FunctionTimes: structure {
     /// The functions, the one that worked longest by itself first.
     functions: List[FunctionTime]
@@ -40,7 +42,7 @@ FunctionTimes: structure {
 
     /// Those of a profile. It takes as long as reading the program's names does.
     of: function (profile: readonly SavedProfile) FunctionTimes =>
-        times_of(profile.timeline, profile.program.written_at, "")
+        FunctionTimes.of_folder(profile, "")
 
     /// [FunctionTimes.of], with which of them are your own: those whose source is in `folder`, a whole
     /// path. [FunctionTime.with_others] is then how long the threads worked for each of these in code
@@ -49,7 +51,10 @@ FunctionTimes: structure {
     of_folder: function (
         profile: readonly SavedProfile,
         folder: readonly String
-    ) FunctionTimes => times_of(profile.timeline, profile.program.written_at, folder)
+    ) times: FunctionTimes {
+        names: FunctionNames = FunctionNames.of(profile, folder)
+        times = names.work(profile.timeline, WorkFilter.ALL).times
+    }
 
     /// How much of the work took `nanos`, such as a function's [FunctionTime.own].
     share: function (self: readonly FunctionTimes, nanos: Int) Share =>
@@ -145,6 +150,9 @@ FunctionTimes: structure {
 
 /// How long the threads worked in a function.
 FunctionTime: structure {
+    /// Its number, by which a [FunctionWork] and a [FunctionTree] know it. In all answers of one
+    /// [FunctionNames] it is the same.
+    number: Int
     /// Its name as in the source, or its file and place where nobody knows that:
     /// `ntdll.dll+0x9f2a4`.
     name: String
@@ -167,10 +175,29 @@ FunctionTime: structure {
     caller: String
     /// How many nanoseconds of [FunctionTime.own] that was.
     own_for_caller: Int
+    /// The line of it that took longest, with all that was called there. None when no line is known.
+    slowest_line: Optional[LineTime]
+    /// The line of it that took longest by itself. None when no line is known, or none took any time.
+    busiest_line: Optional[LineTime]
 
     /// Whether it stands for all of a file without names ([FunctionTimes.of_folder]).
     is_whole_file: function (self: readonly FunctionTime) Bool =>
         not self.file.is_empty() and self.name == file_name(self.file)
+}
+
+/// How long the threads worked at a line. In an optimized program the lines are what the compiler says they
+/// are: it moves code around and joins it, and a slow instruction can count for the one after it. So a line
+/// can have some of its neighbour's time.
+LineTime: structure {
+    /// The source file.
+    source: String
+    /// The line in it, from 1. 0 stands for code of the function that belongs to no line.
+    line: Int
+    /// How many nanoseconds they worked there in the function itself.
+    own: Int
+    /// The same with all that was called from there. A line that is on the way more than once, since its
+    /// function calls itself, counts once.
+    total: Int
 }
 
 /// A part of the work, by samples. In an f-string it is `38.2% ±2.9`.
@@ -206,471 +233,6 @@ Share: structure {
 }
 
 private {
-    /// The numbers of functions at one place, the deepest first.
-    FunctionsAt: structure {
-        first: Int
-        count: Int
-    }
-
-    times_of: function (
-        timeline: readonly Profiling.Timeline,
-        written_at: Int64,
-        folder: readonly String
-    ) times: FunctionTimes {
-        times = FunctionTimes {
-            functions = List[FunctionTime].new()
-            files = List[NamedFile].new()
-            worked = 0
-            nowhere = 0
-            cut_short = 0
-            samples = 0
-            certainty = certainty_of(timeline)
-        }
-
-        // For each call the work that was right there. Then with what was called from there: a
-        // caller comes before those that it called, so from the last one on each is complete.
-        own: List[Int] = zeros(timeline.calls.get_count())
-
-        timeline.samples.view().for_each((sample) {
-            if sample.length > 0 {
-                times.samples += 1
-                times.worked += sample.length
-
-                if not sample.is_whole {
-                    times.cut_short += sample.length
-                }
-
-                if sample.call >= 0 {
-                    own.get(sample.call) += sample.length
-                } else {
-                    times.nowhere += sample.length
-                }
-            }
-        })
-
-        total: List[Int] = own
-
-        index: Int = total.get_count() - 1
-        loop if index >= 0 {
-            caller: Int = timeline.calls.read(index).caller
-
-            if caller >= 0 {
-                total.get(caller) += total.get(index)
-            }
-
-            index -= 1
-        }
-
-        names: FunctionNames = FunctionNames.of(timeline, written_at, folder)
-        places: List[FunctionsAt] = List[FunctionsAt].new()
-        // For each call the function of yours that it is in, or that it was made for. -1 for none.
-        yours: List[Int] = List[Int].new()
-
-        index = 0
-
-        loop if index < own.get_count() {
-            // Those that only an older part of the recording had need no names.
-            if total.get(index) > 0 {
-                places.add(names.functions_at(timeline.calls.read(index)))
-            } else {
-                places.add(FunctionsAt { first = 0, count = 0 })
-            }
-
-            caller: Int = timeline.calls.read(index).caller
-            around_yours: Int = if caller >= 0 then yours.get(caller) else -1
-            yours.add(names.innermost_yours(places.get(index), around_yours))
-
-            if yours.get(index) >= 0 {
-                names.functions.get(yours.get(index)).with_others += own.get(index)
-            }
-
-            if own.get(index) > 0 {
-                call: Profiling.SampledCall = timeline.calls.read(index)
-                around: Optional[FunctionsAt] = .None
-
-                // Who asked a file without names says more than which file did.
-                caller = call.caller
-
-                loop if caller >= 0 and names.is_whole_file(places.get(caller)) {
-                    caller = timeline.calls.read(caller).caller
-                }
-
-                if caller >= 0 {
-                    around = .Some(places.get(caller))
-                }
-
-                names.add_own(places.get(index), around, call.file, own.get(index))
-            }
-
-            index += 1
-        }
-
-        add_totals(ref names, timeline.calls, places, total)
-        names.add_callers()
-        times.functions = names.functions
-        times.functions.sort_by((a, b) =>
-                if a.own != b.own then a.own > b.own else a.total > b.total)
-        times.files = names.named_files()
-    }
-
-    /// Adds each call's time to the functions that are there, but to one that is on the way to the
-    /// call already only once: at its outermost place, which has all of it.
-    add_totals: function (
-        names: ref FunctionNames,
-        calls: readonly List[Profiling.SampledCall],
-        places: readonly List[FunctionsAt],
-        total: readonly List[Int]
-    ) nothing {
-        // From each call the ones made from it, as a chain: the first, and for each the next.
-        first_inside: List[Int] = List[Int].new()
-        next_beside: List[Int] = List[Int].new()
-        outermost: Int = -1
-
-        calls.view().for_each((_call) {
-            first_inside.add(-1)
-            next_beside.add(-1)
-        })
-
-        index: Int = calls.get_count() - 1
-        loop if index >= 0 {
-            caller: Int = calls.read(index).caller
-
-            if caller >= 0 {
-                next_beside.get(index) = first_inside.get(caller)
-                first_inside.get(caller) = index
-            } else {
-                next_beside.get(index) = outermost
-                outermost = index
-            }
-
-            index -= 1
-        }
-
-        // How often each function is on the way to where the walk is.
-        open: List[Int] = zeros(names.functions.get_count())
-
-        call: Int = outermost
-        loop if call >= 0 {
-            names.enter(places.read(call), total.read(call), ref open)
-
-            if first_inside.get(call) >= 0 {
-                call = first_inside.get(call)
-                continue
-            }
-
-            // Back to the nearest that has another one beside it.
-            loop if call >= 0 {
-                names.leave(places.read(call), ref open)
-
-                if next_beside.get(call) >= 0 {
-                    call = next_beside.get(call)
-                    break
-                }
-
-                call = calls.read(call).caller
-            }
-        }
-    }
-
-    /// The functions so far, and the files that they are looked for in.
-    FunctionNames: structure {
-        functions: List[FunctionTime]
-        files: List[OpenFile]
-        /// How long each of these was worked in.
-        worked: List[Int]
-        /// For each file of the timeline which of these it is. One that was unloaded and loaded
-        /// again is one file.
-        file_places: List[Int]
-        /// The numbers of functions, place after place.
-        numbers: List[Int]
-        /// For a file and a place in it where in `numbers` its functions are.
-        known: Map[String, FunctionsAt]
-        /// Functions without a name, by what they are called instead.
-        nameless: Map[String, Int]
-        /// How long one function worked for another, by the numbers of both.
-        for_callers: Map[Int, Int]
-        /// Where the functions of yours are from, with one kind of slash. "" for nowhere.
-        folder: String
-
-        of: function (
-            timeline: readonly Profiling.Timeline,
-            written_at: Int64,
-            folder: readonly String
-        ) names: FunctionNames {
-            names = FunctionNames {
-                functions = List[FunctionTime].new()
-                files = List[OpenFile].new()
-                worked = List[Int].new()
-                file_places = List[Int].new()
-                numbers = List[Int].new()
-                known = Map[String, FunctionsAt].new()
-                nameless = Map[String, Int].new()
-                for_callers = Map[Int, Int].new()
-                folder = as_folder(folder)
-            }
-
-            places: Map[String, Int] = Map[String, Int].new()
-
-            timeline.files.view().for_each((file) {
-                key: String = $"{file.identity} {file.path}"
-
-                if places.read(key) -> place: readonly Int {
-                    names.file_places.add(place)
-                } else {
-                    names.file_places.add(names.files.get_count())
-                    places.add(key, names.files.get_count())
-                    names.files.add(OpenFile.of(file, written_at))
-                    names.worked.add(0)
-                }
-            })
-        }
-
-        /// The functions at a call: the one that was called, and before it those inlined there.
-        functions_at: function (self, call: Profiling.SampledCall) found: FunctionsAt {
-            file: Int = if call.file >= 0 then self.file_places.get(call.file) else -1
-            key: String = $"{file} {call.place}"
-
-            if self.known.read(key) -> known: readonly FunctionsAt {
-                found = known
-                return
-            }
-
-            found = FunctionsAt { first = self.numbers.get_count(), count = 0 }
-
-            if file >= 0 {
-                self.files.get(file).find(call.place).view().for_each((place) {
-                    if place.name != NameTable.UNKNOWN {
-                        self.numbers.add(self.named(file, place))
-                        found.count += 1
-                    }
-                })
-            }
-
-            if found.count == 0 {
-                self.numbers.add(self.without_name(file, call.place))
-                found.count = 1
-            }
-
-            self.known.add(key, found)
-        }
-
-        /// Whether all places in that file without names are one function.
-        is_whole_file: function (self: readonly FunctionNames, place: FunctionsAt) Bool =>
-            place.count == 1 and self.functions.read(self.numbers.read(place.first)).is_whole_file()
-
-        named: function (self, file: Int, place: CodePlace) number: Int {
-            opened: ref OpenFile = ref self.files.get(file)
-
-            if opened.functions.read(place.name) -> known: readonly Int {
-                number = known
-                return
-            }
-
-            number = self.functions.get_count()
-            opened.functions.add(place.name, number)
-            symbols: ref Symbols = ref opened.symbols.get_ref_unchecked()
-            source: String = symbols.file_path(place)
-
-            self.functions.add(FunctionTime {
-                name = symbols.name(place.name)
-                file = opened.path
-                source = source
-                own = 0
-                total = 0
-                is_yours = is_in(source, self.folder)
-                with_others = 0
-                caller = ""
-                own_for_caller = 0
-            })
-        }
-
-        without_name: function (self, file: Int, place: Int) number: Int {
-            name: String = address_text(place)
-            path: String = ""
-
-            if file >= 0 {
-                path = self.files.get(file).path
-                name =
-                    if self.folder.is_empty() then $"{file_name(path)}+{name}"
-                    else file_name(path)
-            }
-
-            // Two files can be called the same.
-            key: String = $"{file} {name}"
-
-            if self.nameless.read(key) -> known: readonly Int {
-                number = known
-                return
-            }
-
-            number = self.functions.get_count()
-            self.nameless.add(key, number)
-
-            self.functions.add(FunctionTime {
-                name = name
-                file = path
-                source = ""
-                own = 0
-                total = 0
-                is_yours = false
-                with_others = 0
-                caller = ""
-                own_for_caller = 0
-            })
-        }
-
-        /// The first of yours at `place`, from the deepest one outwards, or else `around`. A closure is
-        /// part of the function that it is written in: it is only named when nothing of yours is
-        /// around it, as on a thread.
-        innermost_yours: function (self, place: FunctionsAt, around: Int) number: Int {
-            closure: Int = -1
-
-            index: Int = place.first
-            loop if index < place.first + place.count {
-                found: Int = self.numbers.get(index)
-
-                if self.functions.get(found).is_yours {
-                    if self.functions.get(found).name != "closure" {
-                        number = found
-                        return
-                    }
-
-                    closure = found
-                }
-
-                index += 1
-            }
-
-            number = if around >= 0 then around else closure
-        }
-
-        /// `around` is where the call to `place` was.
-        add_own: function (
-            self,
-            place: FunctionsAt,
-            around: Optional[FunctionsAt],
-            file: Int,
-            time: Int
-        ) nothing {
-            number: Int = self.numbers.get(place.first)
-            self.functions.get(number).own += time
-
-            if place.count > 1 {
-                self.add_for(number, self.numbers.get(place.first + 1), time)
-            } else if around.get() -> caller: FunctionsAt {
-                self.add_for(number, self.numbers.get(caller.first), time)
-            }
-
-            if file >= 0 {
-                self.worked.get(self.file_places.get(file)) += time
-            }
-        }
-
-        add_for: function (self, number: Int, caller: Int, time: Int) nothing {
-            key: Int = number * PAIRS + caller
-
-            if self.for_callers.get(key) -> known: ref Int {
-                known += time
-            } else {
-                self.for_callers.add(key, time)
-            }
-        }
-
-        /// Gives each function the caller that it worked for longest.
-        add_callers: function (self) nothing {
-            pairs: MapIterator[Int, Int] = self.for_callers.iterator()
-            loop if pairs.next() -> pair: KeyValue[Int, Int] {
-                worked: ref FunctionTime = ref self.functions.get(pair.key / PAIRS)
-                name: String = self.functions.get(pair.key % PAIRS).name
-
-                // The same one each time, where two have the same.
-                is_first: Bool = pair.value == worked.own_for_caller and name < worked.caller
-
-                if pair.value > worked.own_for_caller or is_first {
-                    worked.caller = name
-                    worked.own_for_caller = pair.value
-                }
-            }
-        }
-
-        /// The walk comes to a call. The functions there that weren't on the way get its time.
-        enter: function (self, place: FunctionsAt, time: Int, open: ref List[Int]) nothing {
-            index: Int = place.first
-            loop if index < place.first + place.count {
-                number: Int = self.numbers.get(index)
-
-                if open.get(number) == 0 {
-                    self.functions.get(number).total += time
-                }
-
-                open.get(number) += 1
-                index += 1
-            }
-        }
-
-        leave: function (self, place: FunctionsAt, open: ref List[Int]) nothing {
-            index: Int = place.first
-            loop if index < place.first + place.count {
-                open.get(self.numbers.get(index)) -= 1
-                index += 1
-            }
-        }
-
-        named_files: function (self) files: List[NamedFile] {
-            files = List[NamedFile].new()
-
-            index: Int = 0
-            loop if index < self.files.get_count() {
-                if self.worked.get(index) > 0 {
-                    opened: ref OpenFile = ref self.files.get(index)
-                    files.add(NamedFile {
-                        path = opened.path
-                        worked = self.worked.get(index)
-                        problem = opened.problem
-                    })
-                }
-
-                index += 1
-            }
-
-            files.sort_by((a, b) => a.worked > b.worked)
-        }
-    }
-
-    /// How many samples would say as much, if each were as long as the others and hung together with
-    /// none. All threads that were found at work in one look are one here: they often do the same.
-    /// (Kish's effective size of a sample.)
-    certainty_of: function (timeline: readonly Profiling.Timeline) certainty: Float {
-        sum: Float = 0.0
-        squares: Float = 0.0
-        look: Float = 0.0
-        number: Int = 1
-        // The last look that found each thread.
-        last_looks: List[Int] = zeros(timeline.tracks.get_count())
-
-        timeline.samples.view().for_each((sample) {
-            if sample.length > 0 {
-                // A look finds each thread once at most.
-                if last_looks.get(sample.track) == number {
-                    number += 1
-                    squares += look * look
-                    look = 0.0
-                }
-
-                last_looks.get(sample.track) = number
-                look += sample.length as Float
-                sum += sample.length as Float
-            }
-        })
-
-        squares += look * look
-        certainty = if squares > 0.0 then sum * sum / squares else 0.0
-    }
-
-    /// Two numbers of functions are one number: the first times this, and the second. There are
-    /// never so many functions.
-    PAIRS: Int => 2147483648
-
     /// `path` with one kind of slash, and one at its end.
     as_folder: function (path: readonly String) folder: String {
         folder = one_kind_of_slash(path)
@@ -695,7 +257,11 @@ private {
 
     zeros: function (count: Int) numbers: List[Int] {
         numbers = List[Int].new()
+        fill_up(ref numbers, count)
+    }
 
+    /// Adds zeros until there are `count` numbers.
+    fill_up: function (numbers: ref List[Int], count: Int) nothing {
         loop if numbers.get_count() < count {
             numbers.add(0)
         }

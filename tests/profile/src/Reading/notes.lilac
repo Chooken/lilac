@@ -249,6 +249,12 @@ test "a made up file says who waited for whom, and what was allocated" {
     expect_equal(place.what.total, 40000)
     expect_equal(place.blamed.read(0).threads.read(0), "other")
 
+    longest: ProfileMoment = place.longest.get_or(
+        ProfileMoment { began = -1, length = 0, track = .None }
+    )
+    expect_equal(longest.began, 10000)
+    expect_equal(longest.length, 40000)
+
     // It waited since 10000, and the other one had the lock from 19000 to 49000.
     expect_equal(place.blamed.read(0).time, 30000)
     expect(place.blamed.read(1).is_unknown())

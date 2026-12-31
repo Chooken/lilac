@@ -1,0 +1,675 @@
+// Work in a stretch of time and on chosen threads: one function's lines, callers and callees, and the trees.
+// The large tests compare all of it with the slow way: to go over each sample's callers.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Random
+using Standard.Testing
+using Profile
+using Reading
+
+all_work: function (profile: readonly SavedProfile) work: FunctionWork {
+    names: FunctionNames = FunctionNames.of(profile, "")
+    work = names.work(profile.timeline, WorkFilter.ALL)
+}
+
+number_of: function (work: readonly FunctionWork, name: String) number: Int {
+    number = -1
+
+    work.times.functions.view().for_each((function_time) {
+        if function_time.name == name {
+            number = function_time.number
+        }
+    })
+}
+
+detail_of: function (work: readonly FunctionWork, name: String) detail: FunctionDetail {
+    detail = work.detail(number_of(work, name)) else {
+        @panic($"`{name}` did no work")
+    }
+}
+
+links: function (functions: readonly List[LinkedFunction]) text: String {
+    text = ""
+
+    functions.view().for_each((linked) {
+        text.add($"{linked.name} {linked.own} {linked.total}; ")
+    })
+}
+
+/// All nodes under `node`, those inside another one in brackets.
+outline_of: function (
+    tree: ref FunctionTree,
+    work: readonly FunctionWork,
+    node: Int
+) text: String {
+    text = $"{tree.nodes.get(node).name} {tree.nodes.get(node).own} {tree.nodes.get(node).total}"
+    children: List[Int] = tree.children(work, node)
+
+    if children.get_count() > 0 {
+        text.add(" (")
+
+        children.view().for_each((child) {
+            inside: String = outline_of(ref tree, work, child)
+            text.add($"{inside}; ")
+        })
+
+        text.add(")")
+    }
+
+    text.replace("lib.dll+", "")
+}
+
+/// 0x10 calls 0x20 twice, from two places, and 0x30; 0x20 calls 0x30.
+simple: function () SavedProfile => with_samples(
+    List[Profiling.ThreadSample] {
+        sample(0, 0, 100), sample(0, 1, 200), sample(0, 2, 300), sample(0, 3, 50), sample(0, 4, 7)
+    },
+    List[Profiling.SampledCall] {
+        call(-1, 16), call(0, 32), call(1, 48), call(0, 48), call(0, 32)
+    }
+)
+
+test "a function says who called it and what it called" {
+    work: FunctionWork = all_work(simple())
+
+    detail: FunctionDetail = detail_of(work, "lib.dll+0x20")
+    expect_equal(detail.times.total, 507)
+    expect_equal(links(detail.callers), "lib.dll+0x10 207 507; ")
+    expect_equal(links(detail.callees), "lib.dll+0x30 300 300; ")
+    expect_equal(detail.without_caller, 0)
+    expect_equal(detail.lines.get_count(), 0)
+
+    detail = detail_of(work, "lib.dll+0x30")
+    expect_equal(links(detail.callers), "lib.dll+0x20 300 300; lib.dll+0x10 50 50; ")
+    expect_equal(detail.callees.get_count(), 0)
+
+    detail = detail_of(work, "lib.dll+0x10")
+    expect_equal(links(detail.callers), "")
+    expect_equal(links(detail.callees), "lib.dll+0x20 207 507; lib.dll+0x30 50 50; ")
+    expect_equal(detail.without_caller, 657)
+
+    List[Int] { -1, 99 }.view().for_each((number) {
+        if work.detail(number) -> _detail: FunctionDetail {
+            @panic("there is no such function")
+        }
+
+        if FunctionTree.inside(work, number) -> _tree: FunctionTree {
+            @panic("there is no such function")
+        }
+    })
+}
+
+test "the tree is there from the outside in, turned round, and of one function" {
+    work: FunctionWork = all_work(simple())
+
+    tree: FunctionTree = FunctionTree.of(work)
+    expect_equal(
+        outline_of(ref tree, work, 0),
+        " 0 657 (0x10 100 657 (0x20 207 507 (0x30 300 300; ); 0x30 50 50; ); )"
+    )
+
+    // 0x30 worked 300 for 0x20 and 50 for 0x10. All of it was for 0x10, which nobody called.
+    tree = FunctionTree.turned_round(work)
+    expect_equal(
+        outline_of(ref tree, work, 0),
+        " 0 657 (0x30 0 350 (0x20 0 300 (0x10 300 300; ); 0x10 50 50; ); 0x20 0 207 (0x10 207 207; ); 0x10 100 100; )"
+    )
+
+    number: Int = number_of(work, "lib.dll+0x20")
+    tree = FunctionTree.inside(work, number) else {
+        @panic("it worked")
+    }
+
+    expect_equal(outline_of(ref tree, work, 0), "0x20 207 507 (0x30 300 300; )")
+
+    tree = FunctionTree.around(work, number) else {
+        @panic("it worked")
+    }
+
+    expect_equal(outline_of(ref tree, work, 0), "0x20 0 507 (0x10 507 507; )")
+}
+
+test "one that calls itself has no more than all of its time anywhere" {
+    // 0x10 calls 0x20, which calls 0x10, which calls 0x30, which calls itself.
+    profile: SavedProfile = with_samples(
+        List[Profiling.ThreadSample] { sample(0, 4, 100) },
+        List[Profiling.SampledCall] {
+            call(-1, 16), call(0, 32), call(1, 16), call(2, 48), call(3, 48)
+        }
+    )
+
+    work: FunctionWork = all_work(profile)
+
+    detail: FunctionDetail = detail_of(work, "lib.dll+0x10")
+    expect_equal(detail.times.total, 100)
+    expect_equal(links(detail.callers), "lib.dll+0x20 0 100; ")
+    expect_equal(links(detail.callees), "lib.dll+0x20 0 100; lib.dll+0x30 0 100; ")
+    expect_equal(detail.without_caller, 100)
+
+    detail = detail_of(work, "lib.dll+0x30")
+    expect_equal(links(detail.callers), "lib.dll+0x30 100 100; lib.dll+0x10 0 100; ")
+
+    // From its outermost place on, each is in the tree as often as it was called.
+    tree: FunctionTree = FunctionTree.inside(work, number_of(work, "lib.dll+0x30")) else {
+        @panic("it worked")
+    }
+
+    expect_equal(outline_of(ref tree, work, 0), "0x30 0 100 (0x30 100 100; )")
+}
+
+test "a sample counts for as much of a stretch as is in it" {
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+
+    // Thread 0 is in 0x10 until 1000 and in 0x20 until 2000. Thread 1 is in 0x30 all the time, and nobody
+    // looked between.
+    first: Profiling.ThreadSample = sample(0, 0, 1000)
+    first.at = 1000
+    second: Profiling.ThreadSample = sample(0, 1, 1000)
+    second.at = 2000
+    other: Profiling.ThreadSample = sample(1, 2, 2500)
+
+    other.at = 2500
+    samples.add(first)
+    samples.add(second)
+    samples.add(other)
+
+    profile: SavedProfile = with_samples(
+        samples, List[Profiling.SampledCall] { call(-1, 16), call(-1, 32), call(-1, 48) }
+    )
+    names: FunctionNames = FunctionNames.of(profile, "")
+
+    work: FunctionWork = names.work(profile.timeline, WorkFilter.between(400, 1300))
+    expect_equal(
+        summary(work.times),
+        "lib.dll+0x30 900 900; lib.dll+0x10 600 600; lib.dll+0x20 300 300; "
+    )
+
+    number: Int = number_of(work, "lib.dll+0x20")
+    work = names.work(profile.timeline, WorkFilter.between(1000, 9000).on_track(0))
+    expect_equal(summary(work.times), "lib.dll+0x20 1000 1000; ")
+    expect_equal(number_of(work, "lib.dll+0x20"), number)
+    expect_equal(work.times.worked, 1000)
+
+    work = names.work(profile.timeline, WorkFilter.between(2500, 9000))
+    expect_equal(work.times.functions.get_count(), 0)
+    expect(FunctionTree.of(work).children(work, 0).get_count() == 0)
+
+    // A thread that isn't there, and an end before its beginning.
+    work = names.work(profile.timeline, WorkFilter.ALL.on_track(7))
+    expect_equal(work.times.worked, 0)
+    work = names.work(profile.timeline, WorkFilter.between(2000, 1000))
+    expect_equal(work.times.worked, 0)
+}
+
+test "a function is as sure as its own samples are" {
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] {
+        call(-1, 16), call(-1, 32), call(-1, 48)
+    }
+
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+    // 1000 equal ones, half of them in 0x10.
+    loop if samples.get_count() < 1000 {
+        samples.add(sample(0, samples.get_count() % 2, 10))
+    }
+
+    detail: FunctionDetail = detail_of(all_work(with_samples(samples, calls)), "lib.dll+0x10")
+    expect((detail.share(2500).margin - Share.of(1, 2, 500.0).margin).abs() < 0.000001)
+
+    // One long one says as little as one does, however much time it stands for.
+    samples.add(sample(0, 2, 10000))
+    detail = detail_of(all_work(with_samples(samples, calls)), "lib.dll+0x30")
+    expect(detail.share(10000).margin >= Share.of(1, 1, 1.0).margin)
+}
+
+test "many functions at one call deep down are no work for each other" {
+    // A way of 100,000 calls in one file without names. Each would ask all those around it who called.
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall].new()
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample].new()
+
+    loop if calls.get_count() < 100000 {
+        samples.add(sample(0, calls.get_count(), 10))
+        calls.add(call(calls.get_count() - 1, 16))
+    }
+
+    profile: SavedProfile = with_samples(samples, calls)
+    names: FunctionNames = FunctionNames.of(profile, "C:/nowhere")
+    began: Int = Profiling.now()
+    work: FunctionWork = names.work(profile.timeline, WorkFilter.ALL)
+    expect_equal(summary(work.times), "lib.dll 1000000 1000000; ")
+
+    // A second is ten times what it takes in Debug, and a tenth of what it took each to ask all of them.
+    expect_with(Profiling.now() - began < 3000000000, $"{Profiling.now() - began} ns")
+}
+
+/// A function on a sample's way, as the slow way knows it.
+KnownFrame: structure {
+    name: String
+    line: String
+}
+
+add_to: function (sums: ref Map[String, Int], key: String, more: Int) nothing {
+    if sums.get(key) -> known: ref Int {
+        known += more
+    } else {
+        sums.add(key, more)
+    }
+}
+
+amount_of: function (sums: readonly Map[String, Int], key: String) amount: Int {
+    amount = sums.read(key) else {
+        amount = 0
+        return
+    }
+}
+
+/// Adds up under names, once for each.
+Sums: structure {
+    own: Map[String, Int]
+    total: Map[String, Int]
+
+    new: function () Sums =>
+        Sums { own = Map[String, Int].new(), total = Map[String, Int].new() }
+
+    add: function (self, seen: ref Set[String], key: String, own: Int, total: Int) nothing {
+        add_to(ref self.own, key, own)
+
+        if not seen.contains(key) {
+            seen.add(key)
+            add_to(ref self.total, key, total)
+        }
+    }
+
+    expect_same: function (self, what: String, key: String, own: Int, total: Int) nothing {
+        expect_with(
+            amount_of(self.own, key) == own and amount_of(self.total, key) == total,
+            $"{what} `{key}`: {own} and {total}, and not {amount_of(self.own, key)} and {amount_of(self.total, key)}"
+        )
+    }
+}
+
+/// Compares every number that `work` has with what the samples say one by one. `places` has the functions of
+/// each call, the deepest first.
+compare_all: function (
+    timeline: readonly Profiling.Timeline,
+    filter: readonly WorkFilter,
+    work: readonly FunctionWork,
+    places: readonly List[List[KnownFrame]]
+) nothing {
+    functions: Sums = Sums.new()
+    lines: Sums = Sums.new()
+    pairs: Sums = Sums.new()
+    outside_in: Sums = Sums.new()
+    turned_round: Sums = Sums.new()
+    worked: Int = 0
+
+    timeline.samples.view().for_each((sample) {
+        length: Int = sample.at.min(filter.end) - (sample.at - sample.length).max(filter.start)
+        is_chosen: Bool = filter.tracks.get_count() == 0 or filter.tracks.contains(sample.track)
+
+        if length <= 0 or not is_chosen {
+            return
+        }
+
+        worked += length
+        way: List[KnownFrame] = List[KnownFrame].new()
+
+        call: Int = sample.call
+        loop if call >= 0 {
+            way.add_view(places.read(call).view())
+            call = timeline.calls.read(call).caller
+        }
+
+        seen: Set[String] = Set[String].new()
+        path: String = ""
+
+        index: Int = 0
+        loop if index < way.get_count() {
+            frame: KnownFrame = way.get(index)
+            own: Int = if index == 0 then length else 0
+            functions.add(ref seen, frame.name, own, length)
+            lines.add(ref seen, $"{frame.name} {frame.line}", own, length)
+
+            if index + 1 < way.get_count() {
+                pairs.add(ref seen, $"{way.get(index + 1).name} > {frame.name}", own, length)
+            }
+
+            path.add($"/{frame.name}")
+            own = if index + 1 == way.get_count() then length else 0
+            turned_round.add(ref seen, path, own, length)
+            index += 1
+        }
+
+        path = ""
+        seen = Set[String].new()
+
+        loop if index > 0 {
+            index -= 1
+            path.add($"/{way.get(index).name}")
+            outside_in.add(ref seen, path, if index == 0 then length else 0, length)
+        }
+    })
+
+    expect_equal(work.times.worked, worked)
+    expect_equal(work.times.functions.get_count(), functions.total.get_count())
+    line_count: Int = 0
+    caller_count: Int = 0
+    callee_count: Int = 0
+
+    work.times.functions.view().for_each((function_time) {
+        name: String = function_time.name
+        functions.expect_same("function", name, function_time.own, function_time.total)
+        detail: FunctionDetail = work.detail(function_time.number) else {
+            @panic("it worked")
+        }
+
+        detail.lines.view().for_each((line) {
+            lines.expect_same(
+                "line", $"{name} {line.source}:{line.line}", line.own, line.total
+            )
+            line_count += 1
+        })
+
+        detail.callers.view().for_each((caller) {
+            pairs.expect_same("caller", $"{caller.name} > {name}", caller.own, caller.total)
+            caller_count += 1
+        })
+
+        detail.callees.view().for_each((callee) {
+            pairs.expect_same("callee", $"{name} > {callee.name}", callee.own, callee.total)
+            callee_count += 1
+        })
+
+        if function_time.slowest_line.get() -> line: LineTime {
+            slowest: Int = 0
+
+            detail.lines.view().for_each((other) {
+                if other.line > 0 {
+                    slowest = slowest.max(other.total)
+                }
+            })
+
+            expect_equal(line.total, slowest)
+        }
+
+        // Of one function: from the outside in and outwards nothing of its time is lost.
+        inside: FunctionTree = FunctionTree.inside(work, function_time.number) else {
+            @panic("it worked")
+        }
+
+        expect_adds_up(ref inside, work, function_time.total)
+        around: FunctionTree = FunctionTree.around(work, function_time.number) else {
+            @panic("it worked")
+        }
+
+        expect_adds_up(ref around, work, function_time.total)
+    })
+
+    expect_equal(caller_count, pairs.total.get_count())
+    expect_equal(callee_count, pairs.total.get_count())
+
+    if line_count > 0 {
+        expect_equal(line_count, lines.total.get_count())
+    }
+
+    tree: FunctionTree = FunctionTree.of(work)
+    expect_tree(ref tree, work, ref outside_in, "outside in")
+    tree = FunctionTree.turned_round(work)
+    expect_tree(ref tree, work, ref turned_round, "turned round")
+}
+
+expect_adds_up: function (
+    tree: ref FunctionTree,
+    work: readonly FunctionWork,
+    total: Int
+) nothing {
+    tree.open_all(work, 1000, 1)
+    expect_equal(tree.nodes.get(0).total, total)
+
+    index: Int = 0
+    loop if index < tree.nodes.get_count() {
+        sum: Int = tree.nodes.get(index).own
+
+        tree.children(work, index).view().for_each((child) {
+            sum += tree.nodes.read(child).total
+        })
+
+        expect_equal(sum, tree.nodes.get(index).total)
+        index += 1
+    }
+}
+
+expect_tree: function (
+    tree: ref FunctionTree,
+    work: readonly FunctionWork,
+    sums: ref Sums,
+    what: String
+) nothing {
+    expect_adds_up(ref tree, work, work.times.worked - work.times.nowhere)
+    expect_equal(tree.nodes.get_count(), sums.total.get_count() + 1)
+    paths: List[String] = List[String] { "" }
+
+    index: Int = 1
+    loop if index < tree.nodes.get_count() {
+        node: readonly FunctionNode = ref tree.nodes.read(index)
+        path: String = $"{paths.get(node.parent)}/{node.name}"
+        sums.expect_same(what, path, node.own, node.total)
+        paths.add(path)
+        index += 1
+    }
+}
+
+/// Calls with a place for each from those that there are, and samples in them.
+fill_with: function (
+    timeline: ref Profiling.Timeline,
+    random: ref Random,
+    file: Int,
+    places: readonly List[Int]
+) nothing {
+    call_count: Int = random.int_in(Range.of(1, 40))
+    timeline.calls.clear()
+    timeline.samples.clear()
+
+    loop if timeline.calls.get_count() < call_count {
+        timeline.calls.add(Profiling.SampledCall {
+            caller = random.int_in(Range.of(-1, timeline.calls.get_count()))
+            file = file
+            place = places.read(random.int_in(Range.of(0, places.get_count())))
+        })
+    }
+
+    at: Int = 0
+
+    loop if timeline.samples.get_count() < 60 {
+        at += random.int_in(Range.of(0, 30))
+
+        timeline.samples.add(Profiling.ThreadSample {
+            at = at
+            track = 0
+            call = random.int_in(Range.of(-1, call_count))
+            length = 0
+            is_whole = true
+        })
+    }
+
+    // Each stands for some of the time since the thread was seen last.
+    last: List[Int] = List[Int] { 0, 0 }
+    timeline.samples.for_each((sample) {
+        sample.track = random.int_in(Range.of(0, 2))
+        sample.length = random.int_in(Range.of(0, sample.at - last.get(sample.track) + 1))
+        last.get(sample.track) = sample.at
+    })
+}
+
+make_filter: function (random: ref Random, end: Int) filter: WorkFilter {
+    filter = WorkFilter.ALL
+
+    if random.bool() {
+        filter.start = random.int_in(Range.of(0, end + 1))
+        filter.end = random.int_in(Range.of(filter.start, end + 2))
+    }
+
+    if random.bool() {
+        filter = filter.on_track(random.int_in(Range.of(0, 2)))
+    }
+}
+
+test "what is asked is what each sample says" {
+    random: Random = Random.seeded(7)
+    places: List[Int] = List[Int] { 16, 32, 48, 64, 80, 96 }
+
+    round: Int = 0
+    loop if round < 150 {
+        profile: SavedProfile = with_samples(
+            List[Profiling.ThreadSample].new(), List[Profiling.SampledCall].new()
+        )
+        fill_with(ref profile.timeline, ref random, 0, places)
+        known: List[List[KnownFrame]] = List[List[KnownFrame]].new()
+
+        profile.timeline.calls.view().for_each((call) {
+            known.add(List[KnownFrame] {
+                KnownFrame { name = $"lib.dll+0x{call.place / 16}0", line = ":0" }
+            })
+        })
+
+        // The same names for each question.
+        names: FunctionNames = FunctionNames.of(profile, "")
+        end: Int = profile.timeline.samples.get(59).at
+
+        question: Int = 0
+        loop if question < 3 {
+            filter: WorkFilter = make_filter(ref random, end)
+            work: FunctionWork = names.work(profile.timeline, filter)
+            compare_all(profile.timeline, filter, work, known)
+            question += 1
+        }
+
+        round += 1
+    }
+}
+
+test "lines and inlined functions are those that the program's names say" {
+    // Only a Debug build has names on every system.
+    if @builtin.Build.mode != .Debug {
+        return
+    }
+
+    profile: SavedProfile = read_back(save(record_samples(30)))
+    own: Int = own_file(profile)
+    symbols: Symbols = Symbols.load(
+        profile.timeline.files.get(own).path
+    ) else -> error: SymbolError {
+        @panic($"{error}")
+    }
+
+    functions: List[FunctionPlace] = symbols.functions() else -> error: SymbolError {
+        @panic($"{error}")
+    }
+
+    random: Random = Random.seeded(11)
+    places: List[Int] = List[Int].new()
+    known_places: Map[Int, List[KnownFrame]] = Map[Int, List[KnownFrame]].new()
+    inlined: Int = 0
+
+    // Ten functions of this file, with some places in each.
+    loop if places.get_count() < 60 {
+        chosen: FunctionPlace = functions.get(
+            random.int_in(Range.of(0, functions.get_count()))
+        )
+
+        if chosen.size < 40 or not symbols.name(chosen.name).contains("Telling.") {
+            continue
+        }
+
+        count: Int = 0
+        loop if count < 6 {
+            place: Int = chosen.start + random.int_in(Range.of(0, chosen.size))
+            frames: List[KnownFrame] = List[KnownFrame].new()
+            found: List[CodePlace] = symbols.find(place) else -> error: SymbolError {
+                @panic($"{error}")
+            }
+
+            found.view().for_each((code) {
+                source: String = if code.line > 0 then symbols.file_path(code) else ""
+                frames.add(KnownFrame {
+                    name = symbols.function_name(code)
+                    line = $"{source}:{code.line}"
+                })
+            })
+
+            if frames.get_count() > 1 {
+                inlined += 1
+            }
+
+            if frames.get_count() > 0 {
+                places.add(place)
+                known_places.add(place, frames)
+            }
+
+            count += 1
+        }
+    }
+
+    expect_with(inlined > 0, "no place with an inlined function")
+    names: FunctionNames = FunctionNames.of(profile, "")
+
+    round: Int = 0
+    loop if round < 40 {
+        // Other calls than before, for which the names have to be new.
+        names = FunctionNames.of(profile, "")
+        fill_with(ref profile.timeline, ref random, own, places)
+        known: List[List[KnownFrame]] = List[List[KnownFrame]].new()
+
+        profile.timeline.calls.view().for_each((call) {
+            frames: List[KnownFrame] = known_places.read(call.place) else {
+                @panic("each place is known")
+            }
+
+            known.add(frames)
+        })
+
+        filter: WorkFilter = make_filter(ref random, profile.timeline.samples.get(59).at)
+        work: FunctionWork = names.work(profile.timeline, filter)
+        compare_all(profile.timeline, filter, work, known)
+        round += 1
+
+        if round == 1 {
+            tell_line(profile)
+        }
+    }
+}
+
+/// Advice leads to the line that took most.
+tell_line: function (profile: readonly SavedProfile) nothing {
+    // As if there had been many samples, all in one place.
+    largest: Profiling.SampledCall = profile.timeline.calls.read(0)
+    other: SavedProfile = profile
+    other.timeline.calls = List[Profiling.SampledCall] {
+        largest, Profiling.SampledCall { caller = -1, file = -1, place = 4096 }
+    }
+    other.timeline.samples = List[Profiling.ThreadSample].new()
+
+    loop if other.timeline.samples.get_count() < 1000 {
+        count: Int = other.timeline.samples.get_count()
+        other.timeline.samples.add(sample(0, if count % 4 == 0 then 1 else 0, 1000))
+    }
+
+    list: List[Advice] = Advice.about_functions(FunctionTimes.of(other))
+    expect_equal(list.get_count(), 1)
+    line: LineTime = FunctionTimes.of(other).functions.get(0).busiest_line.get_or(
+        LineTime { source = "", line = 0, own = 0, total = 0 }
+    )
+
+    // Some code belongs to no line.
+    if line.line == 0 {
+        return
+    }
+
+    place: SourcePlace = list.get(0).place.get_or(SourcePlace { file = "", line = 0 })
+    expect_equal(place.line, line.line)
+    expect_equal(place.file, line.source)
+    expect(list.get(0).function_number.is_some())
+    text: String = $"{list.get(0)}"
+    expect_with(text.contains($", is line {line.line} of `"), text)
+}
