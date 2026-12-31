@@ -368,6 +368,9 @@ others `<redacted>` (from memory, not looked up). That is about 150 lines by est
   so there a part of less than a millisecond right after a wait can be off by a third. `Profiling.measure` is exact there, so such a part is better measured than sampled. Two halves of 3 ms had 52. Tried, and left out: a look that waits for a part of the half millisecond by chance, in a busy loop. The samples were spread out then, but the second half still had only
   41 to 42, and it would take about a quarter of a core. [py-spy](https://docs.rs/py-spy/0.4.2/src/py_spy/timer.rs.html) varies its pauses by chance, as is done here, which can't reach below the beat, and Firefox says of its
   [busy loop](https://bugzilla.mozilla.org/show_bug.cgi?id=1574815) what it costs (both read only in a search's summary).
+- *Threads that sleep* are asked about in each look. Fixed work of half a second took 1.2 to 3.1 of 100 longer with 1,000 looks a second, and 2.7 to 3.7 beside 50 sleeping threads (Windows, 16 cores). On one core 50 made it 5.5 to 7.8 of 100, and 300 made it 19 to 23. In Linux 300 cost
+  half of a core or more, and the runs with 50 scattered too much to tell them from those with none. A game has 20 to 60 threads, so nothing is done about it. For a program with hundreds, one that did nothing for many looks could be asked in every eighth look only:
+  the beginning of its next work would be missed for up to 8 ms, which its samples would then have to make up for.
 - *In a virtual machine* (WSL 2) the processor's counter and the system's clock went apart in 4 of 10 runs, by up to 25 ms in 4 s, with no profiler at all. Times of parts go by the first and lengths of samples by the second, so there they may differ by that.
 
 ## Who allocates and who waits: what others do (looked up on 2026-12-30, for step 4)
