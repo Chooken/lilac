@@ -385,6 +385,8 @@
   (`fields.rs`). `@fields` takes an exact `@field` hook first, then the visitor's `@field[T]`, and makes a `match` of an
   either. `@build(T, source)` (`build.rs`) is a call of the generated `@builtin.build[T, S, E]`, whose body per instance
   is `build_body`'s: `read_field`s, each passing its failure on, then the literal. So ownership and failures are the ordinary rules.
+  `@type_doc`, `@field_doc` and `@variant_doc` (`docs.rs`) give the `///` texts, so **a comment is part of a program that reads one**: `Checker::reads_docs` says so, and only then
+  `outline::declares_the_same` compares them. A field's number is its place among those that `@fields` walks from there.
   What is private is judged where `@build` stands, not in that body. `HirProgram::field_calls` says which of these calls is for which
   field, and an `E031` names it (`dce::fields_behind`). A member test that is known true rules out the code where it would have to be
   false (`Assumption::never`), and `@fields` and `@build` in ruled out code of an instance do nothing (`Checker::is_left_out`).

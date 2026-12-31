@@ -128,6 +128,10 @@ test "a file" {
     expect_text(text, "sun")
 }
 
+test "a comment" {
+    expect_text(@type_doc(Rules), "How points are counted.")
+}
+
 test "a variable that varies" {
     expect_equal[Int](mood, 1)
 }
@@ -184,7 +188,9 @@ larger[T]: function (a: T, b: T) most: T {
     }
 }
 
+/// How points are counted.
 Rules: structure {
+    /// The points for one.
     score: ref function (x: Int) Int
 }
 
@@ -320,6 +326,7 @@ const GROUPS: &[Group] = &[
             (MAIN_FILE, "=> x + 1)", "=> x + 2)"),
             (RULES_FILE, "(\"out of gold", "(\"no gold"),
             (MAIN_FILE, "twice(4), 8", "twice(4), 9"),
+            (RULES_FILE, "/// How points", "/// Where points"),
         ],
         runs: &[
             "a hook that drops",
@@ -331,6 +338,7 @@ const GROUPS: &[Group] = &[
             "a closure",
             "a panic it expects",
             "an inlined function",
+            "a comment",
         ],
     },
     Group {
@@ -338,6 +346,12 @@ const GROUPS: &[Group] = &[
         edits: &[
             (RULES_FILE, "x * 100", "x * 101"),
             (RULES_FILE, "LIMIT: Int", "// How many.\nLIMIT: Int"),
+            (RULES_FILE, "lives: Int", "/// Lives left.\nlives: Int"),
+            (
+                RULES_FILE,
+                "/// The points for one",
+                "/// What one is worth",
+            ),
             (MAIN_FILE, "mood: Int = 1", "\n\nmood: Int = 1"),
         ],
         runs: &[],
@@ -571,14 +585,14 @@ fn a_record_is_of_what_passed() {
     let run = project.test(&["--filter=a hook"]);
     assert_eq!(run.ran, [""; 0], "{}", run.said);
     let summary =
-        "0 passed; 0 failed; 20 filtered out; 2 skipped, since nothing they reach changed";
+        "0 passed; 0 failed; 21 filtered out; 2 skipped, since nothing they reach changed";
     assert!(run.said.contains(summary), "{}", run.said);
     assert_eq!(project.test(&[]).ran, with_failed);
     assert_eq!(project.test(&[]).ran, sorted(&ALWAYS));
 
     for flag in ["--overflow-checks=off", "--nan-checks=off"] {
         let run = project.test(&[flag]);
-        assert_eq!(run.ran.len(), 22, "{flag}: {}", run.said);
+        assert_eq!(run.ran.len(), 23, "{flag}: {}", run.said);
     }
 }
 

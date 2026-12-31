@@ -1,7 +1,7 @@
 # Command line options
 
 > **Agreed** (2027-01-01), as step 35.1 of the [roadmap](roadmap.md): help from `///`, `UNNAMED` and `LETTERS`, and the name
-> `CommandLine`. Nothing is built yet.
+> `CommandLine`. The compiler's part is built.
 
 A program says which options it takes, and gets them as an ordinary value: checked, with help and good errors. It is what
 the docs and the book show. `main` takes nothing, and `Process.arguments()` stays for whoever wants the raw text (decided).
@@ -114,10 +114,18 @@ match CommandLine.read[Command]() {
 
 ## What the compiler needs
 
-**The help is what `///` says.** Today no program can read its own docs. One intrinsic beside `@variant_name` would do: the doc of
-a type, and that of a field or variant by its place, each a constant. It names no library, and only the texts asked for are in the program.
+**The help is what `///` says.** Until now no program could read its own docs. Built: `@type_doc(T)`, `@field_doc(T, index)` and
+`@variant_doc(T, index)`, each a constant (SPEC, "Comments as text"). They name no library, and only the texts asked for are in the program.
+Without them every text stands in the structure a second time, or the help has none.
 
-Without it every text stands in the structure a second time, or the help has none.
+- **A field's number** is its place among those that `@fields` walks from the same code. So a visitor that counts its calls has the right text,
+  and a private field that can't be reached doesn't shift the others.
+- **The text is as it was written**, without `///` and one space, with `\n` between lines on every system. clap joins the lines of a paragraph and takes
+  the last period away; that is for the library to decide, so the compiler doesn't.
+- **A comment is now part of the program that reads it.** `lilac build --watch` checked only functions' blocks again after an edit, and took
+  another comment for nothing: now it compares them too, for a program that reads one. The others were right already, since they go by
+  a file's whole text (`unchanged.rs`, `@builtin.Build.fingerprint`) or by the constants in the program (`kept.rs`, `test_inputs.rs`), and
+  `lilac fmt` changes no comment. Each has a test.
 
 ## Later
 

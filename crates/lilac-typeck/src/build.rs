@@ -474,24 +474,32 @@ impl Checker<'_> {
             // `intrinsic_arg` reported it.
             return Err(self.diags.already_reported());
         };
-        let arms = variants
-            .iter()
-            .enumerate()
-            .map(|(position, (variant, _))| HirValueArm {
-                pattern: HirPattern::Int(position as u64),
-                capture: None,
-                moves: false,
-                by_ref: false,
-                value: text(variant, span),
-                drops: Vec::new(),
-            })
-            .collect();
-        known(HirExprKind::Match {
-            scrutinee: Box::new(index),
-            arms,
-            els: Box::new(trap(result, span)),
-        })
+        let names = variants.iter().map(|(variant, _)| variant.as_str());
+        Ok(Called::Value(one_of(index, names, span)))
     }
+}
+
+/// The one of `texts` at the place `index`. Past the last traps.
+pub(crate) fn one_of<'a>(
+    index: HirExpr,
+    texts: impl Iterator<Item = &'a str>,
+    span: Span,
+) -> HirExpr {
+    let arms = texts.enumerate().map(|(position, one)| HirValueArm {
+        pattern: HirPattern::Int(position as u64),
+        capture: None,
+        moves: false,
+        by_ref: false,
+        value: text(one, span),
+        drops: Vec::new(),
+    });
+    let result = Builtin::ByteBuffer.value();
+    let kind = HirExprKind::Match {
+        scrutinee: Box::new(index),
+        arms: arms.collect(),
+        els: Box::new(trap(result, span)),
+    };
+    HirExpr::new(result, span, kind)
 }
 
 /// Why the field or variant `name` of `owner` can't be made.

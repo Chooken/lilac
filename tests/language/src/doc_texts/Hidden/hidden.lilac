@@ -1,0 +1,22 @@
+using Standard
+
+/// Has something that others can't reach.
+Safe: structure {
+    /// What is written on it.
+    label: Int
+
+    private {
+        /// What opens it.
+        code: Int
+    }
+
+    /// How heavy it is.
+    weight: Int
+
+    /// What is inside.
+    own_docs: function () text: @byte_buffer {
+        text = @field_doc(Safe, 0x1)
+    }
+
+    new: function () Safe => Safe { label = 1, code = 2, weight = 3 }
+}

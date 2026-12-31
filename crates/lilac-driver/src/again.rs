@@ -67,8 +67,14 @@ impl Declared {
     }
 
     /// The files of `now` with other blocks, when it declares what this does.
-    /// A fingerprint may differ if `any_fingerprint`.
-    fn edited(&self, now: &Self, any_fingerprint: bool) -> Option<HashSet<FileId>> {
+    /// A fingerprint may differ if `any_fingerprint`, and a `///` comment unless
+    /// the program `reads_docs`.
+    fn edited(
+        &self,
+        now: &Self,
+        any_fingerprint: bool,
+        reads_docs: bool,
+    ) -> Option<HashSet<FileId>> {
         let is_alike = self.namespaces == now.namespaces
             && self.usings == now.usings
             && self.files.len() == now.files.len();
@@ -89,7 +95,7 @@ impl Declared {
             let is_same = if is_builtin {
                 any_fingerprint && is_same_but_fingerprint(&old_source.src, &new_source.src)
             } else {
-                declares_the_same((old, old_source), (new, new_source))
+                declares_the_same((old, old_source), (new, new_source), reads_docs)
             };
             if !is_same {
                 return None;
@@ -195,7 +201,10 @@ impl Session {
             return None;
         }
         let declared = Declared::of(project.clone(), &self.source_map);
-        let edited = last.declared.edited(&declared, last.fingerprint_is_plain)?;
+        let reads_docs = last.retained.reads_docs();
+        let edited = last
+            .declared
+            .edited(&declared, last.fingerprint_is_plain, reads_docs)?;
         // Until here it stays, for the build after one with a mistake.
         let last = self.last.take()?;
 

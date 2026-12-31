@@ -247,6 +247,8 @@ fn comments_docs_and_text_stay() {
 
 /// A doc,  with  spaces.
 ///     code
+///
+///no space, and two at the end  
 Point: structure {
     x: Int // across
     y: Int // down

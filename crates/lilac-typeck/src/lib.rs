@@ -26,6 +26,7 @@ mod conditional_hooks;
 mod conditions;
 mod constants;
 mod copying;
+mod docs;
 mod equality;
 mod expr;
 mod failure;
@@ -439,6 +440,9 @@ pub(crate) struct Checker<'a> {
     /// What `E042` is made from (`generics.rs`): who asked for each instance, and
     /// which failed.
     pub generics: GenericErrors,
+    /// Whether some code reads a `///` comment (`docs.rs`): then one is part
+    /// of the program.
+    pub reads_docs: bool,
     /// What reflection tests let the code they guard assume.
     pub assumed: Assumed,
     /// [`Checked::bad_constants`].
@@ -498,6 +502,7 @@ impl<'a> Checker<'a> {
             lengths: Lengths::default(),
             threads: threads::Threads::default(),
             generics: GenericErrors::default(),
+            reads_docs: false,
             assumed: Assumed::default(),
             bad_constants: Vec::new(),
             originals: Vec::new(),

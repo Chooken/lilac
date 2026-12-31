@@ -2137,6 +2137,32 @@ main: function () nothing {
         assert!(result.is_ok(), "{}", session.render_diagnostics());
     }
 
+    /// Only the comments that a program asks for are in it, and the same ones
+    /// whatever ends the lines of its file.
+    #[test]
+    fn only_comments_that_are_read_are_in_the_program() {
+        let source = "/// Of the type,\n///  in two lines.\nShape: structure {\n\
+            /// Of a field.\n    side: @bit32\n    /// Of another.\n    top: @bit32\n}\n\n\
+            keep: export function (length: @bit_native) nothing {}\n\n\
+            main: function () nothing {\n    keep(@byte_buffer_len(@type_doc(Shape)))\n    \
+            keep(@byte_buffer_len(@field_doc(Shape, 0x1)))\n}\n\n\
+            @entry: function (count: @bit_native, arguments: ref unknown, \
+            environment: ref unknown) nothing {\n    @root.main()\n}\n";
+        let printed = |source: &str| {
+            let mut session = Session::new();
+            let module = session.compile_lir("docs.lilac", source);
+            let module = module.unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
+            module.to_text()
+        };
+        let lines = printed(source);
+        assert!(lines.contains("Of the type,"), "{lines}");
+        assert!(lines.contains("Of another."), "{lines}");
+        assert!(!lines.contains("Of a field."), "{lines}");
+        assert_eq!(lines, printed(&source.replace('\n', "\r\n")));
+        assert_ne!(lines, printed(&source.replace("Of another", "Of one")));
+        assert_eq!(lines, printed(&source.replace("Of a field", "Of one")));
+    }
+
     /// A `@compile_error` reachable from `main` still reports `E031`, with
     /// the call chain from `main` as a note.
     #[test]

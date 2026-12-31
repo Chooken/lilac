@@ -182,7 +182,7 @@ fn a_rebuilt_program_is_a_fresh_one() {
     let main = "src/main.lilac";
     let shapes = "src/Shapes/shapes.lilac";
     let new_file = "Extra: structure {\n    number: Int\n}\n";
-    let edits: [(&str, &str, &str, &str, usize); 9] = [
+    let edits: [(&str, &str, &str, &str, usize); 12] = [
         (main, "\"hello\"", "\"good day\"", "good day 9 2 sides", 1),
         (main, "using Shapes\n", "using Shapes\n\n// a line\n", "good day 9 2 sides", 1),
         (main, "side = 3", "side = 5", "good day 25 2 sides", 1),
@@ -194,6 +194,10 @@ fn a_rebuilt_program_is_a_fresh_one() {
         (shapes, "    sides.add(5)", "    flags: List[Bool] = List[Bool].new()\n    flags.add(true)\n    sides.add(flags.get_count())", "good day 10 3 sides", 10),
         (main, "{square.area()}", "{square.area() + 1}", "good day 11 3 sides", 1),
         (main, "good day", "hello", "hello 11 3 sides", 1),
+        // A comment that the program reads.
+        (main, "{square.area() + 1}", "{@type_doc(Square)}", "hello  3 sides", 2),
+        (shapes, "Square: structure", "/// A tile.\nSquare: structure", "hello A tile. 3 sides", 2),
+        (shapes, "A tile", "A plate", "hello A plate. 3 sides", 1),
     ];
     for (file, old, new, printed, most) in edits {
         let text = project.read(file);
@@ -493,6 +497,47 @@ fn a_watched_program_is_a_fresh_one() {
     std::fs::remove_file(project.dir.join("src/Extra/extra.lilac")).expect("removes it");
     watch.until_fresh("a file gone");
     assert_eq!(project.run(), "back 9 2 sides");
+}
+
+/// A program that shows what its `///` comments say is another one when they
+/// say something else. Each other program is not checked as a whole for one.
+#[test]
+fn a_watched_program_that_reads_comments_is_a_fresh_one() {
+    let Some(project) = Project::new("documented") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let main = "src/main.lilac";
+    let shapes = "src/Shapes/shapes.lilac";
+    let documented = SHAPES
+        .replace("Square: structure", "/// Four sides.\nSquare: structure")
+        .replace("    side: Int", "    /// How long.\n    side: Int");
+    project.write(shapes, &documented);
+    let watch = Watch::new(&project);
+    watch.until("Finished");
+    watch.replace(shapes, "Four sides", "Four even sides");
+    watch.until_fresh("a comment nobody reads");
+
+    let shown = "{describe(square)} {@type_doc(Square)} {@field_doc(Square, 0x0)}";
+    watch.replace(main, "{describe(square)}", shown);
+    watch.until_fresh("a reader");
+    assert_eq!(project.run(), "hello 9 2 sides Four even sides. How long.");
+    watch.replace(shapes, "Four even sides", "A tile");
+    watch.until_fresh("a type's comment");
+    assert_eq!(project.run(), "hello 9 2 sides A tile. How long.");
+    watch.replace(shapes, "    /// How long.\n", "    /// Its edge.\n");
+    watch.until_fresh("a field's comment");
+    assert_eq!(project.run(), "hello 9 2 sides A tile. Its edge.");
+    watch.replace(shapes, "    /// Its edge.\n", "");
+    watch.until_fresh("a comment gone");
+    assert_eq!(project.run(), "hello 9 2 sides A tile.");
+
+    // The same comment, elsewhere and with other line ends.
+    let text = project.read(shapes);
+    let windows = text.replace("Square: structure", "Square:   structure");
+    project.write(shapes, &windows.replace('\n', "\r\n"));
+    watch.until_fresh("other line ends");
+    assert_eq!(project.run(), "hello 9 2 sides A tile.");
 }
 
 /// A note says its line, so what an edit moves is another program, and one more

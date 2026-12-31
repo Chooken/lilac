@@ -1523,6 +1523,9 @@ impl Checker<'_> {
             Intrinsic::VariantCount | Intrinsic::VariantName => {
                 self.check_variant_list(fcx, intrinsic, name, args, span)
             }
+            Intrinsic::TypeDoc | Intrinsic::FieldDoc | Intrinsic::VariantDoc => {
+                self.check_doc(fcx, intrinsic, name, args, span)
+            }
             Intrinsic::VectorSplat
             | Intrinsic::VectorExtract
             | Intrinsic::VectorInsert

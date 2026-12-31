@@ -1,0 +1,115 @@
+// `@type_doc(T)`, `@field_doc(T, index)` and `@variant_doc(T, index)` give what
+// the `///` comments of a type, of its fields and of its variants say.
+
+using Standard
+using Standard.Testing
+using *.Hidden
+
+/// A player,
+/// with all it has.
+///
+///     Player { … }
+///
+/// *That* is "all" of it: 100 % — ends in two spaces.  
+Player: structure {
+    /// What others call them.
+    name: Int
+    // No doc comment.
+    health: Int
+    /// Where they are.
+    ///   Indented.
+    place: Int
+
+    /// Not a field.
+    heal: function (self) nothing {}
+}
+
+Plain: structure {
+    only: Int
+}
+
+/// What to do.
+Action: either {
+    /// Goes there.
+    Go: Int
+    Wait
+    /// Never again.
+    Stop
+}
+
+/// Holds one.
+Holder[T]: structure {
+    /// The one.
+    value: T
+}
+
+/// Not what the alias's type says.
+Other: alias Player
+
+FIRST: @byte_buffer => @field_doc(Player, 0x0)
+
+type_doc[T]: function () text: @byte_buffer {
+    text = @type_doc(T)
+}
+
+/// Counts the fields it is shown, and keeps the comment of each.
+Collector[T]: structure {
+    count: Int
+    texts: String
+
+    @field[F]: function (self, name: @byte_buffer, _value: readonly F) nothing {
+        self.texts.add($"{name}: {@field_doc(T, self.count as @bit_native)}; ")
+        self.count += 1
+    }
+}
+
+collect[T]: function (value: readonly T) texts: String {
+    collector: Collector[T] = Collector[T] { count = 0, texts = "" }
+    @fields(value, collector)
+    texts = collector.texts
+}
+
+test "the comment over a type" {
+    expect_text(
+        @type_doc(Player),
+        "A player,\nwith all it has.\n\n    Player { … }\n\n*That* is \"all\" of it: 100 % — ends in two spaces.  "
+    )
+    expect_text(@type_doc(Plain), "")
+    expect_text(@type_doc(Action), "What to do.")
+    expect_text(@type_doc(@bit8), "")
+    expect_text(@type_doc(ref Player), "")
+    expect_text(@type_doc(Other), @type_doc(Player))
+}
+
+test "the comments over fields and variants" {
+    expect_text(FIRST, "What others call them.")
+    expect_text(@field_doc(Player, 0x1), "")
+    expect_text(@field_doc(Player, 0x2), "Where they are.\n  Indented.")
+
+    index: @bit_native = 0x0
+    expect_text(@variant_doc(Action, index), "Goes there.")
+    index = 0x1
+    expect_text(@variant_doc(Action, index), "")
+    index = 0x2
+    expect_text(@variant_doc(Action, index), "Never again.")
+}
+
+test "comments in generics" {
+    expect_text(type_doc[Holder[Int]](), "Holds one.")
+    expect_text(type_doc[Holder[Plain]](), "Holds one.")
+    expect_text(type_doc[Int](), @type_doc(Int))
+    expect_text(@field_doc(Holder[Int], 0x0), "The one.")
+}
+
+test "a visitor's count is the number of a field" {
+    player: Player = Player { name = 1, health = 2, place = 3 }
+    expect_text(
+        collect(player),
+        "name: What others call them.; health: ; place: Where they are.\n  Indented.; "
+    )
+    expect_text(
+        collect(Safe.new()),
+        "label: What is written on it.; weight: How heavy it is.; "
+    )
+    expect_text(Safe.own_docs(), "What opens it.")
+}

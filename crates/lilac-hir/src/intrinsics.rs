@@ -679,6 +679,14 @@ pub enum Intrinsic {
     VariantCount,
     /// `@variant_name(T, index)`: variant `index`'s name.
     VariantName,
+    /// `@type_doc(T)`: what the `///` over `T` says, a `@byte_buffer`
+    /// constant, empty when there is none.
+    TypeDoc,
+    /// `@field_doc(T, index)`: the same of the field `@fields` walks as
+    /// `index`th.
+    FieldDoc,
+    /// `@variant_doc(T, index)`: the same of variant `index`.
+    VariantDoc,
     /// `@sees_all_fields(T)`: whether `@fields` walks all of a `T`, from
     /// here.
     SeesAllFields,
@@ -809,7 +817,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 93] = [
+    const PLAIN: [(&'static str, Self); 96] = [
         ("@vector_splat", Self::VectorSplat),
         ("@vector_extract", Self::VectorExtract),
         ("@vector_insert", Self::VectorInsert),
@@ -902,6 +910,9 @@ impl Intrinsic {
         ("@build", Self::Build),
         ("@variant_count", Self::VariantCount),
         ("@variant_name", Self::VariantName),
+        ("@type_doc", Self::TypeDoc),
+        ("@field_doc", Self::FieldDoc),
+        ("@variant_doc", Self::VariantDoc),
         ("@sees_all_fields", Self::SeesAllFields),
     ];
 
@@ -1199,6 +1210,9 @@ impl Intrinsic {
                     | Self::Build
                     | Self::VariantCount
                     | Self::VariantName
+                    | Self::TypeDoc
+                    | Self::FieldDoc
+                    | Self::VariantDoc
                     | Self::VectorSplat
                     | Self::VectorExtract
                     | Self::VectorInsert
@@ -1332,7 +1346,11 @@ impl Intrinsic {
                 &[("type", Type), ("source", Slot::Param("S"))],
                 Some(Slot::Param("T")),
             ),
-            Self::LayoutPath | Self::LayoutScalar | Self::VariantName => sig(
+            Self::LayoutPath
+            | Self::LayoutScalar
+            | Self::VariantName
+            | Self::FieldDoc
+            | Self::VariantDoc => sig(
                 &[("type", Type), ("index", native)],
                 Some(Builtin(Ty::ByteBuffer)),
             ),
@@ -1343,7 +1361,7 @@ impl Intrinsic {
                 &[("value", Slot::Param("T")), ("visitor", Slot::Param("V"))],
                 None,
             ),
-            Self::TypeName => sig(&[("type", Type)], Some(Builtin(Ty::ByteBuffer))),
+            Self::TypeName | Self::TypeDoc => sig(&[("type", Type)], Some(Builtin(Ty::ByteBuffer))),
             Self::HasField | Self::HasMethod | Self::HasFunction | Self::HasConstant => sig(
                 &[("type", Type), ("name", Slot::MemberName), ("member", Type)],
                 Some(Builtin(Ty::Bit8)),
@@ -1694,6 +1712,15 @@ impl Intrinsic {
             }
             Self::VariantName => {
                 "The name of variant `index` of the `either` `type`, a `@byte_buffer`; traps past the last."
+            }
+            Self::TypeDoc => {
+                "What the `///` comment over the `type` says, as Markdown: a `@byte_buffer` constant, empty when it has none."
+            }
+            Self::FieldDoc => {
+                "What the `///` comment over a field of the structure `type` says, empty when it has none: the field that `@fields` walks as `index`th from here, counting from 0. Traps past the last."
+            }
+            Self::VariantDoc => {
+                "What the `///` comment over variant `index` of the `either` `type` says, empty when it has none; traps past the last."
             }
             Self::SeesAllFields => {
                 "Whether `@fields` walks all of a `type` from here: a structure with no private field that this code can't reach, or an `either`."

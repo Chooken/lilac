@@ -694,6 +694,9 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@sees_all_fields`** | `(T)` or `(value)` | Whether `@fields` walks all of a `T` from here, as a `@bit8` constant: `T` is a structure with no private field that this code can't reach, or an `either`. Behind it where it is false, `@fields` and `@build` ask for nothing. |
 | **`@variant_count`** | `(T)` or `(value)` | How many variants the `either` `T` has, as a `@bit_native` constant; 0 for any other type. |
 | **`@variant_name`** | `(T, index: @bit_native): @byte_buffer` | The name of variant `index` of the `either` `T`, counting from 0. Past the last traps. |
+| **`@type_doc`** | `(T): @byte_buffer` | What the `///` comment over `T` says, as Markdown, a constant ([Comments as text](#comments-as-text)). |
+| **`@field_doc`** | `(T, index: @bit_native): @byte_buffer` | The same of a field of the structure `T`: of the one that `@fields` walks as `index`th from here, counting from 0. Past the last traps. |
+| **`@variant_doc`** | `(T, index: @bit_native): @byte_buffer` | The same of variant `index` of the `either` `T`. Past the last traps. |
 | **`@embed_file`** | `(path): @byte_buffer` | The bytes of the file at `path`, a constant. `path` is a string literal, relative to the folder of the source file it is written in; a file that cannot be read is `E104` where the call is checked. The bytes of one with 16 or more start at an address that is a multiple of 16, so it may hold a table of numbers. |
 | **`@type_name`** | `(T): @byte_buffer` | `T` as written, with its namespace and generic arguments (`"Standard.Collections.List[Standard.Int]"`), a constant. |
 
@@ -2343,6 +2346,17 @@ Source: scoped structure {
 
 A `@compile_error` that a program reaches through such a call names the field it is about, in `E031`: "this is about the
 field `Player.weapon`, a `File`".
+
+### Comments as text
+
+`@type_doc(T)`, `@field_doc(T, index)` and `@variant_doc(T, index)` give a program what its own `///` comments say, so that a
+library can show it: the help of a program, or a label in an editor for its data.
+
+- The text is that of the comment without the `///` and one space after it, its lines joined by `\n` whatever ends them in
+  the file. It is empty for a declaration with no such comment, and for a type that has none to have, such as a builtin one. An alias has the comment of its type.
+- Each is a constant. Only what a program asks for is in it, but with an `index` that isn't constant that is every text of the type.
+- A field is counted as `@fields` walks from the same place, so a private field that the code can't reach has no number.
+- In a generic they are known for each instance, as `@variant_name` is.
 
 ### Inline Declarations
 

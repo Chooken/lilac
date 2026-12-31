@@ -32,6 +32,7 @@ pub struct Retained {
     lengths: Lengths,
     threads: threads::Threads,
     generics: GenericErrors,
+    reads_docs: bool,
     lent: HashMap<FuncKey, Vec<places::loans::Lent>>,
     /// The bodies as they were before the passes over the whole program
     /// changed them, by their place in the program.
@@ -44,6 +45,15 @@ pub struct Retained {
 impl std::fmt::Debug for Retained {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Retained").finish_non_exhaustive()
+    }
+}
+
+impl Retained {
+    /// Whether the program reads a `///` comment, so that another text there
+    /// makes another program.
+    #[must_use]
+    pub fn reads_docs(&self) -> bool {
+        self.reads_docs
     }
 }
 
@@ -68,6 +78,7 @@ impl Checker<'_> {
             lengths: self.lengths.clone(),
             threads: self.threads.clone(),
             generics: self.generics.clone(),
+            reads_docs: self.reads_docs,
             lent: self.lent.clone(),
             originals: std::mem::take(&mut self.originals),
             instantiated: self.instantiated(),
@@ -129,6 +140,7 @@ pub fn recheck(
     checker.lengths = retained.lengths;
     checker.threads = retained.threads;
     checker.generics = retained.generics;
+    checker.reads_docs = retained.reads_docs;
     checker.lent = retained.lent;
 
     let instantiated = &retained.instantiated;
@@ -162,6 +174,7 @@ pub fn recheck(
         lengths: checker.lengths,
         threads: checker.threads,
         generics: checker.generics,
+        reads_docs: checker.reads_docs,
         lent: checker.lent,
         originals: checker.originals,
     };
