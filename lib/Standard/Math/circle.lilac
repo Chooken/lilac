@@ -12,7 +12,7 @@ Circle: structure {
 
     /// One made of these two.
     new: function (center: Vector2, radius: Float32) Circle =>
-        Circle { center = center radius = radius }
+        Circle { center = center, radius = radius }
 
     /// Whether `point` is in it or on its edge.
     contains: function (self: Circle, point: Vector2) Bool =>

@@ -73,24 +73,33 @@ private {
         begin_wait()
         seen: @bit_native = @atomic_load_native(ref wait_changes)
         quiet: @bit32 = 0x0
+
         loop if @atomic_load_32(ref word) == expected and not is_over() {
             wait_word(ref word, expected, interval, true)
+
             if interval != look_interval {
                 interval = longer_look(interval)
                 continue
             }
+
             changes: @bit_native = @atomic_load_native(ref wait_changes)
             waiting: @bit_native = @atomic_load_native(ref waiting_threads)
-            if changes != seen or waiting != @atomic_load_native(ref live_threads) or @atomic_load_32(ref has_outside_threads) != 0x0 {
+
+            if changes != seen
+                    or waiting != @atomic_load_native(ref live_threads)
+                    or @atomic_load_32(ref has_outside_threads) != 0x0 {
                 seen = changes
                 quiet = 0x0
                 continue
             }
+
             quiet = @i_add_32(quiet, 0x1)
+
             if quiet == quiet_looks {
                 report_deadlock(waiting)
             }
         }
+
         end_wait()
     }
 
@@ -99,14 +108,22 @@ private {
             // Another thread is ending the program.
             return
         }
+
         // The panic may end only this thread.
         end_wait()
+
         if waiting == 0x1 {
-            @panic("deadlock: this thread waits for another one, and there is none left to end the wait")
+            @panic(
+                "deadlock: this thread waits for another one, and there is none left to end the wait"
+            )
         }
+
         if @atomic_load_native(ref joining_threads) != 0x0 {
-            @panic("deadlock: every thread waits for another one, and one of them for a thread to finish (a channel's receiver goes on once every sender is closed)")
+            @panic(
+                "deadlock: every thread waits for another one, and one of them for a thread to finish (a channel's receiver goes on once every sender is closed)"
+            )
         }
+
         @panic("deadlock: every thread waits for another one, so none will go on")
     }
 }

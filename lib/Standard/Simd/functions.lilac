@@ -23,7 +23,11 @@ private {
     }
 
     /// `values`, the results of `function_of_one` for `x`, as `Float32`s.
-    rounded: function (values: Float64x4, x: Float32x4, function_of_one: ref function (Float32) Float32) results: Float32x4 {
+    rounded: function (
+        values: Float64x4,
+        x: Float32x4,
+        function_of_one: ref function (Float32) Float32
+    ) results: Float32x4 {
         quick: Float32x4, is_sure: Mask32x4 = round_quickly(values)
         results = quick
 
@@ -34,7 +38,12 @@ private {
     }
 
     /// `values`, the results of `function_of_two` for `x` and `y`, as `Float32`s.
-    rounded_of_two: function (values: Float64x4, x: Float32x4, y: Float32x4, function_of_two: ref function (Float32, Float32) Float32) results: Float32x4 {
+    rounded_of_two: function (
+        values: Float64x4,
+        x: Float32x4,
+        y: Float32x4,
+        function_of_two: ref function (Float32, Float32) Float32
+    ) results: Float32x4 {
         quick: Float32x4, is_sure: Mask32x4 = round_quickly(values)
         results = quick
 
@@ -45,12 +54,16 @@ private {
     }
 
     /// `quick`, with the lanes that are not sure worked out again.
-    one_by_one: function (quick: Float32x4, is_sure: Mask32x4, x: Float32x4, function_of_one: ref function (Float32) Float32) results: Float32x4 {
+    one_by_one: function (
+        quick: Float32x4,
+        is_sure: Mask32x4,
+        x: Float32x4,
+        function_of_one: ref function (Float32) Float32
+    ) results: Float32x4 {
         results = quick
+
         lane: Int = 0
-
         loop if lane < Float32x4.LANES {
-
             if not is_sure.get(lane) {
                 results = results.with_lane(lane, function_of_one(x.get(lane)))
             }
@@ -60,12 +73,17 @@ private {
     }
 
     /// `quick`, with the lanes that are not sure worked out again.
-    two_by_two: function (quick: Float32x4, is_sure: Mask32x4, x: Float32x4, y: Float32x4, function_of_two: ref function (Float32, Float32) Float32) results: Float32x4 {
+    two_by_two: function (
+        quick: Float32x4,
+        is_sure: Mask32x4,
+        x: Float32x4,
+        y: Float32x4,
+        function_of_two: ref function (Float32, Float32) Float32
+    ) results: Float32x4 {
         results = quick
+
         lane: Int = 0
-
         loop if lane < Float32x4.LANES {
-
             if not is_sure.get(lane) {
                 results = results.with_lane(lane, function_of_two(x.get(lane), y.get(lane)))
             }
@@ -83,7 +101,8 @@ private {
 
     bits_of: function (x: Float64x4) LaneBits => @vector_reinterpret(x.lanes)
 
-    from_bits: function (bits: LaneBits) Float64x4 => Float64x4 { lanes = @vector_reinterpret(bits) }
+    from_bits: function (bits: LaneBits) Float64x4 =>
+        Float64x4 { lanes = @vector_reinterpret(bits) }
 
     /// `x`, or NaN in the lanes where `mask` is not set.
     only_where: function (mask: Mask64x4, x: Float64x4) Float64x4 =>
@@ -174,7 +193,10 @@ private {
 
         is_small: Mask64x4 = x.abs().less_than(Float64x4.splat(33554432.0))
         sine = only_where(is_small, turned(sine_size, quarters))
-        cosine = only_where(is_small, turned(cosine_size, @i_add_64x4(quarters, @vector_splat(0x1))))
+        cosine = only_where(
+            is_small,
+            turned(cosine_size, @i_add_64x4(quarters, @vector_splat(0x1)))
+        )
     }
 
     /// `x` with its sign changed where bit 1 of `quarters` is set.

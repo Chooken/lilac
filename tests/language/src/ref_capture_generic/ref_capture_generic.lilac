@@ -28,6 +28,7 @@ peek[T]: function (optional: ref Optional[T]) value: ref T {
         value = ref found
         return
     }
+
     @panic("peek of None")
 }
 
@@ -42,6 +43,7 @@ program: function () nothing {
         set_some[Leaf](ref leaf, Leaf { c = 'y' })
         print("|")
     }
+
     print("\n")
 }
 

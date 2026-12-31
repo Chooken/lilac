@@ -14,6 +14,7 @@ sink_write: function (sink: ref Sink, bytes: UnsafeSlice[Byte]) result: Result[I
         result = .Error(error)
         return
     }
+
     result = .Ok(bytes.get_count())
 }
 
@@ -30,7 +31,8 @@ sink_table: WriterTable[Sink] = WriterTable {
 }
 
 // `text` as written to a terminal showing `colors`.
-shown: function (colors: ColorDepth, text: Format) String => shown_with(TerminalSupport { colors = colors, control = true }, text)
+shown: function (colors: ColorDepth, text: Format) String =>
+    shown_with(TerminalSupport { colors = colors, control = true }, text)
 
 // `text` as written to a destination with `support`.
 shown_with: function (support: TerminalSupport, text: Format) written: String {
@@ -59,12 +61,21 @@ test "a named color is its basic sequence and a reset" {
 
 test "attributes come before the colors" {
     expect_text($"{shown(.Basic, $"{WARNING.paint("w")}")}", "\x1B[1;33mw\x1B[0m")
-    expect_text($"{shown(.Basic, $"{Style.new().strikethrough().italic().dim().inverse().underline().paint("a")}")}", "\x1B[2;3;4;7;9ma\x1B[0m")
+    expect_text(
+        $"{shown(.Basic, $"{Style.new().strikethrough().italic().dim().inverse().underline().paint("a")}")}",
+        "\x1B[2;3;4;7;9ma\x1B[0m"
+    )
 }
 
 test "a background is its own parameter" {
-    expect_text($"{shown(.Basic, $"{Style.new().white().on(.Red).paint("x")}")}", "\x1B[37;41mx\x1B[0m")
-    expect_text($"{shown(.Basic, $"{Style.new().on(.BrightGreen).paint("x")}")}", "\x1B[102mx\x1B[0m")
+    expect_text(
+        $"{shown(.Basic, $"{Style.new().white().on(.Red).paint("x")}")}",
+        "\x1B[37;41mx\x1B[0m"
+    )
+    expect_text(
+        $"{shown(.Basic, $"{Style.new().on(.BrightGreen).paint("x")}")}",
+        "\x1B[102mx\x1B[0m"
+    )
 }
 
 test "a plain style writes no sequence" {
@@ -89,10 +100,22 @@ test "24-bit colors downgrade to the palette and the basic colors" {
 }
 
 test "palette colors downgrade to the basic colors" {
-    expect_text($"{shown(.Palette, $"{Style.new().color(.Palette(196)).paint("p")}")}", "\x1B[38;5;196mp\x1B[0m")
-    expect_text($"{shown(.Basic, $"{Style.new().color(.Palette(196)).paint("p")}")}", "\x1B[91mp\x1B[0m")
-    expect_text($"{shown(.Basic, $"{Style.new().color(.Palette(4)).paint("p")}")}", "\x1B[34mp\x1B[0m")
-    expect_text($"{shown(.Basic, $"{Style.new().on(.Palette(232)).paint("p")}")}", "\x1B[40mp\x1B[0m")
+    expect_text(
+        $"{shown(.Palette, $"{Style.new().color(.Palette(196)).paint("p")}")}",
+        "\x1B[38;5;196mp\x1B[0m"
+    )
+    expect_text(
+        $"{shown(.Basic, $"{Style.new().color(.Palette(196)).paint("p")}")}",
+        "\x1B[91mp\x1B[0m"
+    )
+    expect_text(
+        $"{shown(.Basic, $"{Style.new().color(.Palette(4)).paint("p")}")}",
+        "\x1B[34mp\x1B[0m"
+    )
+    expect_text(
+        $"{shown(.Basic, $"{Style.new().on(.Palette(232)).paint("p")}")}",
+        "\x1B[40mp\x1B[0m"
+    )
 }
 
 test "styles are constants" {

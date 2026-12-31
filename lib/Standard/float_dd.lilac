@@ -44,6 +44,7 @@ private {
         /// `a * b` exactly (barring underflow), as the rounded product and its error.
         two_prod: function (a: PlainFloat, b: PlainFloat) d: Dd {
             p: PlainFloat = a * b
+
             if HAS_MULTIPLY_ADD {
                 d = Dd { hi = p, lo = a.multiply_add(b, -p) }
             } else if a.abs() < 6.7e299 and b.abs() < 6.7e299 {
@@ -187,6 +188,7 @@ private {
                 d = Dd.of(PlainFloat.sqrt(self.hi))
                 return
             }
+
             r: PlainFloat.sqrt(self.hi)
             p: Dd.two_prod(r, r)
             e: Dd = (self - p)
@@ -244,13 +246,16 @@ private {
         sure64: function (self: Scaled) sure: Bool {
             sure = true
             h: PlainFloat = self.v.hi
+
             if h.is_zero() or not h.is_finite() {
                 return
             }
+
             if h.abs() < 1.0261342003245941e-289 {
                 sure = false
                 return
             }
+
             e: PlainFloat = h.abs() * 8.470329472543003e-22
             low: Dd.fast_two_sum(h, self.v.lo - e)
             high: Dd.fast_two_sum(h, self.v.lo + e)
@@ -261,13 +266,16 @@ private {
         sure32: function (self: Scaled) sure: Bool {
             sure = true
             h: PlainFloat = self.v.hi
+
             if h.is_zero() or not h.is_finite() {
                 return
             }
+
             if h.abs() < 1.0261342003245941e-289 {
                 sure = false
                 return
             }
+
             e: PlainFloat = h.abs() * 8.470329472543003e-22
             low: Dd.fast_two_sum(h, self.v.lo - e)
             high: Dd.fast_two_sum(h, self.v.lo + e)
@@ -278,13 +286,16 @@ private {
         sure16: function (self: Scaled) sure: Bool {
             sure = true
             h: PlainFloat = self.v.hi
+
             if h.is_zero() or not h.is_finite() {
                 return
             }
+
             if h.abs() < 1.0261342003245941e-289 {
                 sure = false
                 return
             }
+
             e: PlainFloat = h.abs() * 8.470329472543003e-22
             low: Dd.fast_two_sum(h, self.v.lo - e)
             high: Dd.fast_two_sum(h, self.v.lo + e)
@@ -294,7 +305,9 @@ private {
 
     /// `2^n` for `n` in `-1022..=1023`.
     pow2: function (n: Int32) PlainFloat =>
-        PlainFloat.from_bits(@bit_shift_left_64((n + 1023).to_uint64_wrapping() as @bit64, 0x34) as Uint64)
+        PlainFloat.from_bits(
+            @bit_shift_left_64((n + 1023).to_uint64_wrapping() as @bit64, 0x34) as Uint64
+        )
 
     /// The fast tier's rounding test: `(s.v.hi + s.v.lo) 2^s.k` rounded once,
     /// when every value within 1.5 2^-63 relative of it rounds the same (a fast
@@ -306,7 +319,10 @@ private {
         a: PlainFloat = h + (s.v.lo - e)
         b: PlainFloat = h + (s.v.lo + e)
         bits: @bit64 = a.to_bits() as @bit64
-        field: Int32 = (@bit_and_64(@bit_shift_right_u_64(bits, 0x34), 0x7FF) as Uint64).to_int32_wrapping() + s.k
+        field: Int32 = (
+            @bit_and_64(@bit_shift_right_u_64(bits, 0x34), 0x7FF) as Uint64
+        ).to_int32_wrapping() + s.k
+
         if bits != (b.to_bits() as @bit64) {
             r = PlainFloat.NAN
         } else if field >= 1 as Int32 and field <= 2046 as Int32 {
@@ -330,13 +346,17 @@ private {
     /// format is the same as rounding `hi + lo` itself.
     round_odd: function (hi: PlainFloat, lo: PlainFloat) r: PlainFloat {
         r = hi
+
         if lo == 0.0 or not hi.is_finite() {
             return
         }
+
         bits: @bit64 = hi.to_bits() as @bit64
+
         if @bit_and_64(bits, 0x1) != 0x0 {
             return
         }
+
         if (lo > 0.0) == (hi > 0.0) {
             r = PlainFloat.from_bits(@i_add_64(bits, 0x1) as Uint64)
         } else {
@@ -353,6 +373,7 @@ private {
             res = Dd { hi = d.hi, lo = 0.0 }
             return
         }
+
         res = d
         return
     }
@@ -360,10 +381,13 @@ private {
     /// `(d.hi + d.lo) * 2^k` as a `Float64`, rounded once to nearest.
     finish64: function (d: Dd, k: Int32) r: PlainFloat {
         r = d.hi
+
         if k == 0 or d.hi.is_zero() or not d.hi.is_finite() {
             return
         }
+
         ex: Int32 = d.hi.exponent()
+
         if ex + k >= (-1022 as Int32) {
             r = d.hi.scale_by_power_of_two(k)
         } else {
@@ -382,6 +406,7 @@ private {
         whole: PlainFloat = u.hi.floor()
         fraction: PlainFloat = u.hi - whole
         up: Bool = false
+
         if fraction > 0.5 {
             up = true
         } else if fraction == 0.5 {
@@ -391,8 +416,10 @@ private {
                 up = (whole * 0.5).floor() * 2.0 != whole
             }
         }
+
         n: PlainFloat = if up then whole + 1.0 else whole
         r = n.scale_by_power_of_two(-1074)
+
         if negative {
             r = -r
         }
@@ -409,6 +436,7 @@ private {
     /// The value for a narrower type to round: the round-to-odd double.
     finish_wide: function (d: Dd, k: Int32) r: PlainFloat {
         r = round_odd(d.hi, d.lo)
+
         if k != 0 and r.is_finite() and not r.is_zero() {
             r = r.scale_by_power_of_two(k)
         }

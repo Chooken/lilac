@@ -14,6 +14,7 @@ deep: function (depth: @bit_native) sum: @bit_native {
     at: ref @array(@bit8, 4096) = ref frame
     byte: ref @bit8 = ref @array_at(ref at, @bit_and_native(depth, 0xFFF))
     byte = 0x1
+
     if depth == 0x0 {
         sum = @extend_zero(byte)
     } else {
@@ -38,9 +39,11 @@ test "a thread's stack holds deep recursion" {
         expect_with(false, "spawn failed")
         return
     }
+
     match Os.join(thread) {
         .Some => expect_with(false, "join failed")
     }
+
     expect(sum == 0x201)
 }
 
@@ -51,15 +54,18 @@ test "spawn_with takes a small stack" {
         expect_with(false, "spawn_with failed")
         return
     }
+
     match Os.join(thread) {
         .Some => expect_with(false, "join failed")
     }
+
     expect(sum == 0x5)
 }
 
 test "spawn_with refuses a size that does not fit" {
     sum: @bit_native = 0x0
     refused: Bool = false
+
     match Os.spawn_with(ref run_shallow, ref sum as ref unknown, @bit_not_native(0x0)) {
         .Ok -> thread: Os.Thread {
             Os.join(thread)
@@ -72,6 +78,7 @@ test "spawn_with refuses a size that does not fit" {
             }
         }
     }
+
     expect(refused)
 }
 

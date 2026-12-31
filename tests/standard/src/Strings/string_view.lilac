@@ -32,30 +32,57 @@ test "borrowed pieces keep empty fields and whole characters" {
     expect_equal(joined, "|a||b||")
     accented: String = "e\u{301}x"
     letters: StringSplitView = accented.split_view("")
-    first: StringView = letters.next() else { fail_with("missing first character") }
+    first: StringView = letters.next() else {
+        fail_with("missing first character")
+    }
+
     expect(first == "é")
     expect(not first.contains("e"))
     expect_equal(first.get_count(), 1)
-    second: StringView = letters.next() else { fail_with("missing second character") }
+    second: StringView = letters.next() else {
+        fail_with("missing second character")
+    }
+
     expect(second == "x")
 }
 
 test "a borrowed line can be trimmed searched parsed and kept" {
     text: String = "first\n\u{2003}42|3.5|Straße  "
     lines: StringLineView = text.line_view()
-    first: StringView = lines.next() else { fail_with("missing first line") }
-    line: StringView = lines.next() else { fail_with("missing second line") }
+    first: StringView = lines.next() else {
+        fail_with("missing first line")
+    }
+
+    line: StringView = lines.next() else {
+        fail_with("missing second line")
+    }
+
     expect(first == "first")
     line.trim()
     expect(line.contains("Straße"))
     expect(line.contains_ignoring_case("STRASSE"))
-    range: StringRange = line.find("42") else { fail_with("number not found") }
+    range: StringRange = line.find("42") else {
+        fail_with("number not found")
+    }
+
     expect_equal(text.slice(range), "42")
     fields: StringSplitView = line.split_view("|")
-    number: StringView = fields.next() else { fail_with("missing integer") }
-    fraction: StringView = fields.next() else { fail_with("missing fraction") }
-    n: Int = number.parse_int() else { fail_with("bad integer") }
-    f: Float = fraction.parse_float() else { fail_with("bad fraction") }
+    number: StringView = fields.next() else {
+        fail_with("missing integer")
+    }
+
+    fraction: StringView = fields.next() else {
+        fail_with("missing fraction")
+    }
+
+    n: Int = number.parse_int() else {
+        fail_with("bad integer")
+    }
+
+    f: Float = fraction.parse_float() else {
+        fail_with("bad fraction")
+    }
+
     expect_equal(n, 42)
     expect_equal(f, 3.5)
     expect(number > fraction)
@@ -74,8 +101,8 @@ test "a borrowed string checks its range after shrinking" {
 
 test "borrowed and owned lines agree at every byte of a word" {
     breaks: List[String] { "\n", "\u{B}", "\u{C}", "\r", "\r\n", "\u{85}", "\u{2028}", "\u{2029}" }
-    prefix: String = "abcdefgh"
 
+    prefix: String = "abcdefgh"
     loop if prefix.bytes().get_count() < 17 {
         input: String = .new("")
 
@@ -116,7 +143,10 @@ test "borrowed case searches find the Kelvin sign and keep whole characters" {
     expect(text.view().contains_ignoring_case("aaK"))
     accent: String = "e\u{301}"
     expect(not accent.view().contains_ignoring_case("E"))
-    range: StringRange = text.find_ignoring_case("k") else { fail_with("missing Kelvin sign") }
+    range: StringRange = text.find_ignoring_case("k") else {
+        fail_with("missing Kelvin sign")
+    }
+
     expect_equal(text.slice(range), "K")
     expect(text.view().contains_ignoring_case("STRASSE"))
     expect(not text.view().contains_ignoring_case("e\r"))
@@ -127,13 +157,19 @@ test "borrowed case searches find the Kelvin sign and keep whole characters" {
 test "borrowed prefixes and suffixes respect character and piece boundaries" {
     input: String = ",e\u{301}42👩‍🚀,end"
     fields: StringSplitView = input.split_view(",")
-    empty: StringView = fields.next() else { fail_with("missing empty field") }
+    empty: StringView = fields.next() else {
+        fail_with("missing empty field")
+    }
+
     expect(empty.is_empty())
     expect(empty.starts_with(""))
     expect(empty.ends_with(""))
     expect(not empty.ends_with("x"))
 
-    piece: StringView = fields.next() else { fail_with("missing field") }
+    piece: StringView = fields.next() else {
+        fail_with("missing field")
+    }
+
     expect(not piece.is_empty())
     n: Int = 42
     expect(piece.starts_with($"e\u{301}{n}"))

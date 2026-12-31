@@ -7,20 +7,23 @@ main: function () nothing {
         print_error_line($"raw mode needs a terminal: {why}")
         return
     }
+
     print_line("Press keys, paste text or resize the window. Escape or Ctrl+C stops.")
+
     loop {
         event: Event = raw.read_event() else -> why: Error {
             print_error_line($"reading failed: {why}")
             return
         }
+
         print_line($"{event}")
+
         match event {
             .Key -> key: KeyEvent {
                 if key.key == .Escape and not key.alt or key.is_character('c') and key.control {
                     return
                 }
             }
-        } else {
-        }
+        } else {}
     }
 }

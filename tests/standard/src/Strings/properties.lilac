@@ -8,7 +8,6 @@ using Standard.Unicode as Unicode
 
 /// The names of the tests `character` passes, in one fixed order.
 kinds: function (character: Character) text: String {
-
     text = ""
 
     if character.is_letter() {
@@ -46,7 +45,6 @@ kinds: function (character: Character) text: String {
 
 /// The one character of `text`.
 only: function (text: String) character: Character {
-
     expect_equal(text.get_count(), 1)
 
     character = text.first() else {
@@ -55,7 +53,9 @@ only: function (text: String) character: Character {
 }
 
 /// Which digit `text` is, or -1.
-digit_of: function (text: String) Int => if only(text).digit_value() -> digit: Int then digit else -1
+digit_of: function (text: String) Int =>
+    if only(text).digit_value() -> digit: Int then digit
+    else -1
 
 test "each character is of its kind" {
     expect_equal(kinds('a'), "letter lower ")
@@ -127,7 +127,6 @@ test "comparing ignores case and how a letter is written" {
 
 /// What of `text` `find_ignoring_case(wanted)` finds, between brackets.
 found: function (text: String, wanted: String) result: String {
-
     range: StringRange = text.find_ignoring_case(wanted) else {
         expect(not text.contains_ignoring_case(wanted))
         result = "nothing"

@@ -15,7 +15,7 @@ Plane: structure {
     /// length but 0.
     from_point: function (point: Vector3, normal: Vector3) plane: Plane {
         direction: Vector3 = normal.normalized()
-        plane = Plane { normal = direction distance = Vector3.dot(direction, point) }
+        plane = Plane { normal = direction, distance = Vector3.dot(direction, point) }
     }
 
     /// How far `point` is from it: above 0 before it, below 0 behind it.

@@ -9,14 +9,38 @@
 /// is (`@thread_local_setup`).
 ///
 /// The result is the new thread's id, or an error (`is_error`).
-clone_thread: function (flags: @bit_native, stack: ref unknown, parent_tid: ref unknown, child_tid: ref unknown, thread_pointer: ref unknown, entry: ref unknown, argument: ref unknown) result: @bit_native => lilac_clone_thread(flags, stack, parent_tid, child_tid, thread_pointer, entry, argument)
+clone_thread: function (
+    flags: @bit_native,
+    stack: ref unknown,
+    parent_tid: ref unknown,
+    child_tid: ref unknown,
+    thread_pointer: ref unknown,
+    entry: ref unknown,
+    argument: ref unknown
+) result: @bit_native => lilac_clone_thread(
+    flags,
+    stack,
+    parent_tid,
+    child_tid,
+    thread_pointer,
+    entry,
+    argument
+)
 
 private {
     // The kernel keeps every register but its result's (and two on x86-64),
     // so the new thread finds `entry` where its parent left it. On x86-64
     // `argument` comes on the parent's stack, so it moves to the new one.
     if @builtin.Target.os == .Linux and @builtin.Target.arch == .X86_64 {
-        lilac_clone_thread: assembly function (flags: @bit_native, stack: ref unknown, parent_tid: ref unknown, child_tid: ref unknown, thread_pointer: ref unknown, entry: ref unknown, argument: ref unknown) result: @bit_native {
+        lilac_clone_thread: assembly function (
+            flags: @bit_native,
+            stack: ref unknown,
+            parent_tid: ref unknown,
+            child_tid: ref unknown,
+            thread_pointer: ref unknown,
+            entry: ref unknown,
+            argument: ref unknown
+        ) result: @bit_native {
             "movq 8(%rsp), %rax"
             "subq $16, %rsi"
             "movq %rax, (%rsi)"
@@ -36,7 +60,15 @@ private {
             "ud2"
         }
     } else if @builtin.Target.os == .Linux and @builtin.Target.arch == .Aarch64 {
-        lilac_clone_thread: assembly function (flags: @bit_native, stack: ref unknown, parent_tid: ref unknown, child_tid: ref unknown, thread_pointer: ref unknown, entry: ref unknown, argument: ref unknown) result: @bit_native {
+        lilac_clone_thread: assembly function (
+            flags: @bit_native,
+            stack: ref unknown,
+            parent_tid: ref unknown,
+            child_tid: ref unknown,
+            thread_pointer: ref unknown,
+            entry: ref unknown,
+            argument: ref unknown
+        ) result: @bit_native {
             "mov x7, x3"
             "mov x3, x4"
             "mov x4, x7"
@@ -55,8 +87,18 @@ private {
             "brk #0"
         }
     } else {
-        lilac_clone_thread: function (flags: @bit_native, stack: ref unknown, parent_tid: ref unknown, child_tid: ref unknown, thread_pointer: ref unknown, entry: ref unknown, argument: ref unknown) result: @bit_native {
-            @compile_error("Standard.Os.Linux needs Linux on x86-64 or 64-bit Arm; pick another system's code with `@builtin.Target.os`")
+        lilac_clone_thread: function (
+            flags: @bit_native,
+            stack: ref unknown,
+            parent_tid: ref unknown,
+            child_tid: ref unknown,
+            thread_pointer: ref unknown,
+            entry: ref unknown,
+            argument: ref unknown
+        ) result: @bit_native {
+            @compile_error(
+                "Standard.Os.Linux needs Linux on x86-64 or 64-bit Arm; pick another system's code with `@builtin.Target.os`"
+            )
         }
     }
 }

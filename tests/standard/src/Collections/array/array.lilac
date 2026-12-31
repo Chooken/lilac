@@ -13,8 +13,8 @@ Card: structure {
 
 total[N: Int]: function (scores: readonly Array[Int, N]) sum: Int {
     sum = 0
-    view: MemoryView[Int] = scores.view()
 
+    view: MemoryView[Int] = scores.view()
     loop if view.next() -> score: Int {
         sum += score
     }
@@ -27,8 +27,8 @@ mixed[N: Int]: function () numbers: Array[Int, N] {
 
 is_sorted[N: Int]: function (numbers: readonly Array[Int, N]) sorted: Bool {
     sorted = true
-    index: Int = 1
 
+    index: Int = 1
     loop if index < N {
         sorted = sorted and numbers.read(index - 1) <= numbers.read(index)
         index += 1
@@ -130,8 +130,8 @@ test "sorting" {
 test "equal elements keep their order" {
     cards: Array[Card, 20].from((index) => Card { suit = index % 3, rank = index })
     cards.sort_by((a, b) => a.suit < b.suit)
-    index: Int = 1
 
+    index: Int = 1
     loop if index < 20 {
         before: Card = cards.read(index - 1)
         after: Card = cards.read(index)

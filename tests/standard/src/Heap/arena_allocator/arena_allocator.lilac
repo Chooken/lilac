@@ -46,7 +46,10 @@ program: function () nothing {
     check(address(ref pair as ref unknown) > address(byte), 0x3)
     check(@bit_and_native(@ptr_to_address(ref pair as ref unknown), 0x7) == 0x0, 0x4)
     check(pair.a == 0x1122334455667788 and pair.b == 0x99, 0x5)
-    check(arena.get_used() == address(ref pair as ref unknown) - address(byte) + @size_of(Pair), 0x6)
+    check(
+        arena.get_used() == address(ref pair as ref unknown) - address(byte) + @size_of(Pair),
+        0x6
+    )
 
     // An alignment larger than the page, still in the block.
     big: ref unknown = arena.allocate_raw(8, page * 2)
@@ -78,7 +81,10 @@ program: function () nothing {
     // One that is not last moves, keeping its contents.
     after: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](1)
     moved: UnsafeSlice[@bit32] = arena.unsafe_reallocate[@bit32](shrunk, 4)
-    check(address(ref moved.base() as ref unknown) != address(ref shrunk.base() as ref unknown), 0x10)
+    check(
+        address(ref moved.base() as ref unknown) != address(ref shrunk.base() as ref unknown),
+        0x10
+    )
     check(@load_u8(ref bytes(ref moved.base() as ref unknown), 0x0) == 0x2A, 0x11)
     arena.reset()
 
@@ -109,7 +115,10 @@ program: function () nothing {
 
     // A large allocation shrinks in place and grows by a copy.
     smaller: UnsafeSlice[@bit8] = arena.unsafe_reallocate[@bit8](huge, 16)
-    check(address(ref smaller.base() as ref unknown) == address(ref huge.base() as ref unknown), 0x17)
+    check(
+        address(ref smaller.base() as ref unknown) == address(ref huge.base() as ref unknown),
+        0x17
+    )
     larger: UnsafeSlice[@bit8] = arena.unsafe_reallocate[@bit8](smaller, huge_size * 2)
     check(@load_u8(ref larger.base(), 0x0) == 0x1, 0x18)
 
@@ -122,7 +131,10 @@ program: function () nothing {
     again: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](page * 3)
     again_spill: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](page * 3)
     check(arena.get_capacity() == three_blocks, 0x1B)
-    check(address(ref again_spill.base() as ref unknown) == address(ref spill.base() as ref unknown), 0x1C)
+    check(
+        address(ref again_spill.base() as ref unknown) == address(ref spill.base() as ref unknown),
+        0x1C
+    )
 
     // The default arena.
     default: LocalArena = LocalArena.new()

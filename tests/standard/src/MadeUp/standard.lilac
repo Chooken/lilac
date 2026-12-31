@@ -40,17 +40,20 @@ test "what is saved comes back" {
         from_json: Whole = Json.load[Whole](Json.save(value)) else -> why: LoadError {
             fail_with($"{why}")
         }
+
         expect(from_json == value)
 
         from_indented: Whole = Json.load[Whole](Json.save_indented(value)) else -> why: LoadError {
             fail_with($"{why}")
         }
+
         expect(from_indented == value)
 
         bytes: List[Byte] = Bytes.save(value)
         from_bytes: Whole = Bytes.load[Whole](bytes.view()) else -> why: LoadError {
             fail_with($"{why}")
         }
+
         expect(from_bytes == value)
     })
 }
@@ -71,17 +74,26 @@ test "nothing that is loaded panics" {
 
 test "a number is read as it was written" {
     for_any((number: Int64) {
-        again: Int64 = Int64.parse($"{number}") else { fail_with("it is a number") }
+        again: Int64 = Int64.parse($"{number}") else {
+            fail_with("it is a number")
+        }
+
         expect_equal(again, number)
     })
 
     for_any((number: Float64) {
-        again: Float64 = Float64.parse($"{number}") else { fail_with("it is a number") }
+        again: Float64 = Float64.parse($"{number}") else {
+            fail_with("it is a number")
+        }
+
         expect_equal(again, number)
     })
 
     for_any((number: Float32) {
-        again: Float32 = Float32.parse($"{number}") else { fail_with("it is a number") }
+        again: Float32 = Float32.parse($"{number}") else {
+            fail_with("it is a number")
+        }
+
         expect_equal(again, number)
     })
 }
@@ -95,8 +107,8 @@ Place: structure {
 test "sorting puts all in order, and equal ones as they stood" {
     for_any((numbers: List[Uint8]) {
         places: List[Place] = List[Place].new()
-        index: Int = 0
 
+        index: Int = 0
         loop if index < numbers.get_count() {
             places.add(Place { number = numbers.get(index) % 8, at = index })
             index += 1
@@ -112,7 +124,9 @@ test "sorting puts all in order, and equal ones as they stood" {
 
             if index > 0 {
                 before: Place = places.get(index - 1)
-                expect(before.number < place.number or (before.number == place.number and before.at < place.at))
+                expect(before.number < place.number or (
+                    before.number == place.number and before.at < place.at
+                ))
             }
 
             index += 1
@@ -157,7 +171,10 @@ test "a map does as a list of its entries would" {
         expect_equal(map.get_count(), entries.get_count())
 
         entries.for_each((entry: ref Entry) {
-            value: Int = map.get(entry.key) else { fail_with("it was added") }
+            value: Int = map.get(entry.key) else {
+                fail_with("it was added")
+            }
+
             expect_equal(value, entry.value)
         })
     })
@@ -165,7 +182,6 @@ test "a map does as a list of its entries would" {
 
 remove_key: function (entries: ref List[Entry], key: Uint8) nothing {
     index: Int = entries.get_count() - 1
-
     loop if index >= 0 {
         if entries.get(index).key == key {
             entries.remove(index)
@@ -190,7 +206,10 @@ test "a text that is split and joined is the same" {
         pieces: List[String] = texts.whole.split(texts.part)
         expect_equal(String.join(pieces, texts.part), texts.whole)
         expect_equal(pieces.get_count(), texts.whole.count_of(texts.part) + 1)
-        expect_equal(texts.whole.replacing(texts.part, texts.other), String.join(pieces, texts.other))
+        expect_equal(
+            texts.whole.replacing(texts.part, texts.other),
+            String.join(pieces, texts.other)
+        )
 
         if texts.whole.find(texts.part) -> found: StringRange {
             expect_equal(texts.whole.slice(found), texts.part)

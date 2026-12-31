@@ -10,6 +10,7 @@
 /// or a control; 1 for the rest. A value past U+10FFFF is 1.
 scalar_width: function (value: Uint32) columns: Int {
     columns = 1
+
     if value <= 0x10FFFF as Uint32 {
         columns = display_width(value) as Uint8 as Int
     }
@@ -21,11 +22,14 @@ scalar_width: function (value: Uint32) columns: Int {
 /// selector, as in `❤️`). Nothing is 0 wide.
 character_width: function (bytes: UnsafeSlice[Byte]) columns: Int {
     columns = 0
+
     if bytes.get_count() == 0 {
         return
     }
+
     first: Uint32, _length: Int = decode_valid(bytes, 0)
     columns = scalar_width(first)
+
     if columns == 1 and holds_presentation_selector(bytes) {
         columns = 2
     }
@@ -39,12 +43,16 @@ private {
     /// Whether the UTF-8 `bytes` hold U+FE0F (`EF B8 8F`).
     holds_presentation_selector: function (bytes: UnsafeSlice[Byte]) found: Bool {
         found = false
+
         index: Int = 0
         loop if index + 2 < bytes.get_count() {
-            if bytes.get(index) == 0xEF and bytes.get(index + 1) == 0xB8 and bytes.get(index + 2) == 0x8F {
+            if bytes.get(index) == 0xEF
+                    and bytes.get(index + 1) == 0xB8
+                    and bytes.get(index + 2) == 0x8F {
                 found = true
                 return
             }
+
             index += 1
         }
     }

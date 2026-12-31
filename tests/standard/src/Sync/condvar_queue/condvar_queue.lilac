@@ -33,6 +33,7 @@ produce: function (argument: ref unknown) nothing {
         loop if guard.value().count == 0x8 {
             guard = @move(guard).wait(ref not_full)
         }
+
         ring: ref Ring = ref guard.value()
         slot: @bit_native = @bit_and_native(@i_add_native(ring.head, ring.count), 0x7)
         stored: ref @bit32 = ref @array_at(ref ring.items, slot)
@@ -41,6 +42,7 @@ produce: function (argument: ref unknown) nothing {
         not_empty.notify_one()
         next = @i_add_32(next, 0x1)
     }
+
     guard: Sync.MutexGuard[Ring] = queue.lock()
     guard.value().done = true
     not_empty.notify_all()
@@ -52,10 +54,13 @@ consume: function (argument: ref unknown) nothing {
         loop if guard.value().count == 0x0 and not guard.value().done {
             guard = @move(guard).wait(ref not_empty)
         }
+
         ring: ref Ring = ref guard.value()
+
         if ring.count == 0x0 {
             return
         }
+
         item: @bit32 = @array_at(ref ring.items, ring.head)
         ring.head = @bit_and_native(@i_add_native(ring.head, 0x1), 0x7)
         ring.count = @i_sub_native(ring.count, 0x1)
@@ -66,15 +71,19 @@ consume: function (argument: ref unknown) nothing {
 }
 
 program: function () nothing {
-    guard: Sync.MutexGuard[Ring], timed_out: Bool = queue.lock().wait_timeout(ref not_empty, 0x989680)
+    guard: Sync.MutexGuard[Ring], timed_out: Bool =
+        queue.lock().wait_timeout(ref not_empty, 0x989680)
+
     if timed_out {
     } else {
         Transcript.fail_with(0x1)
     }
+
     guard.unlock()
 
     threads: @array(Os.Thread, 4) = @array(Os.Thread, 4) {}
     running: ref @array(Os.Thread, 4) = ref threads
+
     index: @bit_native = 0x0
     loop if index != 0x4 {
         entry: ref Os.ThreadEntry = if index == 0x0 then ref produce else ref consume
@@ -82,17 +91,22 @@ program: function () nothing {
             Transcript.fail_with(0x2)
             return
         }
+
         stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
+
     index = 0x0
+
     loop if index != 0x4 {
         match Os.join(@array_at(ref running, index)) {
             .Some => Transcript.fail_with(0x3)
         }
+
         index = @i_add_native(index, 0x1)
     }
+
     ring: Sync.MutexGuard[Ring] = queue.lock()
     sum: Uint64 = ring.value().sum as Uint64
     taken: Uint32 = ring.value().taken as Uint32

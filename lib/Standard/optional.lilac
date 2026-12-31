@@ -7,10 +7,11 @@ Optional[T]: either {
     Some: T
 
     /// The value of a `Some` (moved out of the optional); fails on `None`.
-    get: function(self: Optional[T]) value: T else nothing {
+    get: function (self: Optional[T]) value: T else nothing {
         if self.is_none() {
             fail
         }
+
         value = @read((ref self).payload_address() as ref T)
         // The value has moved out, so `self` must not drop it again.
         @write(ref self, .None)
@@ -24,6 +25,7 @@ Optional[T]: either {
                 @check_failed("get_unchecked on a None")
             }
         }
+
         value = @read((ref self).payload_address() as ref T)
         // The value has moved out, so `self` must not drop it again.
         @write(ref self, .None)
@@ -49,6 +51,7 @@ Optional[T]: either {
                 return
             }
         }
+
         fail
     }
 
@@ -61,6 +64,7 @@ Optional[T]: either {
                 return
             }
         }
+
         fail
     }
 
@@ -72,6 +76,7 @@ Optional[T]: either {
                 @check_failed("get_ref_unchecked on a None")
             }
         }
+
         value = self.payload_address() as ref T
     }
 
@@ -79,11 +84,12 @@ Optional[T]: either {
         /// Where the payload lies: an either is a C tagged union, a
         /// `@bit8` tag (two variants) and then the payload at its own
         /// alignment, which is past the tag.
-        payload_address: function (self: readonly Optional[T]) ref unknown => @ptr_add(ref self as ref unknown, @align_of(T))
+        payload_address: function (self: readonly Optional[T]) ref unknown =>
+            @ptr_add(ref self as ref unknown, @align_of(T))
     }
 
     /// The value of a `Some`, or `default` for a `None`.
-    get_or: function(self: Optional[T], default: T) value: T {
+    get_or: function (self: Optional[T], default: T) value: T {
         match self {
             .Some -> some_value: T {
                 value = some_value
@@ -95,7 +101,7 @@ Optional[T]: either {
 
     /// The value of a `Some`, or `T.default()` for a `None`. Only usable
     /// when `T` has a static `default()`; checked when called.
-    get_or_default: function(self: Optional[T]) value: T {
+    get_or_default: function (self: Optional[T]) value: T {
         match self {
             .Some -> some_value: T {
                 value = some_value
@@ -106,7 +112,7 @@ Optional[T]: either {
     }
 
     /// The value of a `Some`; panics on a `None`.
-    get_or_panic: function(self: Optional[T]) value: T {
+    get_or_panic: function (self: Optional[T]) value: T {
         match self {
             .Some -> some_value: T {
                 value = some_value
@@ -119,6 +125,7 @@ Optional[T]: either {
     /// Whether this is a `Some`.
     is_some: function (self: readonly Optional[T]) result: Bool {
         result = false
+
         match self {
             .Some => result = true
         }
@@ -127,6 +134,7 @@ Optional[T]: either {
     /// Whether this is a `None`.
     is_none: function (self: readonly Optional[T]) result: Bool {
         result = false
+
         match self {
             .None => result = true
         }

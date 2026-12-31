@@ -23,7 +23,7 @@ Quaternion: structure {
     w: Float32
 
     /// No turn at all.
-    IDENTITY: Quaternion => Quaternion { x = 0.0 y = 0.0 z = 0.0 w = 1.0 }
+    IDENTITY: Quaternion => Quaternion { x = 0.0, y = 0.0, z = 0.0, w = 1.0 }
 
     /// A turn by `angle` around `axis`, which may have any length. `IDENTITY` for an
     /// axis of `Vector3.ZERO`.
@@ -102,13 +102,33 @@ Quaternion: structure {
 
         // From the largest of the four, so that none is lost.
         if x.x + y.y + z.z > 0.0 {
-            turn = Quaternion { x = y.z - z.y y = z.x - x.z z = x.y - y.x w = 1.0 + x.x + y.y + z.z }
+            turn = Quaternion {
+                x = y.z - z.y
+                y = z.x - x.z
+                z = x.y - y.x
+                w = 1.0 + x.x + y.y + z.z
+            }
         } else if x.x > y.y and x.x > z.z {
-            turn = Quaternion { x = 1.0 + x.x - y.y - z.z y = x.y + y.x z = z.x + x.z w = y.z - z.y }
+            turn = Quaternion {
+                x = 1.0 + x.x - y.y - z.z
+                y = x.y + y.x
+                z = z.x + x.z
+                w = y.z - z.y
+            }
         } else if y.y > z.z {
-            turn = Quaternion { x = x.y + y.x y = 1.0 + y.y - x.x - z.z z = y.z + z.y w = z.x - x.z }
+            turn = Quaternion {
+                x = x.y + y.x
+                y = 1.0 + y.y - x.x - z.z
+                z = y.z + z.y
+                w = z.x - x.z
+            }
         } else {
-            turn = Quaternion { x = z.x + x.z y = y.z + z.y z = 1.0 + z.z - x.x - y.y w = x.y - y.x }
+            turn = Quaternion {
+                x = z.x + x.z
+                y = y.z + z.y
+                z = 1.0 + z.z - x.x - y.y
+                w = x.y - y.x
+            }
         }
 
         turn = turn.normalized()
@@ -148,7 +168,9 @@ Quaternion: structure {
     slerp: function (self: Quaternion, to: Quaternion, t: Float32) turn: Quaternion {
         from: Vector4 = self.numbers()
         // The same turn, on the near side.
-        target: Vector4 = if Vector4.dot(from, to.numbers()) < 0.0 then -to.numbers() else to.numbers()
+        target: Vector4 =
+            if Vector4.dot(from, to.numbers()) < 0.0 then -to.numbers()
+            else to.numbers()
         angle: Float32 = Quaternion.half_angle(from, target)
 
         if angle < NO_SIDE {
@@ -206,7 +228,7 @@ Quaternion: structure {
         self: Quaternion,
         other: Quaternion,
         relative: Float32,
-        absolute: Float32,
+        absolute: Float32
     ) Bool => self.numbers().approximately_equals(other.numbers(), relative, absolute)
 
     @format: function (self: readonly Quaternion, out: ref Formatter) nothing {
@@ -218,16 +240,16 @@ Quaternion: structure {
         NO_SUM: Float64 => 0.000000001
 
         from_parts: function (axis: Vector3, w: Float32) Quaternion =>
-            Quaternion { x = axis.x y = axis.y z = axis.z w = w }
+            Quaternion { x = axis.x, y = axis.y, z = axis.z, w = w }
 
         from_vector: function (numbers: Vector4) Quaternion =>
-            Quaternion { x = numbers.x y = numbers.y z = numbers.z w = numbers.w }
+            Quaternion { x = numbers.x, y = numbers.y, z = numbers.z, w = numbers.w }
 
         numbers: function (self: Quaternion) Vector4 =>
-            Vector4 { x = self.x y = self.y z = self.z w = self.w }
+            Vector4 { x = self.x, y = self.y, z = self.z, w = self.w }
 
         axis_part: function (self: Quaternion) Vector3 =>
-            Vector3 { x = self.x y = self.y z = self.z }
+            Vector3 { x = self.x, y = self.y, z = self.z }
 
         /// The angle between two of length 1, exact for small ones too: half of what
         /// their turns are apart.

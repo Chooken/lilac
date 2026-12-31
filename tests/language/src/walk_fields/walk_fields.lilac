@@ -48,9 +48,11 @@ program: function () nothing {
     goal: Int = 7
     player: Player = Player { lives = 3, position = Vector2 { x = 1, y = 2 }, goal = ref goal }
     recorder: Recorder = Recorder { count = 0 }
+
     @fields(ref player, ref recorder)
     print($"| {recorder.count}\n")
     moved: Player = @move(player)
+
     print($"{record[Vector2](moved.position)}\n")
     print($"{record[Account](Account.new(1, 1234))}\n")
     print(@type_name(List[Int]))
@@ -59,5 +61,7 @@ program: function () nothing {
 
 test "walk_fields" {
     program()
-    Transcript.expect_printed("lives=3 position{ x=1 y=2 } goal=7 | 4\nwalk_fields.Vector2: x=1 y=2 2\nwalk_fields.Bank.Account: owner=1 1\nStandard.Collections.List[Standard.Int]\n")
+    Transcript.expect_printed(
+        "lives=3 position{ x=1 y=2 } goal=7 | 4\nwalk_fields.Vector2: x=1 y=2 2\nwalk_fields.Bank.Account: owner=1 1\nStandard.Collections.List[Standard.Int]\n"
+    )
 }

@@ -9,17 +9,19 @@ apply: function (value: Int, change: scoped function (Int) Int) Int => change(va
 
 each[T]: function (list: ref List[T], work: scoped function (item: ref T) nothing) nothing {
     index: Int = 0
-
     loop if index < list.get_count() {
         work(ref list.get(index))
         index += 1
     }
 }
 
-convert[T, U]: function (list: readonly List[T], change: scoped function (item: readonly T) U) changed: List[U] {
+convert[T, U]: function (
+    list: readonly List[T],
+    change: scoped function (item: readonly T) U
+) changed: List[U] {
     changed = List[U].new()
-    index: Int = 0
 
+    index: Int = 0
     loop if index < list.get_count() {
         changed.add(change(list.read(index)))
         index += 1
@@ -64,10 +66,13 @@ test "a closure reads and changes the variables around it" {
     total: Int = 0
     scale: Int => 10
 
-    each(ref list, function (item) {
-        total += item
-        item = item * scale
-    })
+    each(
+        ref list,
+        function (item) {
+            total += item
+            item = item * scale
+        }
+    )
 
     expect_equal(total, 10)
     expect_equal(list.get(3), 40)
@@ -81,10 +86,13 @@ test "the types a closure gives say a function's generic arguments" {
     expect_equal(whole.get(1), 3)
 
     // Written, where it takes more than one line.
-    even: List[Bool] = convert(one_to(2), function (item) result: Bool {
-        rest: Int = item % 2
-        result = rest == 0
-    })
+    even: List[Bool] = convert(
+        one_to(2),
+        function (item) result: Bool {
+            rest: Int = item % 2
+            result = rest == 0
+        }
+    )
 
     expect(not even.get(0) and even.get(1))
 }
@@ -92,7 +100,9 @@ test "the types a closure gives say a function's generic arguments" {
 test "a closure with a name, and one that uses it" {
     offset: Int = 1
     add: function (a: Int, b: Int) Int => a + b + offset
-    twice: function (value: Int) result: Int { result = add(value, value) }
+    twice: function (value: Int) result: Int {
+        result = add(value, value)
+    }
 
     offset = 100
     expect_equal(add(1, 2), 103)
@@ -112,9 +122,17 @@ test "closures in closures reach every variable" {
     rows: List[Int] = one_to(3)
     columns: List[Int] = one_to(2)
 
-    each(ref rows, function (row) {
-        each(ref columns, function (column) { total += row * column })
-    })
+    each(
+        ref rows,
+        function (row) {
+            each(
+                ref columns,
+                function (column) {
+                    total += row * column
+                }
+            )
+        }
+    )
 
     expect_equal(total, 18)
 }
@@ -193,10 +211,13 @@ test "a borrowing closure copies nothing" {
     drops = 0
     counted: Counted = Counted { copies = ref nothing_more }
 
-    apply(1, function (value) result: Int {
-        counted.copies()
-        result = value
-    })
+    apply(
+        1,
+        function (value) result: Int {
+            counted.copies()
+            result = value
+        }
+    )
 
     counted.copies()
     expect_equal(copies, 0)
@@ -211,13 +232,15 @@ Tally[T]: structure {
     count: function (self, wanted: T) found: Int {
         found = 0
 
-        each(ref self.items, function (item) {
-
-            if item == wanted {
-                found += 1
-                self.seen += 1
+        each(
+            ref self.items,
+            function (item) {
+                if item == wanted {
+                    found += 1
+                    self.seen += 1
+                }
             }
-        })
+        )
     }
 }
 
@@ -237,7 +260,10 @@ test "a method's closure uses `self`, its parameters and its outs, for each type
 test "a reference changes what it points at, through a closure" {
     list: List[Int] = one_to(3)
     middle: ref Int = ref list.get(1)
-    set: function (value: Int) nothing { middle = value }
+    set: function (value: Int) nothing {
+        middle = value
+    }
+
     set(50)
     expect_equal(list.get(1), 50)
 }
@@ -246,14 +272,16 @@ test "`return` leaves the closure, not the function around it" {
     seen: Int = 0
     list: List[Int] = one_to(5)
 
-    each(ref list, function (item) {
+    each(
+        ref list,
+        function (item) {
+            if item > 3 {
+                return
+            }
 
-        if item > 3 {
-            return
+            seen += 1
         }
-
-        seen += 1
-    })
+    )
 
     expect_equal(seen, 3)
 }
@@ -284,26 +312,43 @@ repeat: function (work: scoped function () nothing) nothing {
 test "a closure given to a call leaves out `function`" {
     total: Int = 0
 
-    repeat({ total += 1 })
     repeat({
-        repeat({ total += 10 })
+        total += 1
     })
+
+    repeat({
+        repeat({
+            total += 10
+        })
+    })
+
     expect_equal(total, 42)
     expect_equal(apply(4, (value) => value + total), 46)
 
     items: List[Int] = one_to(3)
-    each(ref items, (item) { total += item })
+    each(
+        ref items,
+        (item) {
+            total += item
+        }
+    )
+
     expect_equal(total, 48)
 
-    even: List[Bool] = convert(one_to(2), (item) result: Bool {
-        half: Int = item / 2
-        result = half * 2 == item
-    })
+    even: List[Bool] = convert(
+        one_to(2),
+        (item) result: Bool {
+            half: Int = item / 2
+            result = half * 2 == item
+        }
+    )
+
     expect_equal(even.get(0), false)
     expect_equal(even.get(1), true)
 
     if apply(1, (value: Int) Int => apply(value, (inner) => inner + value)) == 2 {
         total = 0
     }
+
     expect_equal(total, 0)
 }

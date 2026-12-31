@@ -156,6 +156,7 @@ if @builtin.Build.is_profiled != 0x0 {
             }
 
             began: Int = Profiling.now()
+
             loop if @atomic_load_32(ref save_state) != 0x2 {
                 if Profiling.now() - began > LONGEST_SAVE * 1000000 {
                     return

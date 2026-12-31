@@ -13,10 +13,12 @@ MachTimebaseInfo: structure {
 }
 
 clock_gettime: extern function (clock_id: @bit32, tp: ref Timespec) result: @bit32
+
 /// The clock in nanoseconds, or 0 on failure.
 clock_gettime_nsec_np: extern function (clock_id: @bit32) nanoseconds: @bit64
 mach_absolute_time: extern function () ticks: @bit64
 mach_timebase_info: extern function (info: ref MachTimebaseInfo) result: @bit32
+
 /// `rmtp` may be null.
 nanosleep: extern function (rqtp: ref Timespec, rmtp: ref unknown) result: @bit32
 usleep: extern function (microseconds: @bit32) result: @bit32

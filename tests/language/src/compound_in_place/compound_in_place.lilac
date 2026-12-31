@@ -207,7 +207,7 @@ circle: function () nothing {
 test "a value that leads back to itself is copied first" {
     circle()
     Transcript.expect_printed(
-        "+ circle a name that is long enough for the heaptruea name that is long enough for the heap\n",
+        "+ circle a name that is long enough for the heaptruea name that is long enough for the heap\n"
     )
 }
 
@@ -219,14 +219,14 @@ test "a compound assignment copies nothing, with every operator" {
 test "a compound assignment copies nothing, in every place" {
     every_place()
     Transcript.expect_printed(
-        " global k1\n reference p2\n element l2\n shared s2\n",
+        " global k1\n reference p2\n element l2\n shared s2\n"
     )
 }
 
 test "a value added to itself is copied first" {
     same_value()
     Transcript.expect_printed(
-        "+ itself a<a\n+ its own text a<aa<a\n+ two references a<aa<a<a<aa<a\n",
+        "+ itself a<a\n+ its own text a<aa<a\n+ two references a<aa<a<a<aa<a\n"
     )
 
     text: String = double_text()
@@ -236,6 +236,6 @@ test "a value added to itself is copied first" {
 test "a value the operator sees another way is copied first" {
     another_way()
     Transcript.expect_printed(
-        "+ read kktrue\n+ changed old!\n++ held root and a child on the heap\n",
+        "+ read kktrue\n+ changed old!\n++ held root and a child on the heap\n"
     )
 }

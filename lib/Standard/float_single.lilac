@@ -122,7 +122,8 @@ private {
         if x.abs() <= 0.015625 then x * (1.0 + x * single_ln_1p_rest(x)) else single_ln(1.0 + x)
 
     /// `ln x / ln base`.
-    single_log: function (x: PlainFloat, base: PlainFloat) PlainFloat => single_ln(x) / single_ln(base)
+    single_log: function (x: PlainFloat, base: PlainFloat) PlainFloat =>
+        single_ln(x) / single_ln(base)
 
     // Trigonometry: an angle is `k / 64` of a turn and at most half a 64th.
 
@@ -311,7 +312,9 @@ private {
         up: PlainFloat = y.abs()
         across: PlainFloat = x.abs()
 
-        if not (up > 0.0 and across > 0.0 and up < PlainFloat.INFINITY and across < PlainFloat.INFINITY) {
+        if not (
+            up > 0.0 and across > 0.0 and up < PlainFloat.INFINITY and across < PlainFloat.INFINITY
+        ) {
             result = PlainFloat.NAN
             return
         }
@@ -437,7 +440,8 @@ private {
     }
 
     /// `sqrt(x^2 + y^2)`: neither square leaves a `Float64`'s range.
-    single_hypot: function (x: PlainFloat, y: PlainFloat) PlainFloat => PlainFloat.sqrt(x * x + y * y)
+    single_hypot: function (x: PlainFloat, y: PlainFloat) PlainFloat =>
+        PlainFloat.sqrt(x * x + y * y)
 
     // `erf` and `gamma`.
 

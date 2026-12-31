@@ -40,11 +40,13 @@ program: function () nothing {
     check(origin.y == 0x4, 0x3)
     origin.x = 0x9
     check(origin.x == 0x9, 0x4)
+
     match shape {
         .Square -> side: @bit32 => check(side == 0x7, 0x5)
     } else {
         Transcript.fail_with(0x6)
     }
+
     check(zeroed == 0x0, 0x7)
     pointer = ref count
     pointer = 0x1

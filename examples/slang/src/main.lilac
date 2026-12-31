@@ -16,6 +16,7 @@ is_null: function (pointer: ref unknown) Bool => @ptr_to_address(pointer) == 0x0
 /// A parameter category's name.
 category_name: function (category: SlangParameterCategory) text: @byte_buffer {
     text = "other"
+
     if category == SLANG_PARAMETER_CATEGORY_CONSTANT_BUFFER {
         text = "constant buffer"
     } else if category == SLANG_PARAMETER_CATEGORY_SHADER_RESOURCE {
@@ -41,20 +42,37 @@ category_name: function (category: SlangParameterCategory) text: @byte_buffer {
 /// sizes.
 print_fields: function (layout: ref SlangReflectionTypeLayout) nothing {
     count: Uint32 = spReflectionTypeLayout_GetFieldCount(ref layout)
+
     index: Uint32 = 0
     loop if index < count {
-        field: ref SlangReflectionVariableLayout = ref spReflectionTypeLayout_GetFieldByIndex(ref layout, index)
-        name: CString = spReflectionVariable_GetName(ref spReflectionVariableLayout_GetVariable(ref field))
-        field_layout: ref SlangReflectionTypeLayout = ref spReflectionVariableLayout_GetTypeLayout(ref field)
+        field: ref SlangReflectionVariableLayout =
+            ref spReflectionTypeLayout_GetFieldByIndex(ref layout, index)
+        name: CString =
+            spReflectionVariable_GetName(ref spReflectionVariableLayout_GetVariable(ref field))
+        field_layout: ref SlangReflectionTypeLayout =
+            ref spReflectionVariableLayout_GetTypeLayout(ref field)
         type: ref SlangReflectionType = ref spReflectionTypeLayout_GetType(ref field_layout)
-        offset: Uint = spReflectionVariableLayout_GetOffset(ref field, SLANG_PARAMETER_CATEGORY_UNIFORM)
-        size: Uint = spReflectionTypeLayout_GetSize(ref field_layout, SLANG_PARAMETER_CATEGORY_UNIFORM)
+        offset: Uint = spReflectionVariableLayout_GetOffset(
+            ref field,
+            SLANG_PARAMETER_CATEGORY_UNIFORM
+        )
+        size: Uint = spReflectionTypeLayout_GetSize(
+            ref field_layout,
+            SLANG_PARAMETER_CATEGORY_UNIFORM
+        )
+
         if spReflectionType_GetKind(ref type) == SLANG_TYPE_KIND_VECTOR {
-            element: CString = spReflectionType_GetName(ref spReflectionType_GetElementType(ref type))
-            print_line($"    {name}: {element}{spReflectionType_GetElementCount(ref type)} at byte {offset}, {size} bytes")
+            element: CString =
+                spReflectionType_GetName(ref spReflectionType_GetElementType(ref type))
+            print_line(
+                $"    {name}: {element}{spReflectionType_GetElementCount(ref type)} at byte {offset}, {size} bytes"
+            )
         } else {
-            print_line($"    {name}: {spReflectionType_GetName(ref type)} at byte {offset}, {size} bytes")
+            print_line(
+                $"    {name}: {spReflectionType_GetName(ref type)} at byte {offset}, {size} bytes"
+            )
         }
+
         index += 1
     }
 }
@@ -64,21 +82,31 @@ print_fields: function (layout: ref SlangReflectionTypeLayout) nothing {
 print_parameters: function (reflection: ref SlangReflection) nothing {
     count: CUint = spReflection_GetParameterCount(ref reflection)
     print_line($"{count} parameters:")
+
     index: CUint = 0
     loop if index < count {
-        parameter: ref SlangReflectionParameter = ref spReflection_GetParameterByIndex(ref reflection, index)
-        name: CString = spReflectionVariable_GetName(ref spReflectionVariableLayout_GetVariable(ref parameter))
-        layout: ref SlangReflectionTypeLayout = ref spReflectionVariableLayout_GetTypeLayout(ref parameter)
+        parameter: ref SlangReflectionParameter =
+            ref spReflection_GetParameterByIndex(ref reflection, index)
+        name: CString =
+            spReflectionVariable_GetName(ref spReflectionVariableLayout_GetVariable(ref parameter))
+        layout: ref SlangReflectionTypeLayout =
+            ref spReflectionVariableLayout_GetTypeLayout(ref parameter)
         category: SlangParameterCategory = spReflectionTypeLayout_GetParameterCategory(ref layout)
         binding: CUint = spReflectionParameter_GetBindingIndex(ref parameter)
         space: CUint = spReflectionParameter_GetBindingSpace(ref parameter)
         print_line($"  {name} ({category_name(category)}): binding {binding}, space {space}")
+
         if spReflectionTypeLayout_getKind(ref layout) == SLANG_TYPE_KIND_CONSTANT_BUFFER {
-            element: ref SlangReflectionTypeLayout = ref spReflectionTypeLayout_GetElementTypeLayout(ref layout)
-            size: Uint = spReflectionTypeLayout_GetSize(ref element, SLANG_PARAMETER_CATEGORY_UNIFORM)
+            element: ref SlangReflectionTypeLayout =
+                ref spReflectionTypeLayout_GetElementTypeLayout(ref layout)
+            size: Uint = spReflectionTypeLayout_GetSize(
+                ref element,
+                SLANG_PARAMETER_CATEGORY_UNIFORM
+            )
             print_line($"    {size} bytes of uniforms")
             print_fields(ref element)
         }
+
         index += 1
     }
 }
@@ -86,43 +114,71 @@ print_parameters: function (reflection: ref SlangReflection) nothing {
 /// Each entry point's name and thread group size.
 print_entry_points: function (reflection: ref SlangReflection) nothing {
     count: SlangUInt = spReflection_getEntryPointCount(ref reflection)
+
     index: SlangUInt = 0
     loop if index < count {
-        entry: ref SlangReflectionEntryPoint = ref spReflection_getEntryPointByIndex(ref reflection, index)
+        entry: ref SlangReflectionEntryPoint =
+            ref spReflection_getEntryPointByIndex(ref reflection, index)
         sizes: Array[SlangUInt, 3].filled(0)
         spReflectionEntryPoint_getComputeThreadGroupSize(ref entry, 3, ref sizes.first())
-        print_line($"entry point {spReflectionEntryPoint_getName(ref entry)}: {sizes.get(0)} x {sizes.get(1)} x {sizes.get(2)} threads")
+        print_line(
+            $"entry point {spReflectionEntryPoint_getName(ref entry)}: {sizes.get(0)} x {sizes.get(1)} x {sizes.get(2)} threads"
+        )
         index += 1
     }
 }
 
 main: function () nothing {
-    session: ref SlangSession = ref spCreateSession(CString { data = @address_to_ptr(0x0) as ref CChar })
+    session: ref SlangSession = ref spCreateSession(CString {
+        data = @address_to_ptr(0x0) as ref CChar
+    })
+
     if is_null(ref session as ref unknown) {
         print_error("spCreateSession failed\n")
         Standard.Process.exit(0x1)
     }
+
     request: ref SlangCompileRequest = ref spCreateCompileRequest(ref session)
     target: CInt = spAddCodeGenTarget(ref request, SLANG_SPIRV)
-    spSetTargetProfile(ref request, target, spFindProfile(ref session, CString.literal("spirv_1_5\x00")))
-    unit: CInt = spAddTranslationUnit(ref request, SLANG_SOURCE_LANGUAGE_SLANG, CString.literal("demo\x00"))
-    spAddTranslationUnitSourceString(ref request, unit, CString.literal("demo.slang\x00"), CString.literal(SHADER))
+    spSetTargetProfile(
+        ref request,
+        target,
+        spFindProfile(ref session, CString.literal("spirv_1_5\x00"))
+    )
+    unit: CInt = spAddTranslationUnit(
+        ref request,
+        SLANG_SOURCE_LANGUAGE_SLANG,
+        CString.literal("demo\x00")
+    )
+
+    spAddTranslationUnitSourceString(
+        ref request,
+        unit,
+        CString.literal("demo.slang\x00"),
+        CString.literal(SHADER)
+    )
+
     spAddEntryPoint(ref request, unit, CString.literal("main\x00"), SLANG_STAGE_COMPUTE)
     result: SlangResult = spCompile(ref request)
     diagnostics: CString = spGetDiagnosticOutput(ref request)
+
     if not diagnostics.is_null() {
         print_error($"{diagnostics}")
     }
+
     if result < 0 {
         print_error($"spCompile failed: {result}\n")
         Standard.Process.exit(0x1)
     }
+
     size: Uint = 0
     code: ref unknown = spGetEntryPointCode(ref request, 0, ref size)
+
     if is_null(code) or size < 4 {
         print_error("no SPIR-V\n")
         Standard.Process.exit(0x1)
     }
+
     magic: Uint32 = code as ref Uint32
     print_line($"SPIR-V: {size} bytes, magic 0x{magic.hex()}")
     reflection: ref SlangReflection = ref spGetReflection(ref request)

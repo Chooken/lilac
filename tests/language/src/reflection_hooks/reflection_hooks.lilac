@@ -40,6 +40,7 @@ describe[T]: function (value: T) nothing {
 // `a + b` where `T` adds, else `fallback`.
 sum_or[T]: function (a: T, b: T, fallback: T) result: T {
     result = fallback
+
     if @has_hook(@add, function (T, T) T) {
         result = a + b
     }
@@ -48,6 +49,7 @@ sum_or[T]: function (a: T, b: T, fallback: T) result: T {
 // Whether `-value` compiles for `T`.
 negates[T]: function (value: T) found: Int {
     found = 0
+
     if @has_hook(@negate, function (T) T) {
         flipped: T = -value
         found = 1
@@ -60,6 +62,7 @@ program: function () nothing {
     five: Int = 5
     plain: Plain = Plain { id = 1 }
     raw: @bit32 = 0x1
+
     describe[Meters](two)
     describe[Int](five)
     describe[Plain](plain)

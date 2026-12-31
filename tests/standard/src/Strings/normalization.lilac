@@ -30,7 +30,10 @@ GAG_JAMO: @byte_buffer => "\xE1\x84\x80\xE1\x85\xA1\xE1\x86\xA8"
 
 /// Expects `text` to hold exactly `bytes`.
 expect_bytes: function (text: String, bytes: @byte_buffer) nothing {
-    expect_with(Standard.Memory.equal_bytes(text.bytes().unsafe_slice(), bytes), $"`{text}` has other bytes")
+    expect_with(
+        Standard.Memory.equal_bytes(text.bytes().unsafe_slice(), bytes),
+        $"`{text}` has other bytes"
+    )
 }
 
 /// Expects `a` and `b` canonically equal: `==` both ways, `.Equal`, the
@@ -46,7 +49,7 @@ expect_equivalent: function (a: @byte_buffer, b: @byte_buffer) nothing {
     expect(left <= right and left >= right and not (left < right))
     expect_equal[Uint64](left.hash() as Uint64, right.hash() as Uint64)
     expect_equal[String](left.normalized(.Nfc), right.normalized(.Nfc))
-    
+
     expect(left.normalized(.Nfd).bytes() == right.normalized(.Nfd).bytes())
 }
 
@@ -80,6 +83,7 @@ test "Normal forms" {
     expect_bytes(String.new(QA).normalized(.Nfc), QA_DECOMPOSED)
     expect_bytes(String.new(GAG_JAMO).normalized(.Nfc), GAG)
     expect_bytes(String.new(GAG).normalized(.Nfd), GAG_JAMO)
+
     // `ᄀ` and `ᅡ` compose; a lone trailing jamo stays apart.
     expect_bytes(String.new("\xE1\x84\x80\xE1\x85\xA1").normalized(.Nfc), "\xEA\xB0\x80")
 
@@ -97,6 +101,7 @@ test "Strings order by their NFC scalars" {
     composed: String = String.new(E_ACUTE_COMPOSED)
     decomposed: String = String.new(E_ACUTE_DECOMPOSED)
     f: String = String.new("f")
+
     // As bytes `e…` comes before `f`; its NFC, U+00E9, comes after.
     expect(decomposed.compare(ref f) == .Greater)
     expect(composed.compare(ref f) == .Greater)
@@ -120,6 +125,7 @@ test "Equivalent keys are one key in a Map" {
         expect_with(false, "the key was missing")
         return
     }
+
     expect_equal[Int](value, 2)
     map.add(String.new(ANGSTROM), 3)
     expect(map.contains(String.new(A_RING_DECOMPOSED)))
@@ -148,14 +154,17 @@ test "Characters compare by canonical equivalence" {
         expect_with(false, "no character")
         return
     }
+
     decomposed: Character = String.new(E_ACUTE_DECOMPOSED).first() else {
         expect_with(false, "no character")
         return
     }
+
     f: Character = String.new("f").first() else {
         expect_with(false, "no character")
         return
     }
+
     expect(composed == decomposed)
     expect(decomposed == E_ACUTE_COMPOSED)
     expect(composed.compare(ref decomposed) == .Equal)

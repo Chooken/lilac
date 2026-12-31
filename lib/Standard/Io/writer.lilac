@@ -12,7 +12,6 @@
 /// A writer that is not a terminal names `plain_support[T]` as its
 /// `support`.
 WriterTable[T]: structure {
-
     /// Writes some of `bytes`, and says how many: at least one unless
     /// `bytes` is empty. `Writer.write_bytes` calls it again for the rest.
     write: ref function (target: ref T, bytes: UnsafeSlice[Byte]) result: Result[Int, Error]
@@ -41,7 +40,6 @@ plain_support[T]: function (_target: readonly T) TerminalSupport => TerminalSupp
 /// Its functions live in the code that made it: one made by a shared
 /// library dangles once that library is unloaded.
 Writer: scoped structure {
-
     private {
         /// Whether a write can change a string that the format borrows.
         appends_to_string: function (self: readonly Writer) result: Bool {
@@ -79,15 +77,11 @@ Writer: scoped structure {
     /// (`.Interrupted`) is retried; one that takes nothing fails with
     /// `.WriteZero`.
     write_bytes: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Error {
-
         index: Int = 0
-
         loop if index < bytes.get_count() {
-
             rest: UnsafeSlice[Byte] = bytes.slice(Range.of(index, bytes.get_count()))
 
             result: Int = self.functions.write(self.target, rest).get() else -> write_error: Error {
-
                 match write_error {
                     .Interrupted {
                         continue
@@ -120,6 +114,7 @@ Writer: scoped structure {
 
         out: WriterFormatter.over(self)
         out.formatter().write(format)
+
         if out.get_error() -> catch_error: Error {
             error = catch_error
             fail
@@ -132,6 +127,7 @@ Writer: scoped structure {
             error = write_error
             fail
         }
+
         self.write_bytes("\n") else -> write_error: Error {
             error = write_error
             fail
@@ -152,11 +148,12 @@ Writer: scoped structure {
 }
 
 private {
-
     /// `WriterTable[T]` with `T` erased: the same layout for every `T`.
     WriterFunctions: structure {
-
-        write: ref function (target: ref unknown, bytes: UnsafeSlice[Byte]) result: Result[Int, Error]
+        write: ref function (
+            target: ref unknown,
+            bytes: UnsafeSlice[Byte]
+        ) result: Result[Int, Error]
 
         flush: ref function (target: ref unknown) result: Result[Empty, Error]
 
@@ -166,7 +163,6 @@ private {
     /// A formatter over a writer that keeps the first error, since a
     /// `@format` hook cannot fail.
     WriterFormatter: scoped structure {
-
         private {
             writer: Writer
             /// The first error a write met; `.None` until one fails.
@@ -181,12 +177,15 @@ private {
         }
 
         /// A formatter whose sink is `push`.
-        formatter: function (self) Formatter => Formatter.over_terminal[WriterFormatter](ref self, ref WriterFormatter.push, self.writer.terminal_support())
+        formatter: function (self) Formatter => Formatter.over_terminal[WriterFormatter](
+            ref self,
+            ref WriterFormatter.push,
+            self.writer.terminal_support()
+        )
 
         /// The sink: writes `bytes` unless a write already failed, and
         /// keeps the error when this one does.
         push: function (self, bytes: UnsafeSlice[Byte]) nothing {
-
             if self.error.get() -> error: Error {
                 return
             }
@@ -199,7 +198,6 @@ private {
 
         /// The first error a write met; fails when none did.
         get_error: function (self: readonly WriterFormatter) error: Error else nothing {
-
             if self.error.get() -> writer_error: Error {
                 error = writer_error
                 return

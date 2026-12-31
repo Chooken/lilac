@@ -9,6 +9,7 @@ round_trip: function (value: Uint32, length: Int) nothing {
         expect_with(false, $"{value} is a scalar")
         return
     }
+
     expect(scalar.value() == value)
     expect(scalar.utf8_length() == length)
 
@@ -22,10 +23,14 @@ round_trip: function (value: Uint32, length: Int) nothing {
         return
     }
 
-    decoded: Uint32, decoded_length: Int = decode(written, 0) else -> bad: Int, kind: Utf8ErrorKind {
+    decoded: Uint32, decoded_length: Int = decode(
+        written,
+        0
+    ) else -> bad: Int, kind: Utf8ErrorKind {
         expect_with(false, $"{value} decodes badly: {kind}")
         return
     }
+
     expect(decoded == value)
     expect(decoded_length == length)
 
@@ -50,10 +55,27 @@ test "Scalars at each UTF-8 length's ends round-trip" {
 
 test "Scalar.from refuses surrogates and values past U+10FFFF" {
     refused: Int = 0
-    if Scalar.from(0xD800) -> _: Scalar {} else { refused += 1 }
-    if Scalar.from(0xDFFF) -> _: Scalar {} else { refused += 1 }
-    if Scalar.from(0x110000) -> _: Scalar {} else { refused += 1 }
-    if Scalar.from(0xFFFFFFFF) -> _: Scalar {} else { refused += 1 }
+
+    if Scalar.from(0xD800) -> _: Scalar {
+    } else {
+        refused += 1
+    }
+
+    if Scalar.from(0xDFFF) -> _: Scalar {
+    } else {
+        refused += 1
+    }
+
+    if Scalar.from(0x110000) -> _: Scalar {
+    } else {
+        refused += 1
+    }
+
+    if Scalar.from(0xFFFFFFFF) -> _: Scalar {
+    } else {
+        refused += 1
+    }
+
     expect(refused == 4)
 }
 

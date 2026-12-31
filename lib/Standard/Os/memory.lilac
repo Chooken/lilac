@@ -12,14 +12,27 @@ using Standard.C as C
 map_pages: function (size: @bit_native) memory: ref unknown else why: Error {
     match PLATFORM {
         .Windows => {
-            memory = Windows.VirtualAlloc(null(), size, @bit_or_32(Windows.MEM_COMMIT, Windows.MEM_RESERVE), Windows.PAGE_READWRITE)
+            memory = Windows.VirtualAlloc(
+                null(),
+                size,
+                @bit_or_32(Windows.MEM_COMMIT, Windows.MEM_RESERVE),
+                Windows.PAGE_READWRITE
+            )
+
             if @ptr_to_address(memory) == 0x0 {
                 why = error_of_windows(Windows.GetLastError())
                 fail
             }
         }
         .Linux => {
-            match linux_result(Linux.mmap(null(), size, @bit_or_32(Linux.PROT_READ, Linux.PROT_WRITE), @bit_or_32(Linux.MAP_PRIVATE, Linux.MAP_ANONYMOUS), 0xFFFFFFFF, 0x0)) {
+            match linux_result(Linux.mmap(
+                null(),
+                size,
+                @bit_or_32(Linux.PROT_READ, Linux.PROT_WRITE),
+                @bit_or_32(Linux.MAP_PRIVATE, Linux.MAP_ANONYMOUS),
+                0xFFFFFFFF,
+                0x0
+            )) {
                 .Ok -> address: @bit_native {
                     memory = @address_to_ptr(address)
                 }
@@ -30,7 +43,15 @@ map_pages: function (size: @bit_native) memory: ref unknown else why: Error {
             }
         }
         .Darwin => {
-            memory = MacOs.mmap(null(), size, @bit_or_32(MacOs.PROT_READ, MacOs.PROT_WRITE), @bit_or_32(MacOs.MAP_PRIVATE, MacOs.MAP_ANON), 0xFFFFFFFF, 0x0)
+            memory = MacOs.mmap(
+                null(),
+                size,
+                @bit_or_32(MacOs.PROT_READ, MacOs.PROT_WRITE),
+                @bit_or_32(MacOs.MAP_PRIVATE, MacOs.MAP_ANON),
+                0xFFFFFFFF,
+                0x0
+            )
+
             if @ptr_to_address(memory) == MacOs.MAP_FAILED {
                 why = error_of_errno(MacOs.errno())
                 fail
@@ -40,6 +61,7 @@ map_pages: function (size: @bit_native) memory: ref unknown else why: Error {
         // No virtual memory: plain zeroed memory from the C library.
         needs_libc()
         memory = C.calloc(0x1, size)
+
         if @ptr_to_address(memory) == 0x0 {
             why = .OutOfMemory
             fail
@@ -50,6 +72,7 @@ map_pages: function (size: @bit_native) memory: ref unknown else why: Error {
 /// Releases the `size` bytes of pages at `memory`, from `map_pages`.
 unmap_pages: function (memory: ref unknown, size: @bit_native) error: Optional[Error] {
     error = .None
+
     match PLATFORM {
         .Windows => {
             if Windows.VirtualFree(memory, 0x0, Windows.MEM_RELEASE) == Windows.FALSE {

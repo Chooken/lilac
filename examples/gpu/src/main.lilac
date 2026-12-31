@@ -23,12 +23,15 @@ Tint: structure {
 /// Entry point `stage` of `reflection`; panics when there is none.
 entry_index: function (reflection: readonly Slang.Reflection, stage: Slang.Stage) index: Int {
     index = 0
+
     loop if index < reflection.entry_point_count() {
         if reflection.entry_point(index).stage() == stage {
             return
         }
+
         index += 1
     }
+
     @panic("the shader has no entry point for a stage it needs")
 }
 
@@ -37,15 +40,29 @@ code_of: function (request: readonly CompileRequest, index: Int) code: List[Byte
     made: List[Byte] = request.entry_point_code(index) else -> error: CompileError {
         @panic($"no code: {error}")
     }
+
     code = made
 }
 
 /// A shader for `stage` from entry point `index`.
-shader_of: function (device: Device, code: readonly List[Byte], stage: ShaderStage, samplers: Int, uniforms: Int) shader: Shader {
-    info: ShaderCreateInfo = ShaderCreateInfo.new(code.get_unsafe_slice(), "main", ShaderFormat.SPIRV, stage).with_samplers(samplers).with_uniform_buffers(uniforms)
+shader_of: function (
+    device: Device,
+    code: readonly List[Byte],
+    stage: ShaderStage,
+    samplers: Int,
+    uniforms: Int
+) shader: Shader {
+    info: ShaderCreateInfo = ShaderCreateInfo.new(
+        code.get_unsafe_slice(),
+        "main",
+        ShaderFormat.SPIRV,
+        stage
+    ).with_samplers(samplers).with_uniform_buffers(uniforms)
+
     made: Shader = Shader.new(device, info) else -> error: SDL.Error {
         @panic($"creating a shader: {error}")
     }
+
     shader = made
 }
 
@@ -59,77 +76,127 @@ main: function () nothing {
     session: GlobalSession = GlobalSession.new() else -> error: CompileError {
         @panic($"starting Slang: {error}")
     }
+
     info: CompileInfo = CompileInfo.new(.Spirv, "spirv_1_5").with_source_file("shaders/smoke.slang")
     request: CompileRequest = CompileRequest.compile(session, info) else -> error: CompileError {
         @panic($"compiling shaders/smoke.slang:\n{error}")
     }
+
     reflection: Slang.Reflection = request.reflection()
     compute_index: Int = entry_index(reflection, .Compute)
     threads: ThreadGroupSize = reflection.entry_point(compute_index).thread_group_size()
     compute_code: List[Byte] = code_of(request, compute_index)
     vertex_code: List[Byte] = code_of(request, entry_index(reflection, .Vertex))
     fragment_code: List[Byte] = code_of(request, entry_index(reflection, .Fragment))
-    print_line($"compiled {reflection.entry_point_count()} entry points; {reflection.parameter_count()} parameters")
+    print_line(
+        $"compiled {reflection.entry_point_count()} entry points; {reflection.parameter_count()} parameters"
+    )
 
-    device: Device = Device.new(DeviceCreateInfo.new(ShaderFormat.SPIRV).with_debug(true)) else -> error: SDL.Error {
+    device: Device = Device.new(DeviceCreateInfo.new(ShaderFormat.SPIRV).with_debug(true))
+            else -> error: SDL.Error {
         @panic($"creating the device: {error}")
     }
+
     print_line($"driver: {device.driver()}")
 
     // One of everything.
-    compute_info: ComputePipelineCreateInfo = ComputePipelineCreateInfo.new(compute_code.get_unsafe_slice(), "main", ShaderFormat.SPIRV).with_readonly_storage_buffers(1).with_readwrite_storage_buffers(1).with_thread_count(threads.x, threads.y, threads.z)
+    compute_info: ComputePipelineCreateInfo = ComputePipelineCreateInfo.new(
+        compute_code.get_unsafe_slice(),
+        "main",
+        ShaderFormat.SPIRV
+    ).with_readonly_storage_buffers(1).with_readwrite_storage_buffers(1).with_thread_count(
+        threads.x,
+        threads.y,
+        threads.z
+    )
+
     compute: ComputePipeline = ComputePipeline.new(device, compute_info) else -> error: SDL.Error {
         @panic($"creating the compute pipeline: {error}")
     }
+
     vertex: Shader = shader_of(device, vertex_code, .Vertex, 0, 0)
     fragment: Shader = shader_of(device, fragment_code, .Fragment, 1, 1)
     shaders: GraphicsPipelineCreateInfo = GraphicsPipelineCreateInfo.new(vertex, fragment)
-    graphics: GraphicsPipeline = GraphicsPipeline.new(device, shaders.with_color_target(ColorTargetDescription.new(.Rgba8Unorm))) else -> error: SDL.Error {
+    graphics: GraphicsPipeline = GraphicsPipeline.new(
+        device,
+        shaders.with_color_target(ColorTargetDescription.new(.Rgba8Unorm))
+    ) else -> error: SDL.Error {
         @panic($"creating the graphics pipeline: {error}")
     }
-    input: Buffer = Buffer.new(device, BufferCreateInfo.new(BufferUsage.COMPUTE_READ, COUNT * 4)) else -> error: SDL.Error {
+
+    input: Buffer = Buffer.new(
+        device,
+        BufferCreateInfo.new(BufferUsage.COMPUTE_READ, COUNT * 4)
+    ) else -> error: SDL.Error {
         @panic($"creating the input buffer: {error}")
     }
-    output: Buffer = Buffer.new(device, BufferCreateInfo.new(BufferUsage.COMPUTE_WRITE, COUNT * 4)) else -> error: SDL.Error {
+
+    output: Buffer = Buffer.new(
+        device,
+        BufferCreateInfo.new(BufferUsage.COMPUTE_WRITE, COUNT * 4)
+    ) else -> error: SDL.Error {
         @panic($"creating the output buffer: {error}")
     }
-    image: Texture = Texture.new(device, TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.SAMPLER, 2, 2)) else -> error: SDL.Error {
+
+    image: Texture = Texture.new(
+        device,
+        TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.SAMPLER, 2, 2)
+    ) else -> error: SDL.Error {
         @panic($"creating the image: {error}")
     }
-    target: Texture = Texture.new(device, TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.COLOR_TARGET.sampler(), 4, 4)) else -> error: SDL.Error {
+
+    target: Texture = Texture.new(
+        device,
+        TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.COLOR_TARGET.sampler(), 4, 4)
+    ) else -> error: SDL.Error {
         @panic($"creating the render target: {error}")
     }
-    copied: Texture = Texture.new(device, TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.COLOR_TARGET, 4, 4)) else -> error: SDL.Error {
+
+    copied: Texture = Texture.new(
+        device,
+        TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.COLOR_TARGET, 4, 4)
+    ) else -> error: SDL.Error {
         @panic($"creating the blit target: {error}")
     }
+
     sampler: Sampler = Sampler.new(device, SamplerCreateInfo.new()) else -> error: SDL.Error {
         @panic($"creating the sampler: {error}")
     }
 
     // The inputs: 0 to 63, then four white texels.
-    upload: TransferBuffer = TransferBuffer.new(device, .Upload, COUNT * 4 + 16) else -> error: SDL.Error {
+    upload: TransferBuffer = TransferBuffer.new(
+        device,
+        .Upload,
+        COUNT * 4 + 16
+    ) else -> error: SDL.Error {
         @panic($"creating the upload buffer: {error}")
     }
+
     mapping: Mapping = upload.map(false) else -> error: SDL.Error {
         @panic($"mapping the upload buffer: {error}")
     }
+
     i: Int = 0
     loop if i < COUNT {
         value: Float32 = i.to_float32_rounded()
         mapping.write[Float32](i * 4, value)
         i += 1
     }
+
     white: Uint32 = 4294967295
     i = 0
+
     loop if i < 4 {
         mapping.write[Uint32](COUNT * 4 + i * 4, white)
         i += 1
     }
+
     upload.unmap(mapping)
 
     cmd: CommandBuffer = device.acquire_command_buffer() else -> error: SDL.Error {
         @panic($"acquiring a command buffer: {error}")
     }
+
     copy: CopyPass = cmd.begin_copy_pass()
     copy.upload_to_buffer(upload, 0, input.region(), false)
     copy.upload_to_texture(upload, COUNT * 4, image.region(), false)
@@ -151,9 +218,14 @@ main: function () nothing {
 
     cmd.blit(Blit.new(target.blit_region(), copied.blit_region()))
 
-    download: TransferBuffer = TransferBuffer.new(device, .Download, COUNT * 4 + 64) else -> error: SDL.Error {
+    download: TransferBuffer = TransferBuffer.new(
+        device,
+        .Download,
+        COUNT * 4 + 64
+    ) else -> error: SDL.Error {
         @panic($"creating the download buffer: {error}")
     }
+
     back: CopyPass = cmd.begin_copy_pass()
     back.download_from_buffer(output.region(), download, 0)
     back.download_from_texture(copied.region(), download, COUNT * 4)
@@ -161,6 +233,7 @@ main: function () nothing {
     fence: Fence = cmd.submit_with_fence() else -> error: SDL.Error {
         @panic($"submitting: {error}")
     }
+
     fence.wait() else -> error: SDL.Error {
         @panic($"waiting for the GPU: {error}")
     }
@@ -168,25 +241,38 @@ main: function () nothing {
     results: Mapping = download.map(false) else -> error: SDL.Error {
         @panic($"mapping the download buffer: {error}")
     }
+
     doubled: UnsafeSlice[Float32] = results.slice[Float32](0, COUNT)
     i = 0
+
     loop if i < COUNT {
         expected: Float32 = (i * 2).to_float32_rounded()
+
         if doubled.read(i) != expected {
             @panic($"output[{i}] is {doubled.read(i)}, not {expected}")
         }
+
         i += 1
     }
+
     print_line($"compute: {COUNT} values doubled")
     pixels: UnsafeSlice[Uint8] = results.slice[Uint8](COUNT * 4, 64)
-    print_line($"render and blit: first texel {pixels.read(0)}, {pixels.read(1)}, {pixels.read(2)}, {pixels.read(3)}")
-    if not near(pixels.read(0), 64) or not near(pixels.read(1), 128) or not near(pixels.read(2), 191) or pixels.read(3) != 255 {
+    print_line(
+        $"render and blit: first texel {pixels.read(0)}, {pixels.read(1)}, {pixels.read(2)}, {pixels.read(3)}"
+    )
+
+    if not near(pixels.read(0), 64)
+            or not near(pixels.read(1), 128)
+            or not near(pixels.read(2), 191)
+            or pixels.read(3) != 255 {
         @panic("the texel is not the tint (64, 128, 191, 255)")
     }
+
     download.unmap(results)
     device.wait_for_idle() else -> error: SDL.Error {
         @panic($"waiting for idle: {error}")
     }
+
     print_line("smoke test passed")
 }
 

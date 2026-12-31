@@ -2,7 +2,6 @@
 // variable of the written type; the function is a static function of it
 // (with generic arguments on the type or the function).
 
-
 Pair: structure {
     a: @bit32
     b: @bit32

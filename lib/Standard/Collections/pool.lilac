@@ -21,7 +21,6 @@ using Standard.Heap as Heap
 /// Finding a value is one array access and a compare. A handle means
 /// something only to the pool that gave it (and to copies of that pool).
 Pool[T]: structure {
-
     private {
         slots: List[PoolSlot[T]]
         /// The first empty slot, each leading to the next; `NO_SLOT` when
@@ -56,11 +55,17 @@ Pool[T]: structure {
     /// is one, and gives the handle that finds it.
     add: function (self, value: T) handle: Handle[T] {
         self.used += 1
+
         if self.first_empty == NO_SLOT {
             handle = Handle[T] { index = self.slots.get_count(), generation = 0 }
-            self.slots.add(PoolSlot[T] { generation = 0, next_empty = NO_SLOT, value = .Some(value) })
+            self.slots.add(PoolSlot[T] {
+                generation = 0
+                next_empty = NO_SLOT
+                value = .Some(value)
+            })
             return
         }
+
         index: Int = self.first_empty
         slot: ref PoolSlot[T] = ref self.slots.get(index)
         self.first_empty = slot.next_empty
@@ -75,6 +80,7 @@ Pool[T]: structure {
         if not self.contains(handle) {
             fail
         }
+
         value = self.slots.get(handle.index).value.get_ref() else fail
     }
 
@@ -83,12 +89,14 @@ Pool[T]: structure {
         if not self.contains(handle) {
             fail
         }
+
         value = self.slots.read(handle.index).value.read() else fail
     }
 
     /// Whether the value of `handle` is still in the pool.
     contains: function (self: readonly Pool[T], handle: Handle[T]) found: Bool {
         found = handle.index < self.slots.get_count()
+
         if found {
             slot: readonly PoolSlot[T] = ref self.slots.read(handle.index)
             found = slot.generation == handle.generation and slot.value.is_some()
@@ -99,6 +107,7 @@ Pool[T]: structure {
     /// Every handle to it finds nothing from here on.
     remove: function (self, handle: Handle[T]) was_there: Bool {
         was_there = self.contains(handle)
+
         if was_there {
             self.empty_slot(handle.index)
         }
@@ -110,6 +119,7 @@ Pool[T]: structure {
         if not self.contains(handle) {
             fail
         }
+
         taken: Optional[T] = self.slots.get(handle.index).value.take()
         self.empty_slot(handle.index)
         value = taken.get() else fail
@@ -122,6 +132,7 @@ Pool[T]: structure {
             if self.slots.read(index).value.is_some() {
                 self.empty_slot(index)
             }
+
             index += 1
         }
     }
@@ -139,13 +150,13 @@ Pool[T]: structure {
     iterator: function (self) PoolIterator[T] => PoolIterator[T] { pool = ref self, index = 0 }
 
     private {
-
         /// Empties the full slot `index`, so its handles are stale. A slot
         /// that has used every generation is never filled again.
         empty_slot: function (self, index: Int) nothing {
             slot: ref PoolSlot[T] = ref self.slots.get(index)
             slot.value = .None
             self.used -= 1
+
             if slot.generation < Int.MAX {
                 slot.generation += 1
                 slot.next_empty = self.first_empty

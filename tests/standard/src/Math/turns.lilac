@@ -14,7 +14,10 @@ test "a turn goes from X to Y around Z" {
 
     // A `Matrix2` turns the same way.
     flat: Vector2 = Matrix2.rotation(0.7) * Vector2.new(3.0, 1.0)
-    expect_close(Quaternion.from_axis_angle(Vector3.Z, 0.7).rotate(Vector3.new(3.0, 1.0, 0.0)), flat.with_z(0.0))
+    expect_close(
+        Quaternion.from_axis_angle(Vector3.Z, 0.7).rotate(Vector3.new(3.0, 1.0, 0.0)),
+        flat.with_z(0.0)
+    )
 }
 
 test "turns agree with their matrices" {
@@ -43,12 +46,22 @@ test "turns become angles and back" {
         yaw: Float32, pitch: Float32, roll: Float32 = a.to_yaw_pitch_roll()
         // What rounding takes grows towards straight up and down.
         most: Float32 = (0.000003 + 0.000001 / Float32.cos(pitch).max(0.002)).min(0.0005)
-        expect_with(Quaternion.angle_between(Quaternion.from_yaw_pitch_roll(yaw, pitch, roll), a) < most, $"{a}")
+        expect_with(
+            Quaternion.angle_between(Quaternion.from_yaw_pitch_roll(yaw, pitch, roll), a) < most,
+            $"{a}"
+        )
 
         // Straight up and down, where two of them turn the same way.
-        steep: Quaternion = Quaternion.from_yaw_pitch_roll(any_number(ref from, -3.0, 3.0), Float32.PI / 2.0, any_number(ref from, -3.0, 3.0))
+        steep: Quaternion = Quaternion.from_yaw_pitch_roll(
+            any_number(ref from, -3.0, 3.0),
+            Float32.PI / 2.0,
+            any_number(ref from, -3.0, 3.0)
+        )
         y: Float32, p: Float32, r: Float32 = steep.to_yaw_pitch_roll()
-        expect_with(Quaternion.angle_between(Quaternion.from_yaw_pitch_roll(y, p, r), steep) < 0.0005, $"{steep}")
+        expect_with(
+            Quaternion.angle_between(Quaternion.from_yaw_pitch_roll(y, p, r), steep) < 0.0005,
+            $"{steep}"
+        )
     })
 
     axis: Vector3, angle: Float32 = Quaternion.IDENTITY.to_axis_angle()
@@ -103,6 +116,7 @@ test "slerp turns evenly, the short way" {
 test "many turns drift, and normalized takes it out" {
     step: Quaternion = Quaternion.from_axis_angle(Vector3.new(1.0, 2.0, 3.0), 0.1)
     turned: Quaternion = Quaternion.IDENTITY
+
     count: Int = 10000
     loop if count > 0 {
         turned = (turned * step).normalized()
@@ -110,19 +124,34 @@ test "many turns drift, and normalized takes it out" {
     }
 
     expect_near(turned.rotate(Vector3.X).length(), 1.0, 0.000001)
-    zero: Quaternion = Quaternion { x = 0.0 y = 0.0 z = 0.0 w = 0.0 }
+    zero: Quaternion = Quaternion { x = 0.0, y = 0.0, z = 0.0, w = 0.0 }
     expect_equal(zero.normalized(), Quaternion.IDENTITY)
 }
 
 test "a transform scales, turns, then moves" {
     quarter: Float32 = Float32.PI / 2.0
     ship: Transform2D = Transform2D.new(Vector2.new(10.0, 20.0), quarter, Vector2.new(2.0, 3.0))
-    expect(ship.transform_point(Vector2.X).approximately_equals(Vector2.new(10.0, 22.0), 0.0, 0.000002))
-    expect(ship.transform_direction(Vector2.Y).approximately_equals(Vector2.new(-3.0, 0.0), 0.0, 0.000002))
+    expect(ship.transform_point(Vector2.X).approximately_equals(
+        Vector2.new(10.0, 22.0),
+        0.0,
+        0.000002
+    ))
+    expect(ship.transform_direction(Vector2.Y).approximately_equals(
+        Vector2.new(-3.0, 0.0),
+        0.0,
+        0.000002
+    ))
 
-    body: Transform3D = Transform3D.new(Vector3.ONE, Quaternion.from_axis_angle(Vector3.Z, quarter), Vector3.new(2.0, 1.0, 1.0))
+    body: Transform3D = Transform3D.new(
+        Vector3.ONE,
+        Quaternion.from_axis_angle(Vector3.Z, quarter),
+        Vector3.new(2.0, 1.0, 1.0)
+    )
     expect_close(body.transform_point(Vector3.X), Vector3.new(1.0, 3.0, 1.0))
-    expect_text($"{Transform2D.IDENTITY} {Transform3D.IDENTITY}", "[(1, 0) (0, 1) at (0, 0)] [(1, 0, 0) (0, 1, 0) (0, 0, 1) at (0, 0, 0)]")
+    expect_text(
+        $"{Transform2D.IDENTITY} {Transform3D.IDENTITY}",
+        "[(1, 0) (0, 1) at (0, 0)] [(1, 0, 0) (0, 1, 0) (0, 0, 1) at (0, 0, 0)]"
+    )
 }
 
 test "transforms agree with their matrices, and undo" {
@@ -132,9 +161,20 @@ test "transforms agree with their matrices, and undo" {
         p: Vector2 = any_vector2(ref from)
         expected: Vector2 = a.transform_point(b.transform_point(p))
         expect((a * b).transform_point(p).approximately_equals(expected, 0.00001, 0.001))
-        expect((a.to_matrix3() * p.with_z(1.0)).xy().approximately_equals(a.transform_point(p), 0.000001, 0.0001))
-        expect(a.to_matrix4().transform_point(p.with_z(5.0)).approximately_equals(a.transform_point(p).with_z(5.0), 0.000001, 0.0001))
-        undone: Transform2D = a.inverse() else { @panic("no inverse") }
+        expect((a.to_matrix3() * p.with_z(1.0)).xy().approximately_equals(
+            a.transform_point(p),
+            0.000001,
+            0.0001
+        ))
+        expect(a.to_matrix4().transform_point(p.with_z(5.0)).approximately_equals(
+            a.transform_point(p).with_z(5.0),
+            0.000001,
+            0.0001
+        ))
+        undone: Transform2D = a.inverse() else {
+            @panic("no inverse")
+        }
+
         expect(undone.transform_point(a.transform_point(p)).approximately_equals(p, 0.00001, 0.001))
 
         c: Transform3D = any_transform3d(ref from)
@@ -142,8 +182,15 @@ test "transforms agree with their matrices, and undo" {
         q: Vector3 = any_vector3(ref from)
         there: Vector3 = c.transform_point(d.transform_point(q))
         expect((c * d).transform_point(q).approximately_equals(there, 0.00001, 0.001))
-        expect((c.to_matrix4() * d.to_matrix4()).transform_point(q).approximately_equals(there, 0.00001, 0.001))
-        back: Transform3D = c.inverse() else { @panic("no inverse") }
+        expect((c.to_matrix4() * d.to_matrix4()).transform_point(q).approximately_equals(
+            there,
+            0.00001,
+            0.001
+        ))
+        back: Transform3D = c.inverse() else {
+            @panic("no inverse")
+        }
+
         expect(back.transform_point(c.transform_point(q)).approximately_equals(q, 0.00001, 0.001))
     })
 }
@@ -151,13 +198,19 @@ test "transforms agree with their matrices, and undo" {
 test "a transform comes apart into what made it" {
     for_many((from: ref MadeUp) {
         a: Transform2D = any_transform2d(ref from)
-        rotation: Float32, scale: Vector2 = a.to_parts() else { @panic("skewed") }
+        rotation: Float32, scale: Vector2 = a.to_parts() else {
+            @panic("skewed")
+        }
+
         expect(Transform2D.new(a.position, rotation, scale).approximately_equals(a, 0.0, 0.00001))
 
         // Mirrored too.
         b: Transform3D = any_transform3d(ref from)
         b.y = -b.y
-        turn: Quaternion, size: Vector3 = b.to_parts() else { @panic("skewed") }
+        turn: Quaternion, size: Vector3 = b.to_parts() else {
+            @panic("skewed")
+        }
+
         expect(size.x < 0.0)
         expect(Transform3D.new(b.position, turn, size).approximately_equals(b, 0.0, 0.00001))
     })
@@ -178,10 +231,18 @@ test "transforms mix without shrinking" {
     a: Transform2D = Transform2D.new(Vector2.ZERO, 0.0, Vector2.ONE)
     b: Transform2D = Transform2D.new(Vector2.X * 4.0, 3.0, Vector2.ONE * 3.0)
     half: Transform2D = a.lerp(b, 0.5)
-    expect(half.approximately_equals(Transform2D.new(Vector2.X * 2.0, 1.5, Vector2.ONE * 2.0), 0.0, 0.000001))
+    expect(half.approximately_equals(
+        Transform2D.new(Vector2.X * 2.0, 1.5, Vector2.ONE * 2.0),
+        0.0,
+        0.000001
+    ))
 
     c: Transform3D = Transform3D.new(Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE)
-    d: Transform3D = Transform3D.new(Vector3.Y, Quaternion.from_axis_angle(Vector3.Y, 3.0), Vector3.ONE * 5.0)
+    d: Transform3D = Transform3D.new(
+        Vector3.Y,
+        Quaternion.from_axis_angle(Vector3.Y, 3.0),
+        Vector3.ONE * 5.0
+    )
     between: Transform3D = c.lerp(d, 0.25)
     expect_near(between.x.length(), 2.0, 0.000001)
     expect_near(Vector3.angle_between(between.x, Vector3.X), 0.75, 0.000001)
@@ -189,11 +250,17 @@ test "transforms mix without shrinking" {
 
 private {
     expect_close: function (found: Vector3, wanted: Vector3) nothing {
-        expect_with(found.approximately_equals(wanted, 0.0, 0.000003), $"found {found}, wanted {wanted}")
+        expect_with(
+            found.approximately_equals(wanted, 0.0, 0.000003),
+            $"found {found}, wanted {wanted}"
+        )
     }
 
     expect_same_turn: function (found: Quaternion, wanted: Quaternion) nothing {
-        expect_with(Quaternion.angle_between(found, wanted) < 0.000003, $"found {found}, wanted {wanted}")
+        expect_with(
+            Quaternion.angle_between(found, wanted) < 0.000003,
+            $"found {found}, wanted {wanted}"
+        )
     }
 
     has_parts: function (transform: readonly Transform2D) found: Bool {

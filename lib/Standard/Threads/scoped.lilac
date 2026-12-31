@@ -27,7 +27,6 @@ using Standard.Os as Os
 ///
 /// Join the thread first: `join` waits for it and gives back what its job borrows.
 ScopedThread[T]: exclusive scoped structure {
-
     private {
         /// The address of its `JobBlock`.
         block: @bit_native
@@ -39,6 +38,7 @@ ScopedThread[T]: exclusive scoped structure {
         block: @bit_native = start_job[T](job, ThreadOptions.DEFAULT) else -> why: Os.Error {
             @panic($"cannot start a thread: {why}")
         }
+
         thread = ScopedThread[T] { block = block }
     }
 
@@ -73,7 +73,6 @@ ScopedThread[T]: exclusive scoped structure {
 ///
 /// Join the group first: `join` waits for its threads and gives back what their jobs borrow.
 ScopedThreadGroup[T]: exclusive scoped structure {
-
     private {
         blocks: JobBlocks
     }

@@ -14,7 +14,6 @@
 /// call more than `RawMutex`. A thread unlocks the lock it locked; Debug
 /// builds check that. The lock is not fair.
 RawReentrantMutex: structure {
-
     private {
         /// Held while `depth` is not zero.
         raw: RawMutex
@@ -45,9 +44,11 @@ RawReentrantMutex: structure {
     /// no other thread does.
     lock: function (self: readonly RawReentrantMutex) nothing {
         me: @bit64 = holder_id()
+
         if self.relock(me) {
             return
         }
+
         self.raw.lock()
         self.take(me)
     }
@@ -57,10 +58,13 @@ RawReentrantMutex: structure {
     try_lock: function (self: readonly RawReentrantMutex) acquired: Bool {
         me: @bit64 = holder_id()
         acquired = true
+
         if self.relock(me) {
             return
         }
+
         acquired = self.raw.try_lock()
+
         if acquired {
             self.take(me)
         }
@@ -71,10 +75,13 @@ RawReentrantMutex: structure {
     lock_timeout: function (self: readonly RawReentrantMutex, nanos: @bit64) acquired: Bool {
         me: @bit64 = holder_id()
         acquired = true
+
         if self.relock(me) {
             return
         }
+
         acquired = self.raw.lock_timeout(nanos)
+
         if acquired {
             self.take(me)
         }
@@ -88,7 +95,9 @@ RawReentrantMutex: structure {
                 @panic("unlocked a lock this thread does not hold")
             }
         }
+
         self.depth_cell() -= 1
+
         if self.depth == 0 {
             @atomic_store_relaxed_64(ref self.owner_cell(), 0x0)
             self.raw.unlock()
@@ -106,10 +115,11 @@ RawReentrantMutex: structure {
     is_broken: function (self: readonly RawReentrantMutex) Bool => self.raw.is_broken()
 
     private {
-
         // What only the holder changes, reached through a `readonly`.
-        owner_cell: function (self: readonly RawReentrantMutex) ref @bit64 => ref self.owner as ref unknown as ref @bit64
-        depth_cell: function (self: readonly RawReentrantMutex) ref Int => ref self.depth as ref unknown as ref Int
+        owner_cell: function (self: readonly RawReentrantMutex) ref @bit64 =>
+            ref self.owner as ref unknown as ref @bit64
+        depth_cell: function (self: readonly RawReentrantMutex) ref Int =>
+            ref self.depth as ref unknown as ref Int
 
         /// Whether this thread holds it.
         is_own: function (self: readonly RawReentrantMutex) Bool =>
@@ -118,6 +128,7 @@ RawReentrantMutex: structure {
         /// Counts one more `lock` when `me` already holds the lock.
         relock: function (self: readonly RawReentrantMutex, me: @bit64) held: Bool {
             held = @atomic_load_relaxed_64(ref self.owner) == me
+
             if held {
                 self.depth_cell() += 1
             }
@@ -142,7 +153,6 @@ private {
     /// What a contained thread that ends does to a `RawReentrantMutex` it holds,
     /// from the address of its `raw`, which is its first field.
     leave_reentrant_mutex: function (address: @bit_native, number: @bit32) nothing {
-
         mutex: ref RawReentrantMutex = @address_to_ptr(address) as ref RawReentrantMutex
         // The system gives the thread's id to another one later.
         @atomic_store_relaxed_64(ref mutex.owner, 0x0)
@@ -179,7 +189,6 @@ private {
 /// constant, a contained thread that panics with it breaks it, and Debug builds
 /// panic when one is dropped while locked.
 ReentrantMutex[T]: structure {
-
     private {
         raw: RawReentrantMutex
         data: T
@@ -193,7 +202,8 @@ ReentrantMutex[T]: structure {
     @shareable: function () yes: @bit8 => @is_sendable(T)
 
     /// An unlocked mutex holding `value`.
-    new: function (value: T) ReentrantMutex[T] => ReentrantMutex[T] { raw = RawReentrantMutex.UNLOCKED, data = value }
+    new: function (value: T) ReentrantMutex[T] =>
+        ReentrantMutex[T] { raw = RawReentrantMutex.UNLOCKED, data = value }
 
     /// `new` for a value that is whole wherever its holder can panic. So a
     /// contained thread (`Threads.ContainedThread`) that panics while it holds
@@ -226,7 +236,9 @@ ReentrantMutex[T]: structure {
 
     /// Holds the mutex if no other thread does, without waiting; fails
     /// when another thread holds it.
-    try_lock: function (self: readonly ReentrantMutex[T]) guard: ReentrantMutexGuard[T] else nothing {
+    try_lock: function (
+        self: readonly ReentrantMutex[T]
+    ) guard: ReentrantMutexGuard[T] else nothing {
         if self.raw.try_lock() {
             if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
                 if self.raw.depth == 1 {
@@ -240,6 +252,7 @@ ReentrantMutex[T]: structure {
             guard = ReentrantMutexGuard[T] { mutex = ref self }
             return
         }
+
         fail
     }
 
@@ -262,6 +275,7 @@ ReentrantMutex[T]: structure {
             guard = ReentrantMutexGuard[T] { mutex = ref self }
             return
         }
+
         fail
     }
 
@@ -299,7 +313,6 @@ ReentrantMutex[T]: structure {
 ///
 /// A `ref` taken from `value` must not be used once the guard is gone.
 ReentrantMutexGuard[T]: scoped structure {
-
     private {
         mutex: readonly ReentrantMutex[T]
     }

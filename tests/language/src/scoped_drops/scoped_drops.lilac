@@ -39,6 +39,7 @@ test "a guard in an inner block drops before the move" {
         guard: Guard = Guard { list = ref list }
         print($"{guard.list.get_count()}|")
     }
+
     take(@move(list))
     Transcript.expect_printed("2|drop sees 2|took 2|")
 }
@@ -54,11 +55,13 @@ test "a guard that moved away no longer borrows" {
 may_finish: function (early: Bool) nothing {
     list: List[Int] = numbers()
     guard: Guard = Guard { list = ref list }
+
     if early {
         finish(@move(guard))
         take(@move(list))
         return
     }
+
     print("late|")
 }
 

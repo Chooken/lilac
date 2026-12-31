@@ -62,6 +62,7 @@ test "building zeroes the rest" {
     expect(byte_at(ref event, 0x4) == 0x0)
     expect(byte_at(ref event, 0xF) == 0x0)
     tagged: Event = .mouse(MouseEvent { type = 0x400, x = 1.5, y = 2.0 })
+
     expect_equal[Uint32](tagged.type, 0x400)
     expect_equal[Float32](tagged.mouse.y, 2.0)
 }
@@ -94,6 +95,7 @@ test "globals and holders" {
     expect_equal[Uint32](key_global.key.key, 0x41)
     expect_equal[Uint8](key_global.key.down, 1)
     holder: Holder = Holder { before = 0x7, event = Event.type(0x5), after = 0x9 }
+
     expect_equal[Uint32](holder.event.type, 0x5)
     holder.event.key.key = 0x6
     expect_equal[Uint32](holder.event.key.key, 0x6)

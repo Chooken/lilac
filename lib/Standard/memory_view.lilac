@@ -11,7 +11,6 @@ using Standard.Memory
 /// what it views, and walks its elements with
 /// `loop if view.next() -> x: readonly T { … }`, or `x: T` for a copy of each.
 MemoryView[T]: scoped structure {
-
     private {
         // An array has neither: its elements never move and are all live. Both
         // are then the address of its first one, which is how a view tells
@@ -28,14 +27,18 @@ MemoryView[T]: scoped structure {
             }
 
             live: Int = self.count
+
             if self.back > live or self.back > self.memory.get_count() {
-                @check_failed($"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left.")
+                @check_failed(
+                    $"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left."
+                )
             }
         }
 
         /// Whether it views an array.
         is_fixed: function (self: readonly MemoryView[T]) Bool =>
-            @ptr_to_address(ref self.memory as ref unknown) == @ptr_to_address(ref self.count as ref unknown)
+            @ptr_to_address(ref self.memory as ref unknown)
+            == @ptr_to_address(ref self.count as ref unknown)
 
         /// Element `index` of what is viewed.
         element: function (self: readonly MemoryView[T], index: Int) value: readonly T {
@@ -49,9 +52,10 @@ MemoryView[T]: scoped structure {
         /// Where the `count` elements from `at` on are, all of them checked
         /// at once: for code that reads several together, such as a vector.
         run: function (self: readonly MemoryView[T], at: Int, count: Int) address: ref unknown {
-
             fits: Bool = at >= 0 and at <= self.get_count() - count
-            is_live: Bool = self.is_fixed() or (self.back <= self.count and self.back <= self.memory.get_count())
+            is_live: Bool = self.is_fixed() or (
+                self.back <= self.count and self.back <= self.memory.get_count()
+            )
 
             if not fits or not is_live {
                 @unlikely()
@@ -70,7 +74,9 @@ MemoryView[T]: scoped structure {
         /// The panic of a `run` that is not all there.
         refuse_run: function (self: readonly MemoryView[T], at: Int, count: Int) never {
             self.check()
-            @check_failed($"Tried to read {count} elements from {at} on when the view only has {self.get_count()}.")
+            @check_failed(
+                $"Tried to read {count} elements from {at} on when the view only has {self.get_count()}."
+            )
         }
 
         /// The view of the elements `range` covers of an array of `count`,
@@ -94,8 +100,11 @@ MemoryView[T]: scoped structure {
     /// The view of the elements `range` covers in `memory`, whose first
     /// `count` elements are live (a list's count, or the memory's own).
     /// Panics unless the range lies inside them.
-    counted: function (memory: readonly Memory[T], count: readonly Int, range: Range) view: MemoryView[T] {
-
+    counted: function (
+        memory: readonly Memory[T],
+        count: readonly Int,
+        range: Range
+    ) view: MemoryView[T] {
         live: Int = count
 
         if range.min() < 0 or range.max() > live or range.max() > memory.get_count() {
@@ -119,7 +128,6 @@ MemoryView[T]: scoped structure {
     /// Element `index` of the view, in place, to read; panics unless
     /// `0 <= index < count`.
     read: function (self: readonly MemoryView[T], index: Int) value: readonly T {
-
         if index < 0 or index >= self.get_count() {
             @check_failed($"Tried to get index {index} when the view only has {self.get_count()}.")
         }
@@ -131,7 +139,6 @@ MemoryView[T]: scoped structure {
     /// The view of this view's elements `range` covers; panics unless it
     /// lies inside this one.
     view: function (self: readonly MemoryView[T], range: Range) view: MemoryView[T] {
-
         if range.min() < 0 or range.max() > self.get_count() {
             @check_failed($"Tried to view {range} when the view only has {self.get_count()}.")
         }
@@ -146,9 +153,11 @@ MemoryView[T]: scoped structure {
 
     /// Calls `work` on each remaining element without advancing the view.
     /// Changing the backing list’s length in `work` is an error (`E099`).
-    for_each: function (self: readonly MemoryView[T], work: scoped function (readonly T) nothing) nothing {
+    for_each: function (
+        self: readonly MemoryView[T],
+        work: scoped function (readonly T) nothing
+    ) nothing {
         index: Int = 0
-
         loop if index < self.get_count() {
             work(self.read(index))
             index += 1
@@ -158,7 +167,6 @@ MemoryView[T]: scoped structure {
     /// The first element, in place, to read, which the view then leaves
     /// behind; fails when the view is empty.
     next: function (self) value: readonly T else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -171,7 +179,6 @@ MemoryView[T]: scoped structure {
     /// The last element, in place, to read, which the view then leaves
     /// behind; fails when the view is empty.
     next_back: function (self) value: readonly T else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -183,7 +190,6 @@ MemoryView[T]: scoped structure {
 
     /// The first element, in place, to read; fails when the view is empty.
     first: function (self: readonly MemoryView[T]) value: readonly T else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -194,7 +200,6 @@ MemoryView[T]: scoped structure {
 
     /// The last element, in place, to read; fails when the view is empty.
     last: function (self: readonly MemoryView[T]) value: readonly T else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -216,9 +221,7 @@ MemoryView[T]: scoped structure {
             out.write_bytes("[")
 
             index: Int = 0
-
             loop if index < self.get_count() {
-
                 if index != 0 {
                     out.write_bytes(", ")
                 }

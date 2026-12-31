@@ -1,14 +1,41 @@
 // Heaps and virtual memory.
 
 GetProcessHeap: extern function () heap: ref unknown
-HeapAlloc: extern function (hHeap: ref unknown, dwFlags: @bit32, dwBytes: @bit_native) memory: ref unknown
-HeapReAlloc: extern function (hHeap: ref unknown, dwFlags: @bit32, lpMem: ref unknown, dwBytes: @bit_native) memory: ref unknown
+HeapAlloc: extern function (
+    hHeap: ref unknown,
+    dwFlags: @bit32,
+    dwBytes: @bit_native
+) memory: ref unknown
+HeapReAlloc: extern function (
+    hHeap: ref unknown,
+    dwFlags: @bit32,
+    lpMem: ref unknown,
+    dwBytes: @bit_native
+) memory: ref unknown
 HeapFree: extern function (hHeap: ref unknown, dwFlags: @bit32, lpMem: ref unknown) ok: @bit32
-HeapSize: extern function (hHeap: ref unknown, dwFlags: @bit32, lpMem: ref unknown) size: @bit_native
+HeapSize: extern function (
+    hHeap: ref unknown,
+    dwFlags: @bit32,
+    lpMem: ref unknown
+) size: @bit_native
 
-VirtualAlloc: extern function (lpAddress: ref unknown, dwSize: @bit_native, flAllocationType: @bit32, flProtect: @bit32) memory: ref unknown
-VirtualFree: extern function (lpAddress: ref unknown, dwSize: @bit_native, dwFreeType: @bit32) ok: @bit32
-VirtualProtect: extern function (lpAddress: ref unknown, dwSize: @bit_native, flNewProtect: @bit32, lpflOldProtect: ref @bit32) ok: @bit32
+VirtualAlloc: extern function (
+    lpAddress: ref unknown,
+    dwSize: @bit_native,
+    flAllocationType: @bit32,
+    flProtect: @bit32
+) memory: ref unknown
+VirtualFree: extern function (
+    lpAddress: ref unknown,
+    dwSize: @bit_native,
+    dwFreeType: @bit32
+) ok: @bit32
+VirtualProtect: extern function (
+    lpAddress: ref unknown,
+    dwSize: @bit_native,
+    flNewProtect: @bit32,
+    lpflOldProtect: ref @bit32
+) ok: @bit32
 
 GetSystemInfo: extern function (lpSystemInfo: ref SYSTEM_INFO) nothing
 
@@ -26,12 +53,26 @@ SYSTEM_INFO: structure {
     wProcessorRevision: @bit16
 }
 
-VirtualQuery: extern function (lpAddress: ref unknown, lpBuffer: ref MEMORY_BASIC_INFORMATION, dwLength: @bit_native) length: @bit_native
+VirtualQuery: extern function (
+    lpAddress: ref unknown,
+    lpBuffer: ref MEMORY_BASIC_INFORMATION,
+    dwLength: @bit_native
+) length: @bit_native
 
 /// Fails where the memory isn't there, in this process too.
-ReadProcessMemory: extern function (hProcess: ref unknown, lpBaseAddress: ref unknown, lpBuffer: ref unknown, nSize: @bit_native, lpNumberOfBytesRead: ref @bit_native) ok: @bit32
+ReadProcessMemory: extern function (
+    hProcess: ref unknown,
+    lpBaseAddress: ref unknown,
+    lpBuffer: ref unknown,
+    nSize: @bit_native,
+    lpNumberOfBytesRead: ref @bit_native
+) ok: @bit32
 
-K32GetProcessMemoryInfo: extern function (Process: ref unknown, ppsmemCounters: ref PROCESS_MEMORY_COUNTERS_EX, cb: @bit32) ok: @bit32
+K32GetProcessMemoryInfo: extern function (
+    Process: ref unknown,
+    ppsmemCounters: ref PROCESS_MEMORY_COUNTERS_EX,
+    cb: @bit32
+) ok: @bit32
 
 MEMORY_BASIC_INFORMATION: structure {
     BaseAddress: @bit_native

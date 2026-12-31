@@ -21,21 +21,27 @@ private {
             res = Scaled.exact(1.0)
             return
         }
+
         l: Dd = ln_positive(a)
         estimate: PlainFloat = l.hi * y
+
         if estimate > 1200.0 or estimate < -1200.0 {
             res = Scaled.exact(if estimate > 0.0 then PlainFloat.INFINITY else 0.0)
             return
         }
+
         t: Dd = l * y
+
         if t.hi > 1100.0 {
             res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
+
         if t.hi < -1100.0 {
             res = Scaled.exact(0.0)
             return
         }
+
         res = exp_reduced(t)
     }
 
@@ -45,13 +51,16 @@ private {
             res = Scaled.exact(1.0)
             return
         }
+
         if x.is_nan() or y.is_nan() {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         a: PlainFloat = x.abs()
         odd: Bool = is_odd_integer(y)
         negative: Bool = x.is_sign_negative() and odd
+
         if y.is_infinite() {
             if a == 1.0 {
                 res = Scaled.exact(1.0)
@@ -60,8 +69,10 @@ private {
             } else {
                 res = Scaled.exact(0.0)
             }
+
             return
         }
+
         if x.is_zero() or x.is_infinite() {
             // x^y for a zero or infinite base: a zero or an infinity by y's sign.
             big: Bool = (x.is_zero() and y < 0.0) or (x.is_infinite() and y > 0.0)
@@ -69,11 +80,14 @@ private {
             res = Scaled.exact(if negative then -value else value)
             return
         }
+
         if x < 0.0 and not is_integer(y) {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         s: Scaled = pow_magnitude(a, y)
+
         if negative {
             res = Scaled.new(-s.v, s.k)
         } else {
@@ -87,31 +101,41 @@ private {
             res = Scaled.exact(x)
             return
         }
+
         a: PlainFloat = x.abs()
         adjust: Int32 = 0
+
         if a < PlainFloat.MIN_POSITIVE {
             a = a * 18014398509481984.0
             adjust = -54
         }
+
         e: Int32 = a.exponent()
         // e = 3 q + r with r in 0..=2
         q: Int32 = (if e >= 0 as Int32 then e else e - 2) / 3
         m: PlainFloat = a.scale_by_power_of_two(-(q * 3))
         y: PlainFloat = 1.5
         i: Int32 = 0
+
         loop {
-            if i >= 8 as Int32 { break }
+            if i >= 8 as Int32 {
+                break
+            }
+
             y = y - (y * y * y - m) / (3.0 * y * y)
             i = i + 1
         }
+
         y2: Dd.two_prod(y, y)
         cube: Dd = y2 * y
         r: Dd = m - cube
         c: Dd = r / (y2 * 3.0)
         v: Dd = Dd.fast_two_sum(y, c.hi) + c.lo
+
         if x < 0.0 {
             v = -v
         }
+
         res = Scaled.new(v, q + adjust / 3)
     }
 
@@ -121,21 +145,27 @@ private {
             res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
+
         if x.is_nan() or y.is_nan() {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         a: PlainFloat = x.abs()
         b: PlainFloat = y.abs()
         big: PlainFloat = a.max(b)
+
         if big.is_zero() {
             res = Scaled.exact(0.0)
             return
         }
+
         e: Int32 = big.exponent()
+
         if big < PlainFloat.MIN_POSITIVE {
             e = -1022
         }
+
         a = a.scale_by_power_of_two(-e)
         b = b.scale_by_power_of_two(-e)
         s: Dd = Dd.two_prod(a, a) + Dd.two_prod(b, b)
@@ -148,12 +178,15 @@ private {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         nf: PlainFloat = n as PlainFloat
         odd: Bool = n.rem_euclid(2 as Int32) == 1
+
         if x < 0.0 and not odd {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         if x.is_zero() or x.is_infinite() {
             // the limit: x^(1/n) is 0 or an infinity, with x's sign for odd n
             big: Bool = x.is_infinite() == (n > 0 as Int32)
@@ -161,12 +194,15 @@ private {
             res = Scaled.exact(if x.is_sign_negative() then -value else value)
             return
         }
+
         a: PlainFloat = x.abs()
         s: Scaled.exact(1.0)
+
         if a != 1.0 {
             t: Dd = ln_positive(a) / nf
             s = exp_reduced(t)
         }
+
         if x < 0.0 {
             res = Scaled.new(-s.v, s.k)
         } else {

@@ -13,7 +13,7 @@ CHECKS: Bool => @builtin.Build.nan_checks
 /// The numbers where something special happens, and a few others.
 special: function () List[Float64] => List[Float64] {
     0.0, -0.0, 1.0, -1.0, 0.5, -2.5, 3.0, Float64.MAX, Float64.MIN_SUBNORMAL, Float64.INFINITY,
-    Float64.NEG_INFINITY, Float64.NAN,
+    Float64.NEG_INFINITY, Float64.NAN
 }
 
 OfOne: alias function (Float64) Float64
@@ -53,7 +53,11 @@ is_same: function (a: Float64, b: Float64) Bool => @mem_eql(a, b) or (a.is_nan()
 
 /// Expects `ours` to give what `theirs` does for all special numbers, and to panic
 /// with one of `messages` where that makes a NaN of two numbers.
-expect_operator: function (ours: ref OfTwo, theirs: ref OfTwo, messages: readonly List[String]) nothing {
+expect_operator: function (
+    ours: ref OfTwo,
+    theirs: ref OfTwo,
+    messages: readonly List[String]
+) nothing {
     refused: Int = 0
     numbers: List[Float64] = special()
 
@@ -102,27 +106,29 @@ test "* refuses 0 times infinity, and nothing else" {
 
 test "/ refuses 0 / 0 and infinity / infinity, and nothing else" {
     messages: List[String] = List[String] {
-        "0.0 / 0.0 is not a number", "infinity / infinity is not a number",
+        "0.0 / 0.0 is not a number", "infinity / infinity is not a number"
     }
     expect_operator(ref divide, ref plain_divide, messages)
 }
 
 test "% refuses an infinity on the left and 0 on the right, and nothing else" {
     messages: List[String] = List[String] {
-        "the remainder of a division by 0.0 is not a number", "the remainder of infinity is not a number",
+        "the remainder of a division by 0.0 is not a number", "the remainder of infinity is not a number"
     }
     expect_operator(ref remainder, ref plain_remainder, messages)
 }
 
 // `a * b + c`, where one of the three is always the same.
 
-fused_with_infinity: function (a: Float64, b: Float64) Float64 => a.multiply_add(b, Float64.INFINITY)
+fused_with_infinity: function (a: Float64, b: Float64) Float64 =>
+    a.multiply_add(b, Float64.INFINITY)
 fused_with_one: function (a: Float64, b: Float64) Float64 => a.multiply_add(b, 1.0)
 fused_with_nan: function (a: Float64, b: Float64) Float64 => a.multiply_add(b, Float64.NAN)
 
 plain_fused: function (a: Float64, b: Float64, c: Float64) Float64 =>
     @f_multiply_add_64(a as @fbit64, b as @fbit64, c as @fbit64)
-plain_fused_with_infinity: function (a: Float64, b: Float64) Float64 => plain_fused(a, b, Float64.INFINITY)
+plain_fused_with_infinity: function (a: Float64, b: Float64) Float64 =>
+    plain_fused(a, b, Float64.INFINITY)
 plain_fused_with_one: function (a: Float64, b: Float64) Float64 => plain_fused(a, b, 1.0)
 
 test "multiply_add refuses what its product and its sum would" {
@@ -175,7 +181,7 @@ test "a function of one number makes no NaN of a number" {
         Named { name = "ln_gamma", work = ref Float64.ln_gamma, gaps = 0 },
         Named { name = "cbrt", work = ref Float64.cbrt, gaps = 0 },
         Named { name = "fract", work = ref Float64.fract, gaps = 2 },
-        Named { name = "ulp", work = ref Float64.ulp, gaps = 2 },
+        Named { name = "ulp", work = ref Float64.ulp, gaps = 2 }
     }
 
     functions.for_each((function_of_one) {
@@ -183,20 +189,29 @@ test "a function of one number makes no NaN of a number" {
 
         special().for_each((x) {
             if CHECKS {
-                message: String = message_of[Evaluation](Evaluation { x = x, work = function_of_one.work })
+                message: String = message_of[Evaluation](Evaluation {
+                    x = x
+                    work = function_of_one.work
+                })
 
                 if message != "nothing" {
                     gaps += 1
                 } else {
                     result: Float64 = function_of_one.work(x)
-                    expect_with(x.is_nan() or not result.is_nan(), $"{function_of_one.name} makes a NaN of {x}")
+                    expect_with(
+                        x.is_nan() or not result.is_nan(),
+                        $"{function_of_one.name} makes a NaN of {x}"
+                    )
                 }
             } else {
                 gaps += if function_of_one.work(x).is_nan() and not x.is_nan() then 1 else 0
             }
         })
 
-        expect_with(gaps == function_of_one.gaps, $"{function_of_one.name} has no answer for {gaps}")
+        expect_with(
+            gaps == function_of_one.gaps,
+            $"{function_of_one.name} has no answer for {gaps}"
+        )
     })
 }
 
@@ -210,7 +225,11 @@ test "pow refuses a number below 0 to a power that is not whole, and nothing els
             has_gap: Bool = x < 0.0 and x.is_finite() and y.is_finite() and y != y.round()
 
             if CHECKS and has_gap {
-                message: String = message_of[Calculation](Calculation { a = x, b = y, work = ref power })
+                message: String = message_of[Calculation](Calculation {
+                    a = x
+                    b = y
+                    work = ref power
+                })
                 expected: String = $"Float64.pow({x}, {y}) is not a number"
                 expect_equal[String](message, expected)
             } else {
@@ -251,14 +270,20 @@ test "root says both numbers" {
 }
 
 test "sin_cos is refused as sin is" {
-    expect_refused("Float64.sin_cos(inf) is not a number", () is_none: Bool {
-        sine: Float64, _cosine: Float64 = Float64.sin_cos(1.0 / nothing_much)
-        is_none = sine.is_nan()
-    })
+    expect_refused(
+        "Float64.sin_cos(inf) is not a number",
+        () is_none: Bool {
+            sine: Float64, _cosine: Float64 = Float64.sin_cos(1.0 / nothing_much)
+            is_none = sine.is_nan()
+        }
+    )
 }
 
 test "the square root of a number below 0" {
-    expect_refused("the square root of a negative number is not a number", () => Float64.sqrt(negative).is_nan())
+    expect_refused(
+        "the square root of a negative number is not a number",
+        () => Float64.sqrt(negative).is_nan()
+    )
 }
 
 test "a literal on the right" {
@@ -286,5 +311,8 @@ test "a function of a Float16 is checked" {
 }
 
 test "what is made of the operators says what they do" {
-    expect_refused("0.0 / 0.0 is not a number", () => nothing_much.inverse_lerp(0.0, nothing_much).is_nan())
+    expect_refused(
+        "0.0 / 0.0 is not a number",
+        () => nothing_much.inverse_lerp(0.0, nothing_much).is_nan()
+    )
 }

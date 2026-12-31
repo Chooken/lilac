@@ -1,7 +1,6 @@
 // A `ref` either payload is read back as the pointer it stores, not the
 // address of the payload slot.
 
-
 Maybe: either {
     Some: unsafe ref @bit32
     None
@@ -10,12 +9,14 @@ Maybe: either {
 program: function () code: @bit32 {
     x: @bit32 = 0x7
     m: Maybe = .Some(ref x)
+
     match m {
         .Some -> p: ref @bit32 {
             code = p
             return
         }
     }
+
     code = 0x0
 }
 

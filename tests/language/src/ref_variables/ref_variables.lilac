@@ -70,6 +70,7 @@ program: function () nothing {
     items.add(3)
     items.get(0) = items.get(2)
     slot: ref Int = ref items.get(1)
+
     slot = 20
     slot = ref first(ref items)
     slot += 100

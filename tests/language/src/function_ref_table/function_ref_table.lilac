@@ -36,8 +36,13 @@ Counter: structure {
     sink: function (self) out: Sink {
         out = Sink {
             context = ref self as ref unknown
-            add = ref Counter.add as ref unknown as ref function (context: ref unknown, amount: @bit32) nothing
-            total = ref Counter.total as ref unknown as ref function (context: ref unknown) total: @bit32
+            add = ref Counter.add as ref unknown as ref function (
+                context: ref unknown,
+                amount: @bit32
+            ) nothing
+            total = ref Counter.total as ref unknown as ref function (
+                context: ref unknown
+            ) total: @bit32
             name = "counter"
         }
     }
@@ -57,8 +62,13 @@ Doubler: structure {
     sink: function (self) out: Sink {
         out = Sink {
             context = ref self as ref unknown
-            add = ref Doubler.add as ref unknown as ref function (context: ref unknown, amount: @bit32) nothing
-            total = ref Doubler.total as ref unknown as ref function (context: ref unknown) total: @bit32
+            add = ref Doubler.add as ref unknown as ref function (
+                context: ref unknown,
+                amount: @bit32
+            ) nothing
+            total = ref Doubler.total as ref unknown as ref function (
+                context: ref unknown
+            ) total: @bit32
             name = "doubler"
         }
     }
@@ -67,8 +77,12 @@ Doubler: structure {
 /// Feeds every sink the same numbers, through the table only.
 feed_all: function (sinks: ref @array(Sink, 2)) nothing {
     index: @bit_native = 0x0
+
     loop {
-        if index == 0x2 { break }
+        if index == 0x2 {
+            break
+        }
+
         sink: ref Sink = ref @array_at(ref sinks, index)
         sink.feed(0x1)
         sink.feed(0x3)
@@ -83,6 +97,7 @@ program: function () nothing {
     first: ref Sink = ref @array_at(ref sinks, 0x0)
     first = counter.sink()
     second: ref Sink = ref @array_at(ref sinks, 0x1)
+
     second = doubler.sink()
     feed_all(ref sinks)
     first.report()

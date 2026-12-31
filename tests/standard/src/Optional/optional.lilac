@@ -58,7 +58,6 @@ test "get_unchecked moves the value out and drops it once" {
     expect_equal[Int](drops, 1)
 }
 
-
 Holder: structure {
     held: Optional[Counted]
 }
@@ -67,6 +66,7 @@ test "take moves the value out of a field and leaves None" {
     drops = 0
     holder: Holder = Holder { held = .Some(Counted { value = 9 }) }
     taken: Optional[Counted] = holder.held.take()
+
     expect(holder.held.is_none())
     expect_equal[Int](drops, 0)
     expect_equal[Int](taken.get_ref_unchecked().value, 9)

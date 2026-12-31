@@ -1,4 +1,3 @@
-
 Box[T]: structure {
     value: T
 

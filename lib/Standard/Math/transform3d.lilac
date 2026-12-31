@@ -29,20 +29,22 @@ Transform3D: structure {
 
     /// Makes things `scale` times as large, turns them by `rotation`, then moves them by
     /// `position`.
-    new: function (position: Vector3, rotation: Quaternion, scale: Vector3) Transform3D => Transform3D {
-        x = rotation.rotate(Vector3.X) * scale.x
-        y = rotation.rotate(Vector3.Y) * scale.y
-        z = rotation.rotate(Vector3.Z) * scale.z
-        position = position
-    }
+    new: function (position: Vector3, rotation: Quaternion, scale: Vector3) Transform3D =>
+        Transform3D {
+            x = rotation.rotate(Vector3.X) * scale.x
+            y = rotation.rotate(Vector3.Y) * scale.y
+            z = rotation.rotate(Vector3.Z) * scale.z
+            position = position
+        }
 
     /// `rhs` as a part of `lhs`: what `rhs` does happens first.
-    @mul: function (lhs: readonly Transform3D, rhs: readonly Transform3D) Transform3D => Transform3D {
-        x = lhs.transform_direction(rhs.x)
-        y = lhs.transform_direction(rhs.y)
-        z = lhs.transform_direction(rhs.z)
-        position = lhs.transform_point(rhs.position)
-    }
+    @mul: function (lhs: readonly Transform3D, rhs: readonly Transform3D) Transform3D =>
+        Transform3D {
+            x = lhs.transform_direction(rhs.x)
+            y = lhs.transform_direction(rhs.y)
+            z = lhs.transform_direction(rhs.z)
+            position = lhs.transform_point(rhs.position)
+        }
 
     /// Where it puts the place `point`.
     transform_point: function (self: readonly Transform3D, point: Vector3) Vector3 =>
@@ -66,7 +68,11 @@ Transform3D: structure {
     /// The one `t` of the way from this to `to`: this at 0, `to` at 1. It turns the short
     /// way round and keeps its size while it does. Where either is skewed or has a scale
     /// of 0, each number goes straight to its new value instead.
-    lerp: function (self: readonly Transform3D, to: readonly Transform3D, t: Float32) between: Transform3D {
+    lerp: function (
+        self: readonly Transform3D,
+        to: readonly Transform3D,
+        t: Float32
+    ) between: Transform3D {
         between = Transform3D {
             x = self.x.lerp(to.x, t)
             y = self.y.lerp(to.y, t)
@@ -77,6 +83,7 @@ Transform3D: structure {
         from_turn: Quaternion, from_scale: Vector3 = self.to_parts() else {
             return
         }
+
         to_turn: Quaternion, to_scale: Vector3 = to.to_parts() else {
             return
         }
@@ -84,19 +91,21 @@ Transform3D: structure {
         between = Transform3D.new(
             between.position,
             from_turn.slerp(to_turn, t),
-            from_scale.lerp(to_scale, t),
+            from_scale.lerp(to_scale, t)
         )
     }
 
     /// The `rotation` and the `scale` that `new` makes it from. A mirrored one has a
     /// `scale.x` below 0. Fails when it is skewed or has a scale of 0.
-    to_parts: function (self: readonly Transform3D) rotation: Quaternion, scale: Vector3 else nothing {
+    to_parts: function (
+        self: readonly Transform3D
+    ) rotation: Quaternion, scale: Vector3 else nothing {
         axes: Matrix3 = Matrix3.new(self.x.normalized(), self.y.normalized(), self.z.normalized())
         scale = Vector3.new(self.x.length(), self.y.length(), self.z.length())
         skew: Vector3 = Vector3.new(
             Vector3.dot(axes.x, axes.y),
             Vector3.dot(axes.y, axes.z),
-            Vector3.dot(axes.z, axes.x),
+            Vector3.dot(axes.z, axes.x)
         )
 
         if scale.smallest() == 0.0 or skew.abs().largest() > SKEW {
@@ -125,12 +134,12 @@ Transform3D: structure {
         self: readonly Transform3D,
         other: readonly Transform3D,
         relative: Float32,
-        absolute: Float32,
+        absolute: Float32
     ) Bool =>
         self.x.approximately_equals(other.x, relative, absolute)
-        and self.y.approximately_equals(other.y, relative, absolute)
-        and self.z.approximately_equals(other.z, relative, absolute)
-        and self.position.approximately_equals(other.position, relative, absolute)
+            and self.y.approximately_equals(other.y, relative, absolute)
+            and self.z.approximately_equals(other.z, relative, absolute)
+            and self.position.approximately_equals(other.position, relative, absolute)
 
     @format: function (self: readonly Transform3D, out: ref Formatter) nothing {
         out.write($"[{self.x} {self.y} {self.z} at {self.position}]")

@@ -4,7 +4,6 @@
 // `@fbit128` ones through their two 64-bit halves (little-endian hosts).
 // Float negation flips the sign, so `-0.0` comes out of `0.0`.
 
-
 check: function (ok: @bit8, code: @bit32) nothing {
     if ok {
     } else {
@@ -25,6 +24,7 @@ Halves: structure {
 quad_is: function (quad: Quad, high: @bit64, low: @bit64) same: @bit8 {
     halves: ref Halves = ref quad as ref unknown as ref Halves
     same = 0x0
+
     if halves.high == high {
         if halves.low == low {
             same = 0x1
@@ -44,6 +44,7 @@ program: function () nothing {
     check(@fbit_to_bits_16(h) == 0x7BFF, 0x2)
     h = 5.9604644775390625e-8
     check(@fbit_to_bits_16(h) == 0x0001, 0x3)
+
     // `2049` ties to the even `2048` at 11 bits.
     h = 2048.0 + 1.0
     check(@fbit_to_bits_16(h) == 0x6800, 0x4)

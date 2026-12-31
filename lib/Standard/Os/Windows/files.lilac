@@ -11,12 +11,37 @@
 // Files, pipes and consoles.
 
 GetStdHandle: extern function (nStdHandle: @bit32) handle: ref unknown
-CreateFileW: extern function (lpFileName: ref @bit16, dwDesiredAccess: @bit32, dwShareMode: @bit32, lpSecurityAttributes: ref unknown, dwCreationDisposition: @bit32, dwFlagsAndAttributes: @bit32, hTemplateFile: ref unknown) handle: ref unknown
-ReadFile: extern function (hFile: ref unknown, lpBuffer: ref unknown, nNumberOfBytesToRead: @bit32, lpNumberOfBytesRead: ref @bit32, lpOverlapped: ref unknown) ok: @bit32
-WriteFile: extern function (hFile: ref unknown, lpBuffer: ref unknown, nNumberOfBytesToWrite: @bit32, lpNumberOfBytesWritten: ref @bit32, lpOverlapped: ref unknown) ok: @bit32
+CreateFileW: extern function (
+    lpFileName: ref @bit16,
+    dwDesiredAccess: @bit32,
+    dwShareMode: @bit32,
+    lpSecurityAttributes: ref unknown,
+    dwCreationDisposition: @bit32,
+    dwFlagsAndAttributes: @bit32,
+    hTemplateFile: ref unknown
+) handle: ref unknown
+ReadFile: extern function (
+    hFile: ref unknown,
+    lpBuffer: ref unknown,
+    nNumberOfBytesToRead: @bit32,
+    lpNumberOfBytesRead: ref @bit32,
+    lpOverlapped: ref unknown
+) ok: @bit32
+WriteFile: extern function (
+    hFile: ref unknown,
+    lpBuffer: ref unknown,
+    nNumberOfBytesToWrite: @bit32,
+    lpNumberOfBytesWritten: ref @bit32,
+    lpOverlapped: ref unknown
+) ok: @bit32
 CloseHandle: extern function (hObject: ref unknown) ok: @bit32
 FlushFileBuffers: extern function (hFile: ref unknown) ok: @bit32
-SetFilePointerEx: extern function (hFile: ref unknown, liDistanceToMove: @bit64, lpNewFilePointer: ref @bit64, dwMoveMethod: @bit32) ok: @bit32
+SetFilePointerEx: extern function (
+    hFile: ref unknown,
+    liDistanceToMove: @bit64,
+    lpNewFilePointer: ref @bit64,
+    dwMoveMethod: @bit32
+) ok: @bit32
 GetFileSizeEx: extern function (hFile: ref unknown, lpFileSize: ref @bit64) ok: @bit32
 SetEndOfFile: extern function (hFile: ref unknown) ok: @bit32
 GetFinalPathNameByHandleW: extern function (
@@ -26,39 +51,127 @@ GetFinalPathNameByHandleW: extern function (
     dwFlags: @bit32
 ) length: @bit32
 GetFileType: extern function (hFile: ref unknown) kind: @bit32
-CreatePipe: extern function (hReadPipe: ref unknown, hWritePipe: ref unknown, lpPipeAttributes: ref unknown, nSize: @bit32) ok: @bit32
-CreateNamedPipeW: extern function (lpName: ref @bit16, dwOpenMode: @bit32, dwPipeMode: @bit32, nMaxInstances: @bit32, nOutBufferSize: @bit32, nInBufferSize: @bit32, nDefaultTimeOut: @bit32, lpSecurityAttributes: ref unknown) handle: ref unknown
+CreatePipe: extern function (
+    hReadPipe: ref unknown,
+    hWritePipe: ref unknown,
+    lpPipeAttributes: ref unknown,
+    nSize: @bit32
+) ok: @bit32
+CreateNamedPipeW: extern function (
+    lpName: ref @bit16,
+    dwOpenMode: @bit32,
+    dwPipeMode: @bit32,
+    nMaxInstances: @bit32,
+    nOutBufferSize: @bit32,
+    nInBufferSize: @bit32,
+    nDefaultTimeOut: @bit32,
+    lpSecurityAttributes: ref unknown
+) handle: ref unknown
+
 /// Waits until a program opens the pipe, or with an `OVERLAPPED` begins to.
 ConnectNamedPipe: extern function (hNamedPipe: ref unknown, lpOverlapped: ref unknown) ok: @bit32
+
 /// Closes the other end. What it has not read is lost.
 DisconnectNamedPipe: extern function (hNamedPipe: ref unknown) ok: @bit32
-GetNamedPipeServerProcessId: extern function (Pipe: ref unknown, ServerProcessId: ref @bit32) ok: @bit32
-CreateEventW: extern function (lpEventAttributes: ref unknown, bManualReset: @bit32, bInitialState: @bit32, lpName: ref unknown) event: ref unknown
-GetOverlappedResult: extern function (hFile: ref unknown, lpOverlapped: ref OVERLAPPED, lpNumberOfBytesTransferred: ref @bit32, bWait: @bit32) ok: @bit32
+GetNamedPipeServerProcessId: extern function (
+    Pipe: ref unknown,
+    ServerProcessId: ref @bit32
+) ok: @bit32
+CreateEventW: extern function (
+    lpEventAttributes: ref unknown,
+    bManualReset: @bit32,
+    bInitialState: @bit32,
+    lpName: ref unknown
+) event: ref unknown
+GetOverlappedResult: extern function (
+    hFile: ref unknown,
+    lpOverlapped: ref OVERLAPPED,
+    lpNumberOfBytesTransferred: ref @bit32,
+    bWait: @bit32
+) ok: @bit32
 CancelIoEx: extern function (hFile: ref unknown, lpOverlapped: ref OVERLAPPED) ok: @bit32
-DuplicateHandle: extern function (hSourceProcessHandle: ref unknown, hSourceHandle: ref unknown, hTargetProcessHandle: ref unknown, lpTargetHandle: ref unknown, dwDesiredAccess: @bit32, bInheritHandle: @bit32, dwOptions: @bit32) ok: @bit32
+DuplicateHandle: extern function (
+    hSourceProcessHandle: ref unknown,
+    hSourceHandle: ref unknown,
+    hTargetProcessHandle: ref unknown,
+    lpTargetHandle: ref unknown,
+    dwDesiredAccess: @bit32,
+    bInheritHandle: @bit32,
+    dwOptions: @bit32
+) ok: @bit32
 
 DeleteFileW: extern function (lpFileName: ref @bit16) ok: @bit32
-MoveFileExW: extern function (lpExistingFileName: ref @bit16, lpNewFileName: ref @bit16, dwFlags: @bit32) ok: @bit32
-CopyFileW: extern function (lpExistingFileName: ref @bit16, lpNewFileName: ref @bit16, bFailIfExists: @bit32) ok: @bit32
-CreateDirectoryW: extern function (lpPathName: ref @bit16, lpSecurityAttributes: ref unknown) ok: @bit32
+MoveFileExW: extern function (
+    lpExistingFileName: ref @bit16,
+    lpNewFileName: ref @bit16,
+    dwFlags: @bit32
+) ok: @bit32
+CopyFileW: extern function (
+    lpExistingFileName: ref @bit16,
+    lpNewFileName: ref @bit16,
+    bFailIfExists: @bit32
+) ok: @bit32
+CreateDirectoryW: extern function (
+    lpPathName: ref @bit16,
+    lpSecurityAttributes: ref unknown
+) ok: @bit32
 RemoveDirectoryW: extern function (lpPathName: ref @bit16) ok: @bit32
 GetFileAttributesW: extern function (lpFileName: ref @bit16) attributes: @bit32
-GetFullPathNameW: extern function (lpFileName: ref @bit16, nBufferLength: @bit32, lpBuffer: ref @bit16, lpFilePart: ref unknown) length: @bit32
+GetFullPathNameW: extern function (
+    lpFileName: ref @bit16,
+    nBufferLength: @bit32,
+    lpBuffer: ref @bit16,
+    lpFilePart: ref unknown
+) length: @bit32
 GetCurrentDirectoryW: extern function (nBufferLength: @bit32, lpBuffer: ref @bit16) length: @bit32
 SetCurrentDirectoryW: extern function (lpPathName: ref @bit16) ok: @bit32
-FindFirstFileW: extern function (lpFileName: ref @bit16, lpFindFileData: ref WIN32_FIND_DATAW) handle: ref unknown
-FindNextFileW: extern function (hFindFile: ref unknown, lpFindFileData: ref WIN32_FIND_DATAW) ok: @bit32
+FindFirstFileW: extern function (
+    lpFileName: ref @bit16,
+    lpFindFileData: ref WIN32_FIND_DATAW
+) handle: ref unknown
+FindNextFileW: extern function (
+    hFindFile: ref unknown,
+    lpFindFileData: ref WIN32_FIND_DATAW
+) ok: @bit32
 FindClose: extern function (hFindFile: ref unknown) ok: @bit32
-GetFileInformationByHandle: extern function (hFile: ref unknown, lpFileInformation: ref BY_HANDLE_FILE_INFORMATION) ok: @bit32
+GetFileInformationByHandle: extern function (
+    hFile: ref unknown,
+    lpFileInformation: ref BY_HANDLE_FILE_INFORMATION
+) ok: @bit32
 
 GetConsoleMode: extern function (hConsoleHandle: ref unknown, lpMode: ref @bit32) ok: @bit32
-GetConsoleScreenBufferInfo: extern function (hConsoleOutput: ref unknown, lpConsoleScreenBufferInfo: ref CONSOLE_SCREEN_BUFFER_INFO) ok: @bit32
+GetConsoleScreenBufferInfo: extern function (
+    hConsoleOutput: ref unknown,
+    lpConsoleScreenBufferInfo: ref CONSOLE_SCREEN_BUFFER_INFO
+) ok: @bit32
 SetConsoleMode: extern function (hConsoleHandle: ref unknown, dwMode: @bit32) ok: @bit32
-WriteConsoleW: extern function (hConsoleOutput: ref unknown, lpBuffer: ref unknown, nNumberOfCharsToWrite: @bit32, lpNumberOfCharsWritten: ref @bit32, lpReserved: ref unknown) ok: @bit32
-ReadConsoleW: extern function (hConsoleInput: ref unknown, lpBuffer: ref unknown, nNumberOfCharsToRead: @bit32, lpNumberOfCharsRead: ref @bit32, pInputControl: ref unknown) ok: @bit32
-PeekConsoleInputW: extern function (hConsoleInput: ref unknown, lpBuffer: ref INPUT_RECORD, nLength: @bit32, lpNumberOfEventsRead: ref @bit32) ok: @bit32
-ReadConsoleInputW: extern function (hConsoleInput: ref unknown, lpBuffer: ref INPUT_RECORD, nLength: @bit32, lpNumberOfEventsRead: ref @bit32) ok: @bit32
+WriteConsoleW: extern function (
+    hConsoleOutput: ref unknown,
+    lpBuffer: ref unknown,
+    nNumberOfCharsToWrite: @bit32,
+    lpNumberOfCharsWritten: ref @bit32,
+    lpReserved: ref unknown
+) ok: @bit32
+ReadConsoleW: extern function (
+    hConsoleInput: ref unknown,
+    lpBuffer: ref unknown,
+    nNumberOfCharsToRead: @bit32,
+    lpNumberOfCharsRead: ref @bit32,
+    pInputControl: ref unknown
+) ok: @bit32
+PeekConsoleInputW: extern function (
+    hConsoleInput: ref unknown,
+    lpBuffer: ref INPUT_RECORD,
+    nLength: @bit32,
+    lpNumberOfEventsRead: ref @bit32
+) ok: @bit32
+ReadConsoleInputW: extern function (
+    hConsoleInput: ref unknown,
+    lpBuffer: ref INPUT_RECORD,
+    nLength: @bit32,
+    lpNumberOfEventsRead: ref @bit32
+) ok: @bit32
+
 /// 0 for a process that has no console.
 GetConsoleCP: extern function () codePage: @bit32
 GetConsoleOutputCP: extern function () codePage: @bit32
@@ -66,8 +179,24 @@ SetConsoleOutputCP: extern function (wCodePageID: @bit32) ok: @bit32
 
 // UTF-8 <-> UTF-16 (`CodePage` `CP_UTF8`). A count of `-1` means
 // NUL-terminated.
-MultiByteToWideChar: extern function (CodePage: @bit32, dwFlags: @bit32, lpMultiByteStr: ref @bit8, cbMultiByte: @bit32, lpWideCharStr: ref @bit16, cchWideChar: @bit32) length: @bit32
-WideCharToMultiByte: extern function (CodePage: @bit32, dwFlags: @bit32, lpWideCharStr: ref @bit16, cchWideChar: @bit32, lpMultiByteStr: ref @bit8, cbMultiByte: @bit32, lpDefaultChar: ref unknown, lpUsedDefaultChar: ref unknown) length: @bit32
+MultiByteToWideChar: extern function (
+    CodePage: @bit32,
+    dwFlags: @bit32,
+    lpMultiByteStr: ref @bit8,
+    cbMultiByte: @bit32,
+    lpWideCharStr: ref @bit16,
+    cchWideChar: @bit32
+) length: @bit32
+WideCharToMultiByte: extern function (
+    CodePage: @bit32,
+    dwFlags: @bit32,
+    lpWideCharStr: ref @bit16,
+    cchWideChar: @bit32,
+    lpMultiByteStr: ref @bit8,
+    cbMultiByte: @bit32,
+    lpDefaultChar: ref unknown,
+    lpUsedDefaultChar: ref unknown
+) length: @bit32
 
 FILETIME: structure {
     dwLowDateTime: @bit32

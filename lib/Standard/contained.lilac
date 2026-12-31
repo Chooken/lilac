@@ -16,7 +16,6 @@ using Standard.Sync as Sync
 using Standard.Threads as Threads
 
 private {
-
     /// How many threads with a `ThreadRecord` there are.
     recorded_threads: @bit32 = 0x0
 
@@ -42,7 +41,6 @@ private {
     /// What a contained thread and those it starts share. The handle of the
     /// contained thread frees it.
     Containment: structure {
-
         /// The one its starter belongs to, 0 for none.
         outer: @bit_native
 
@@ -72,7 +70,6 @@ private {
     /// What a thread knows of itself for the case that it ends in the middle of
     /// its work. Only `running` and `threads` are for others.
     ThreadRecord: structure {
-
         containment: @bit_native
 
         /// The record of the thread that started this one, 0 for none. It
@@ -102,7 +99,6 @@ private {
     /// Whether this thread, still at its work, is asked to stop: a thread it
     /// belongs together with has panicked.
     is_asked_to_stop: function () asked: Bool {
-
         asked = false
 
         if not is_contained() {
@@ -120,10 +116,9 @@ private {
 
     /// Whether a thread of `containment`, or of one around it, has panicked.
     has_panicked: function (containment: @bit_native) panicked: Bool {
-
         panicked = false
-        address: @bit_native = containment
 
+        address: @bit_native = containment
         loop if address != 0x0 and not panicked {
             around: ref Containment = ref containment_at(address)
             panicked = @atomic_load_32(ref around.has_panicked) != 0x0
@@ -133,7 +128,6 @@ private {
 
     /// Ends this thread if it was asked to stop, whatever it holds.
     end_if_asked: function () nothing {
-
         if is_asked_to_stop() {
             get_record().end()
         }
@@ -142,7 +136,6 @@ private {
     /// `end_if_asked` for a thread that only passes by: one that holds a lock
     /// first goes on to give it back.
     end_if_asked_between: function () nothing {
-
         if is_asked_to_stop() and get_record().held.lock_count == 0 {
             get_record().end()
         }
@@ -152,7 +145,6 @@ private {
     /// nothing, and makes room to note the lock. It panics when there is no
     /// memory for that, while nothing is taken yet.
     prepare_to_hold: function () nothing {
-
         if not is_contained() {
             return
         }
@@ -168,7 +160,6 @@ private {
     /// Notes that this thread holds what is at `address`. `leave` is what
     /// happens to it if the thread ends in the middle of its work.
     hold: function (address: @bit_native, leave: ref LeaveHeld, kind: HeldKind) nothing {
-
         if is_contained() {
             get_record().held.add(Held { address = address, leave = leave, kind = kind })
         }
@@ -177,7 +168,6 @@ private {
     /// Takes the note of `address` off. When giving it back takes a lock, that
     /// comes first: the thread may end at the lock.
     let_go: function (address: @bit_native) nothing {
-
         if is_contained() {
             get_record().held.remove(address)
         }
@@ -202,7 +192,6 @@ private {
     /// What a thread holds, oldest first, on pages of its own: an allocator's
     /// lock may be the thing noted.
     HeldList: structure {
-
         first: @bit_native
         count: Int
         room: Int
@@ -219,7 +208,6 @@ private {
 
         /// Room for the few locks that may be taken before the next call.
         make_room: function (self) nothing {
-
             if self.count + 4 <= self.room {
                 return
             }
@@ -246,7 +234,6 @@ private {
         }
 
         add: function (self, held: Held) nothing {
-
             if self.count == self.room {
                 self.make_room()
             }
@@ -261,10 +248,9 @@ private {
 
         /// Takes out the newest one at `address`.
         remove: function (self, address: @bit_native) nothing {
-
             all: UnsafeSlice[Held] = self.view()
-            index: Int = self.count - 1
 
+            index: Int = self.count - 1
             loop if index >= 0 and all.get(index).address != address {
                 index -= 1
             }
@@ -287,9 +273,7 @@ private {
 
         /// Leaves everything of `kind`, the newest first.
         leave: function (self: readonly HeldList, kind: HeldKind, number: @bit32) nothing {
-
             index: Int = self.count - 1
-
             loop if index >= 0 {
                 held: Held = self.view().get(index)
 
@@ -302,7 +286,6 @@ private {
         }
 
         free: function (self) nothing {
-
             if self.room > 0 {
                 Os.unmap_pages(@address_to_ptr(self.first), self.room_bytes())
             }
@@ -338,7 +321,6 @@ private {
     /// Keeps this thread's name, for the locks it leaves: the number to find it
     /// by, never 0.
     remember_name: function () number: @bit32 {
-
         names_lock.lock_briefly()
 
         last: ref @bit32 = ref last_number as ref unknown as ref @bit32
@@ -359,14 +341,15 @@ private {
 
     /// Panics, since a thread that ended by a panic held the lock.
     panic_broken: function (number: @bit32) nothing {
-
         names_lock.lock_briefly()
         kept: BrokenName = @array_at(ref names, name_slot(number))
         names_lock.unlock()
 
         who: LockLeaver { is_known = kept.number == number, name = kept.name }
 
-        @panic($"the lock is broken: {who} ended by a panic while it held it, so what it guards may be half changed")
+        @panic(
+            $"the lock is broken: {who} ended by a panic while it held it, so what it guards may be half changed"
+        )
     }
 
     LockLeaver: structure {
@@ -374,7 +357,6 @@ private {
         name: Threads.ThreadName
 
         @format: function (self: readonly LockLeaver, out: ref Formatter) nothing {
-
             if self.is_known and not self.name.is_empty() {
                 out.write($"thread \"{self.name}\"")
             } else {
@@ -391,7 +373,6 @@ private {
     /// A panic's text, at the start of pages of its own: the thread may hold an
     /// allocator's lock, or have run out of memory.
     ReportText: structure {
-
         thread: Threads.ThreadName
 
         /// How many times something was added: the message, the end of its line,
@@ -407,7 +388,6 @@ private {
         }
 
         add: function (self, text: Format) nothing {
-
             if self.parts != 1 {
                 out: Formatter.over[ReportText](ref self, ref ReportText.push)
                 out.write(text)
@@ -432,7 +412,6 @@ private {
     }
 
     free_report: function (address: @bit_native) nothing {
-
         if address != 0x0 {
             Os.unmap_pages(@address_to_ptr(address), REPORT_SIZE)
         }
@@ -440,7 +419,6 @@ private {
 
     /// Begins to catch this thread's panic, if it is contained.
     begin_report: function () is_caught: Bool {
-
         is_caught = false
 
         if not is_contained() {
@@ -462,17 +440,19 @@ private {
         if Os.map_pages(REPORT_SIZE) -> pages: ref unknown {
             record.report = @ptr_to_address(pages)
 
-            @write(ref report_at(record.report), ReportText {
-                thread = Threads.current_name()
-                parts = 0
-                message_size = 0
-                size = 0
-            })
+            @write(
+                ref report_at(record.report),
+                ReportText {
+                    thread = Threads.current_name()
+                    parts = 0
+                    message_size = 0
+                    size = 0
+                }
+            )
         }
     }
 
     is_reporting: function () reporting: Bool {
-
         reporting = false
 
         if is_contained() {
@@ -486,7 +466,6 @@ private {
 
     /// Adds `text` to the panic being caught; false when there is none.
     add_to_report: function (text: Format) is_caught: Bool {
-
         is_caught = is_reporting()
 
         if is_caught and get_record().report != 0x0 {
@@ -496,7 +475,6 @@ private {
 
     /// Ends this thread, if its panic was being caught.
     end_reported: function () nothing {
-
         if not is_reporting() {
             return
         }

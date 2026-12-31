@@ -18,8 +18,8 @@ Platform: either {
 /// The target's platform.
 PLATFORM: Platform =>
     match @builtin.Target.os {
-        .Windows => .Windows
-        .Linux => .Linux
-        .MacOs => .Darwin
-        .Ios => .Darwin
-    } else .None
+    .Windows => .Windows
+    .Linux => .Linux
+    .MacOs => .Darwin
+    .Ios => .Darwin
+} else .None

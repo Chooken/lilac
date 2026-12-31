@@ -25,25 +25,32 @@ using Standard.Sync as Sync
 /// (`ContainedThread.unsafe_start_in_own_memory`).
 join_finished: function () nothing {
     leave_memory(0x0, false)
+
     if is_contained() {
         join_finished_kin()
         return
     }
+
     guard: Sync.MutexGuard[JobBlocks] = detached_blocks.lock()
     blocks: ref JobBlocks = ref guard.value()
     i: Int = blocks.get_count() - 1
+
     if i < 0 {
         return
     }
+
     loop if i >= 0 {
         block: @bit_native = blocks.get(i)
+
         if has_finished(block) {
             join_thread(block)
             free_block(block)
             blocks.list.remove(i)
         }
+
         i -= 1
     }
+
     if blocks.get_count() == 0 {
         // Keeps no memory of an allocator that may go away.
         blocks = JobBlocks.new()
@@ -103,6 +110,7 @@ private {
             block: @bit_native = start_job[T](job, options) else -> why: Os.Error {
                 @panic($"cannot start a thread: {why}")
             }
+
             self.list.add(block)
         }
 
@@ -148,19 +156,24 @@ private {
         kinship: Kinship
     ) block: @bit_native else why: Os.Error {
         @require_sendable(T)
+
         if Os.PLATFORM == .None {
             @compile_error("this target has no operating system to start a thread with")
         }
+
         join_finished()
         allocator: Heap.Allocator = Heap.get_default_allocator()
         alignment: Int = @align_of(JobBlock)
+
         if @i_greater_than_u_native(@align_of(T), @align_of(JobBlock)) {
             alignment = @align_of(T)
         }
+
         size: Int = job_offset[T]() + @size_of(T)
         memory: ref unknown = allocator.allocate_raw(size, alignment)
         block = @ptr_to_address(memory)
         @write(ref job_of[T](block) as ref unknown, job)
+
         // The thread is set below, before anything but it reads the block.
         header: ref JobBlock = ref header_of(block)
         header.state = Sync.AtomicInt.new(running)
@@ -175,10 +188,12 @@ private {
         header.is_detached = false
         header.is_joined = false
         begin_kin(block)
+
         stack_size: @bit_native = options.stack_size as @bit_native
         // A job may say that who starts it does nothing but wait. Then `E103` isn't told of it, so it is as unsafe as it sounds.
         started: Result[Os.Thread, Os.Error] =
-            if @has_constant(T, UNSAFE_STARTER_WAITS, Bool) then Os.unsafe_spawn_in_turn(ref run_job[T], memory, stack_size)
+            if @has_constant(T, UNSAFE_STARTER_WAITS, Bool)
+                then Os.unsafe_spawn_in_turn(ref run_job[T], memory, stack_size)
             else Os.spawn_with(ref run_job[T], memory, stack_size)
 
         header.thread = started.get() else -> reason: Os.Error {
@@ -196,19 +211,27 @@ private {
         thread_name = header_of(block).name
         is_kin: Bool = header_of(block).kinship.containment != 0x0
         record: ThreadRecord = @uninitialized()
+
         if is_kin {
             begin_record(ref record, block)
         }
+
         job: ref T = ref job_of[T](block)
+
         if @has_method(T, run, function (ref T) nothing) {
             job.run()
         } else {
-            @compile_error("a thread's job needs a `run: function (self) nothing`, which does its work")
+            @compile_error(
+                "a thread's job needs a `run: function (self) nothing`, which does its work"
+            )
         }
+
         if is_kin {
             finish_kin()
         }
+
         state: ref Sync.AtomicInt = ref header_of(block).state
+
         if state.compare_and_swap(running, finished) {
         } else {
             // Detached: nobody takes the job.
@@ -221,6 +244,7 @@ private {
 
             state.set(finished)
         }
+
         if is_kin {
             end_record()
         }
@@ -232,6 +256,7 @@ private {
         if claim_join(block) {
             join_thread(block)
         }
+
         has_job = header_of(block).state.get() == finished
     }
 
@@ -259,8 +284,11 @@ private {
     finish_job[T]: function (block: @bit_native) job: T {
         if not join_job(block) {
             end_if_asked()
-            @panic("the thread's job is lost: it belonged to a contained thread that ended by a panic")
+            @panic(
+                "the thread's job is lost: it belonged to a contained thread that ended by a panic"
+            )
         }
+
         job = @read(ref job_of[T](block))
         free_block(block)
     }
@@ -270,6 +298,7 @@ private {
         if join_job(block) {
             @drop(ref job_of[T](block))
         }
+
         free_block(block)
     }
 
@@ -284,6 +313,7 @@ private {
         } else {
             drop_job[T](block)
         }
+
         join_finished()
     }
 }

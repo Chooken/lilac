@@ -1,6 +1,9 @@
 /// The scalar starting at `at` (which must be below the count) and its
 /// length in bytes; fails with the length of the bad bytes and why.
-decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int else error_length: Int, kind: Utf8ErrorKind {
+decode: function (
+    bytes: UnsafeSlice[Byte],
+    at: Int
+) scalar: Uint32, length: Int else error_length: Int, kind: Utf8ErrorKind {
     lead: Byte = bytes.get(at)
 
     if lead < 0x80 {
@@ -45,6 +48,7 @@ decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int
     } else if lead < 0xF0 {
         need = 2
         scalar = @bit_and_8(lead as @bit8, 0x0F) as Byte
+
         if lead == 0xE0 {
             // Below A0 is overlong (under U+0800).
             low = 0xA0
@@ -55,6 +59,7 @@ decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int
     } else if lead < 0xF5 {
         need = 3
         scalar = @bit_and_8(lead as @bit8, 0x07) as Byte
+
         if lead == 0xF0 {
             // Below 90 is overlong (under U+10000).
             low = 0x90
@@ -69,9 +74,7 @@ decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int
     }
 
     index: Int = 1
-
     loop if index <= need {
-
         if at + index == bytes.get_count() {
             error_length = index
             kind = .Truncated
@@ -81,13 +84,11 @@ decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int
         byte: Byte = bytes.get(at + index)
 
         if byte < low or byte > high {
-
             kind = .Truncated
 
             // A continuation byte outside the narrowed range: the lead
             // says why.
             if index == 1 and 0x80 <= byte and byte <= 0xBF {
-
                 if lead == 0xE0 or lead == 0xF0 {
                     kind = .Overlong
                 } else if lead == 0xED {
@@ -139,7 +140,6 @@ decode_valid: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, lengt
     }
 
     index: Int = 1
-
     loop if index < length {
         byte: Byte = bytes.get(at + index)
         scalar = @bit_or_32(
@@ -154,11 +154,10 @@ decode_valid: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, lengt
 /// bad sequence starts and why.
 validate: function (bytes: UnsafeSlice[Byte]) nothing else error: Utf8Error {
     count: Int = bytes.get_count()
-    at: Int = 0
 
+    at: Int = 0
     // Each step takes what ASCII there is, then one scalar.
     loop if at < count {
-
         if bytes.get(at) < 0x80 {
             at = Memory.end_of_ascii(bytes, at)
             continue
@@ -193,13 +192,13 @@ private {
         length = 0
 
         if lead >= 0xC2 and lead < 0xE0 {
-
             if left >= 2 and is_continuation(bytes.get(at + 1)) {
                 length = 2
             }
         } else if lead > 0xE0 and lead < 0xF0 and lead != 0xED {
-
-            if left >= 3 and is_continuation(bytes.get(at + 1)) and is_continuation(bytes.get(at + 2)) {
+            if left >= 3
+                    and is_continuation(bytes.get(at + 1))
+                    and is_continuation(bytes.get(at + 2)) {
                 length = 3
             }
         }

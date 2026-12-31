@@ -62,11 +62,10 @@ Formatter: scoped structure {
     /// A formatter that hands every byte to `sink(target, bytes)`. Its
     /// destination takes no escape sequences (`TerminalSupport.PLAIN`).
     over[T]: function (
-        target: ref T, 
+        target: ref T,
         sink: ref function (target: ref T, bytes: UnsafeSlice[Byte]) nothing
-    ) 
-        out: Formatter 
-    {
+    )
+        out: Formatter {
         out = over_terminal[T](ref target, sink, TerminalSupport.PLAIN)
     }
 
@@ -77,8 +76,7 @@ Formatter: scoped structure {
         sink: ref function (target: ref T, bytes: UnsafeSlice[Byte]) nothing,
         support: TerminalSupport
     )
-        out: Formatter
-    {
+        out: Formatter {
         out = Formatter {
             target = ref target as ref unknown
             sink = sink as ref unknown as ref FormatSink
@@ -96,6 +94,7 @@ Formatter: scoped structure {
     write: function (self, text: Format) nothing {
         last: @bit_native = @format_args_holes(text)
         index: @bit_native = 0x0
+
         loop {
             piece: @byte_buffer = @format_args_piece(text, index)
 
@@ -104,7 +103,10 @@ Formatter: scoped structure {
                 self.write_bytes(piece)
             }
 
-            if index == last { break }
+            if index == last {
+                break
+            }
+
             @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
         }
@@ -120,7 +122,7 @@ private {
     // Whether something that holds a `T` can write it.
     can_write_value[T]: function () @bit8 =>
         @has_hook(@format, function (readonly T, ref Formatter) nothing)
-            or @has_hook(@format, function (ref T, ref Formatter) nothing) and @is_copyable(T)
+        or @has_hook(@format, function (ref T, ref Formatter) nothing) and @is_copyable(T)
 
     // Writes a value that something else holds. A `@format` that takes a plain `ref`
     // may change what it writes, so that one gets a copy.
@@ -204,20 +206,25 @@ Padded: scoped structure {
             held = @array(Byte, 0x4) {}
             held_count = 0
         }
+
         counter: Formatter.over[CharacterCounter](ref characters, ref count_characters)
         counter.write(self.text)
         characters.finish()
         length: @bit_native = characters.count
         padding: @bit_native = 0x0
+
         if @i_greater_than_u_native(self.width, length) {
             padding = @i_sub_native(self.width, length)
         }
+
         before: @bit_native = 0x0
+
         if self.side == 0x1 {
             before = @i_div_u_native(padding, 0x2)
         } else if self.side == 0x2 {
             before = padding
         }
+
         write_spaces(ref out, before)
         out.write(self.text)
         write_spaces(ref out, @i_sub_native(padding, before))
@@ -225,13 +232,16 @@ Padded: scoped structure {
 }
 
 /// `text` with spaces before it, to `width` characters: `{pad_left(ref f, 0x8)}`.
-pad_left: function (text: ref Format, width: @bit_native) Padded => Padded { text = ref text, width = width, side = 0x2 }
+pad_left: function (text: ref Format, width: @bit_native) Padded =>
+    Padded { text = ref text, width = width, side = 0x2 }
 
 /// `text` with spaces after it, to `width` characters.
-pad_right: function (text: ref Format, width: @bit_native) Padded => Padded { text = ref text, width = width, side = 0x0 }
+pad_right: function (text: ref Format, width: @bit_native) Padded =>
+    Padded { text = ref text, width = width, side = 0x0 }
 
 /// `text` centered in `width` characters; an odd space goes after it.
-pad_center: function (text: ref Format, width: @bit_native) Padded => Padded { text = ref text, width = width, side = 0x1 }
+pad_center: function (text: ref Format, width: @bit_native) Padded =>
+    Padded { text = ref text, width = width, side = 0x1 }
 
 private {
     /// `0b` and the low `width` bits of `value` (1 to 64), most significant
@@ -242,18 +252,29 @@ private {
         @store_u8(ref first, 0x0, 0x30)
         @store_u8(ref first, 0x1, 0x62)
         at: @bit_native = 0x0
+
         loop {
-            if at == width { break }
-            bit: @bit64 = @bit_and_64(@bit_shift_right_u_64(value, @extend_zero(@i_sub_native(@i_sub_native(width, at), 0x1))), 0x1)
+            if at == width {
+                break
+            }
+
+            bit: @bit64 = @bit_and_64(
+                @bit_shift_right_u_64(
+                    value,
+                    @extend_zero(@i_sub_native(@i_sub_native(width, at), 0x1))
+                ),
+                0x1
+            )
+
             @store_u8(ref first, @i_add_native(at, 0x2), @i_add_8(@truncate(bit), 0x30))
             at = @i_add_native(at, 0x1)
         }
+
         out.write_bytes(@byte_buffer_from(ref first, @i_add_native(width, 0x2)))
     }
 
     /// `value` in `base` (2 to 16), most significant digit first.
     write_unsigned: function (out: ref Formatter, value: @bit64, base: @bit64) nothing {
-
         // Dividing by a number known here is many times faster.
         if base == 0xA {
             write_decimal(ref out, value)
@@ -265,13 +286,18 @@ private {
         table: ref @bit8 = ref @byte_buffer_ptr("0123456789abcdef")
         start: @bit_native = 0x40
         rest: @bit64 = value
+
         loop {
             start = @i_sub_native(start, 0x1)
             digit: @bit_native = @truncate(@i_mod_u_64(rest, base))
             @store_u8(ref first, start, @load_u8(ref table, digit))
             rest = @i_div_u_64(rest, base)
-            if rest == 0x0 { break }
+
+            if rest == 0x0 {
+                break
+            }
         }
+
         at: ref @bit8 = @ptr_add(ref first as ref unknown, start) as ref @bit8
         out.write_bytes(@byte_buffer_from(ref at, @i_sub_native(0x40, start)))
     }
@@ -282,14 +308,19 @@ private {
         first: ref @bit8 = ref @array_at(ref digits, 0x0)
         start: @bit_native = 0x14
         rest: @bit64 = value
+
         loop {
             start = @i_sub_native(start, 0x1)
             tenth: @bit64 = @i_div_u_64(rest, 0xA)
             digit: @bit8 = @truncate(@i_sub_64(rest, @i_mul_64(tenth, 0xA)))
             @store_u8(ref first, start, @i_add_8(digit, 0x30))
             rest = tenth
-            if rest == 0x0 { break }
+
+            if rest == 0x0 {
+                break
+            }
         }
+
         at: ref @bit8 = @ptr_add(ref first as ref unknown, start) as ref @bit8
         out.write_bytes(@byte_buffer_from(ref at, @i_sub_native(0x14, start)))
     }
@@ -306,8 +337,12 @@ private {
 
     write_spaces: function (out: ref Formatter, count: @bit_native) nothing {
         left: @bit_native = count
+
         loop {
-            if left == 0x0 { break }
+            if left == 0x0 {
+                break
+            }
+
             out.write_bytes(" ")
             left = @i_sub_native(left, 0x1)
         }
@@ -329,7 +364,8 @@ private {
         }
 
         /// The held bytes: room for one scalar.
-        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.held, 0x0) as ref unknown as ref Byte, 4)
+        held_bytes: function (self) UnsafeSlice[Byte] =>
+            UnsafeSlice[Byte].new(ref @array_at(ref self.held, 0x0) as ref unknown as ref Byte, 4)
 
         /// Counts a scalar still held at the end as one U+FFFD.
         finish: function (self) nothing {
@@ -344,20 +380,25 @@ private {
     /// `CharacterCounter` at `counter`. A scalar split between two chunks
     /// is held until its end comes; a broken sequence counts as U+FFFD.
     count_characters: function (counter: ref CharacterCounter, bytes: UnsafeSlice[Byte]) nothing {
-
         index: Int = 0
 
         // Finish the scalar the last chunk ended inside, a byte at a time.
         if counter.held_count > 0 {
             held: UnsafeSlice[Byte] = counter.held_bytes()
+
             loop if counter.held_count < 4 and index < bytes.get_count() {
                 held.get(counter.held_count) = bytes.get(index)
                 counter.held_count += 1
                 index += 1
-                scalar: Uint32, _length: Int = Unicode.decode(held.slice(Range.of(0, counter.held_count)), 0) else -> length: Int, kind: Unicode.Utf8ErrorKind {
+
+                scalar: Uint32, _length: Int = Unicode.decode(
+                    held.slice(Range.of(0, counter.held_count)),
+                    0
+                ) else -> length: Int, kind: Unicode.Utf8ErrorKind {
                     if kind == .Truncated and length == counter.held_count {
                         continue
                     }
+
                     // The bytes after the broken sequence came from this
                     // chunk: read them again.
                     index -= counter.held_count - length
@@ -365,6 +406,7 @@ private {
                     counter.step(Scalar.REPLACEMENT)
                     break
                 }
+
                 counter.held_count = 0
                 counter.step(Scalar { bits = scalar })
                 break
@@ -372,16 +414,21 @@ private {
         }
 
         loop if index < bytes.get_count() {
-            scalar: Uint32, length: Int = Unicode.decode(bytes, index) else -> bad: Int, kind: Unicode.Utf8ErrorKind {
+            scalar: Uint32, length: Int = Unicode.decode(
+                bytes,
+                index
+            ) else -> bad: Int, kind: Unicode.Utf8ErrorKind {
                 if kind == .Truncated and index + bad == bytes.get_count() {
                     bytes.slice(Range.of(index, index + bad)).copy_to(counter.held_bytes(), 0)
                     counter.held_count = bad
                     return
                 }
+
                 counter.step(Scalar.REPLACEMENT)
                 index += bad
                 continue
             }
+
             counter.step(Scalar { bits = scalar })
             index += length
         }

@@ -20,11 +20,13 @@ make: function () pair: Pair {
 
 test "it moves while a list made from it is alive" {
     pair: Pair = make()
+
     i: Int = 0
     loop if i < 100 {
         pair.list.add(i)
         i += 1
     }
+
     // Past a size class, in a mapping of its own.
     pair.list.reserve(10000)
     expect(pair.list.get(0) == 7)

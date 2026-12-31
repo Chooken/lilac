@@ -28,8 +28,12 @@ test "a result's value, or its error" {
     Testing.expect(parsed(false).is_error() and not parsed(false).is_ok())
     Testing.expect_equal[Int](parsed(true).get_or(1), 7)
     Testing.expect_equal[Int](parsed(false).get_or(1), 1)
-    why: Bool = parsed(false).get_error() else { @panic("no error") }
+    why: Bool = parsed(false).get_error() else {
+        @panic("no error")
+    }
+
     Testing.expect(why)
+
     if parsed(true).get_error() -> unexpected: Bool {
         @panic($"an `Ok` has the error {unexpected}")
     }

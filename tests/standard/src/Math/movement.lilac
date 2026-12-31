@@ -8,15 +8,24 @@ using Standard.Random
 using Standard.Testing
 
 test "move_toward never goes past" {
-    expect_text($"{Float.move_toward(1.0, 4.0, 2.0)} {Float.move_toward(1.0, -4.0, 2.0)} {Float.move_toward(3.0, 4.0, 2.0)} {Float.move_toward(4.0, 4.0, 0.0)}", "3 -1 4 4")
+    expect_text(
+        $"{Float.move_toward(1.0, 4.0, 2.0)} {Float.move_toward(1.0, -4.0, 2.0)} {Float.move_toward(3.0, 4.0, 2.0)} {Float.move_toward(4.0, 4.0, 0.0)}",
+        "3 -1 4 4"
+    )
     low: Float32 = 1.0
     expect_equal(low.move_toward(4.0, 0.5), 1.5)
     expect_equal(Float.INFINITY.move_toward(Float.INFINITY, 1.0), Float.INFINITY)
 }
 
 test "wrap goes round" {
-    expect_text($"{Float.wrap(370.0, 0.0, 360.0)} {Float.wrap(-10.0, 0.0, 360.0)} {Float.wrap(360.0, 0.0, 360.0)} {Float.wrap(-720.0, 0.0, 360.0)}", "10 350 0 0")
-    expect_text($"{Float.wrap(5.0, -2.0, 2.0)} {Float.wrap(-2.0, -2.0, 2.0)} {Float.wrap(2.0, -2.0, 2.0)} {Float.wrap(-7.5, -2.0, 2.0)}", "1 -2 -2 0.5")
+    expect_text(
+        $"{Float.wrap(370.0, 0.0, 360.0)} {Float.wrap(-10.0, 0.0, 360.0)} {Float.wrap(360.0, 0.0, 360.0)} {Float.wrap(-720.0, 0.0, 360.0)}",
+        "10 350 0 0"
+    )
+    expect_text(
+        $"{Float.wrap(5.0, -2.0, 2.0)} {Float.wrap(-2.0, -2.0, 2.0)} {Float.wrap(2.0, -2.0, 2.0)} {Float.wrap(-7.5, -2.0, 2.0)}",
+        "1 -2 -2 0.5"
+    )
     expect(Float64.NAN.wrap(0.0, 1.0).is_nan())
 
     // One just below 0 rounds to the high end, which is the low one.
@@ -46,6 +55,7 @@ test "lerp_angle takes the short way" {
 test "approach is the same however the time is cut" {
     once: Float64 = Float.approach(0.0, 10.0, 3.0, 1.0)
     often: Float64 = 0.0
+
     count: Int = 144
     loop if count > 0 {
         often = often.approach(10.0, 3.0, 1.0 / 144.0)
@@ -55,7 +65,11 @@ test "approach is the same however the time is cut" {
     expect((once - often).abs() < 0.000001)
     expect_equal(Float.approach(5.0, 10.0, 3.0, 0.0), 5.0)
     expect_equal(Vector2.ONE.approach(Vector2.ONE, 3.0, 0.5), Vector2.ONE)
-    expect(Vector2.ZERO.approach(Vector2.ONE, 3.0, 100.0).approximately_equals(Vector2.ONE, 0.0, 0.000001))
+    expect(Vector2.ZERO.approach(Vector2.ONE, 3.0, 100.0).approximately_equals(
+        Vector2.ONE,
+        0.0,
+        0.000001
+    ))
 }
 
 Curve: alias function (t: Float32) Float32
@@ -67,37 +81,38 @@ NamedCurve: structure {
 
 curves: function () all: List[NamedCurve] {
     all = List[NamedCurve] {
-        NamedCurve { name = "quad_in" at = ref Easing.quad_in },
-        NamedCurve { name = "quad_out" at = ref Easing.quad_out },
-        NamedCurve { name = "quad_in_out" at = ref Easing.quad_in_out },
-        NamedCurve { name = "cubic_in" at = ref Easing.cubic_in },
-        NamedCurve { name = "cubic_out" at = ref Easing.cubic_out },
-        NamedCurve { name = "cubic_in_out" at = ref Easing.cubic_in_out },
-        NamedCurve { name = "sine_in" at = ref Easing.sine_in },
-        NamedCurve { name = "sine_out" at = ref Easing.sine_out },
-        NamedCurve { name = "sine_in_out" at = ref Easing.sine_in_out },
-        NamedCurve { name = "back_in" at = ref Easing.back_in },
-        NamedCurve { name = "back_out" at = ref Easing.back_out },
-        NamedCurve { name = "back_in_out" at = ref Easing.back_in_out },
-        NamedCurve { name = "elastic_in" at = ref Easing.elastic_in },
-        NamedCurve { name = "elastic_out" at = ref Easing.elastic_out },
-        NamedCurve { name = "elastic_in_out" at = ref Easing.elastic_in_out },
-        NamedCurve { name = "bounce_in" at = ref Easing.bounce_in },
-        NamedCurve { name = "bounce_out" at = ref Easing.bounce_out },
-        NamedCurve { name = "bounce_in_out" at = ref Easing.bounce_in_out },
+        NamedCurve { name = "quad_in", at = ref Easing.quad_in },
+        NamedCurve { name = "quad_out", at = ref Easing.quad_out },
+        NamedCurve { name = "quad_in_out", at = ref Easing.quad_in_out },
+        NamedCurve { name = "cubic_in", at = ref Easing.cubic_in },
+        NamedCurve { name = "cubic_out", at = ref Easing.cubic_out },
+        NamedCurve { name = "cubic_in_out", at = ref Easing.cubic_in_out },
+        NamedCurve { name = "sine_in", at = ref Easing.sine_in },
+        NamedCurve { name = "sine_out", at = ref Easing.sine_out },
+        NamedCurve { name = "sine_in_out", at = ref Easing.sine_in_out },
+        NamedCurve { name = "back_in", at = ref Easing.back_in },
+        NamedCurve { name = "back_out", at = ref Easing.back_out },
+        NamedCurve { name = "back_in_out", at = ref Easing.back_in_out },
+        NamedCurve { name = "elastic_in", at = ref Easing.elastic_in },
+        NamedCurve { name = "elastic_out", at = ref Easing.elastic_out },
+        NamedCurve { name = "elastic_in_out", at = ref Easing.elastic_in_out },
+        NamedCurve { name = "bounce_in", at = ref Easing.bounce_in },
+        NamedCurve { name = "bounce_out", at = ref Easing.bounce_out },
+        NamedCurve { name = "bounce_in_out", at = ref Easing.bounce_in_out }
     }
 }
 
 test "every curve goes from 0 to 1 with no jump" {
     all: List[NamedCurve] = curves()
-    each: MemoryView[NamedCurve] = all.view()
 
+    each: MemoryView[NamedCurve] = all.view()
     loop if each.next() -> curve: NamedCurve {
         at: ref Curve = curve.at
         expect_with(at(0.0) == 0.0 and at(1.0) == 1.0, $"{curve.name}: {at(0.0)} to {at(1.0)}")
         expect_with(at(-3.0) == 0.0 and at(3.0) == 1.0, $"{curve.name} is not held")
 
         last: Float32 = 0.0
+
         step: Int = 1
         loop if step <= 1000 {
             now: Float32 = at(step as Float32 / 1000.0)
@@ -109,7 +124,10 @@ test "every curve goes from 0 to 1 with no jump" {
 }
 
 test "the curves' shapes" {
-    expect_text($"{Easing.quad_in(0.5)} {Easing.quad_out(0.5)} {Easing.quad_in_out(0.25)} {Easing.cubic_in(0.5)} {Easing.cubic_in_out(0.75)}", "0.25 0.75 0.125 0.125 0.9375")
+    expect_text(
+        $"{Easing.quad_in(0.5)} {Easing.quad_out(0.5)} {Easing.quad_in_out(0.25)} {Easing.cubic_in(0.5)} {Easing.cubic_in_out(0.75)}",
+        "0.25 0.75 0.125 0.125 0.9375"
+    )
     expect(Easing.back_in(0.4) < 0.0 and Easing.back_out(0.6) > 1.09)
     expect(Easing.elastic_out(0.15) > 1.3)
     expect_equal(Easing.sine_in_out(0.5), 0.5)

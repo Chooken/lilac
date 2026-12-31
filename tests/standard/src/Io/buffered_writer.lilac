@@ -10,16 +10,27 @@ Recorder: structure {
     failing: Bool
     bytes: @array(Byte, 0x4000)
 
-    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, self.used)
-    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
+    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+        ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+        self.used
+    )
+    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+        ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+        @array_len(self.bytes)
+    )
 }
 
-recorder_write: function (recorder: ref Recorder, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+recorder_write: function (
+    recorder: ref Recorder,
+    bytes: UnsafeSlice[Byte]
+) result: Result[Int, Error] {
     recorder.writes += 1
+
     if recorder.failing {
         result = .Error(.BrokenPipe)
         return
     }
+
     bytes.copy_to(recorder.whole(), recorder.used)
     recorder.used += bytes.get_count()
     result = .Ok(bytes.get_count())
@@ -36,7 +47,8 @@ recorder_table: WriterTable[Recorder] = WriterTable {
     support = ref plain_support[Recorder]
 }
 
-new_recorder: function () Recorder => Recorder { used = 0, writes = 0, flushes = 0, failing = false, bytes = @array(Byte, 0x4000) {} }
+new_recorder: function () Recorder =>
+    Recorder { used = 0, writes = 0, flushes = 0, failing = false, bytes = @array(Byte, 0x4000) {} }
 
 // `count` bytes of `byte`, in `into`.
 filled: function (into: UnsafeSlice[Byte], count: Int, byte: Byte) bytes: UnsafeSlice[Byte] {
@@ -45,44 +57,60 @@ filled: function (into: UnsafeSlice[Byte], count: Int, byte: Byte) bytes: Unsafe
         into.get(index) = byte
         index += 1
     }
+
     bytes = into.slice(Range.of(0, count))
 }
 
 test "Small writes reach the inner writer in one write at flush" {
     recorder: Recorder = new_recorder()
-    buffered: BufferedWriter = BufferedWriter.over(Writer.over[Recorder](ref recorder, ref recorder_table), false)
+    buffered: BufferedWriter = BufferedWriter.over(
+        Writer.over[Recorder](ref recorder, ref recorder_table),
+        false
+    )
     writer: Writer = buffered.writer()
     writer.write($"one {2} three") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     writer.write_bytes(", four\n") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(recorder.writes == 0)
     writer.flush() else -> error: Error {
         expect_with(false, $"flush failed: {error}")
         return
     }
+
     expect(recorder.writes == 1)
     expect(Standard.Memory.equal_bytes(recorder.written(), "one 2 three, four\n"))
 }
 
 test "A write as large as the buffer goes straight through" {
     recorder: Recorder = new_recorder()
-    buffered: BufferedWriter = BufferedWriter.over(Writer.over[Recorder](ref recorder, ref recorder_table), false)
+    buffered: BufferedWriter = BufferedWriter.over(
+        Writer.over[Recorder](ref recorder, ref recorder_table),
+        false
+    )
     writer: Writer = buffered.writer()
     space: @array(Byte, 0x2000) = @array(Byte, 0x2000) {}
-    big: UnsafeSlice[Byte] = filled(UnsafeSlice[Byte].new(ref @array_at(ref space, 0x0), @array_len(space)), BUFFER_COUNT, 0x61)
+    big: UnsafeSlice[Byte] = filled(
+        UnsafeSlice[Byte].new(ref @array_at(ref space, 0x0), @array_len(space)),
+        BUFFER_COUNT,
+        0x61
+    )
     writer.write_bytes("ab") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     writer.write_bytes(big) else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     // The buffered "ab" first, then the large write unbuffered.
     expect(recorder.writes == 2)
     expect(recorder.used == BUFFER_COUNT + 2)
@@ -91,25 +119,34 @@ test "A write as large as the buffer goes straight through" {
 
 test "A write that overflows the buffer writes the buffer out first" {
     recorder: Recorder = new_recorder()
-    buffered: BufferedWriter = BufferedWriter.over(Writer.over[Recorder](ref recorder, ref recorder_table), false)
+    buffered: BufferedWriter = BufferedWriter.over(
+        Writer.over[Recorder](ref recorder, ref recorder_table),
+        false
+    )
     writer: Writer = buffered.writer()
     space: @array(Byte, 0x2000) = @array(Byte, 0x2000) {}
-    whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref space, 0x0), @array_len(space))
+    whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(
+        ref @array_at(ref space, 0x0),
+        @array_len(space)
+    )
     writer.write_bytes(filled(whole, BUFFER_COUNT - 10, 0x61)) else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(recorder.writes == 0)
     writer.write_bytes(filled(whole, 20, 0x62)) else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(recorder.writes == 1)
     expect(recorder.used == BUFFER_COUNT - 10)
     writer.flush() else -> error: Error {
         expect_with(false, $"flush failed: {error}")
         return
     }
+
     expect(recorder.writes == 2)
     expect(recorder.used == BUFFER_COUNT + 10)
     expect(recorder.written().get(BUFFER_COUNT - 10) == 0x62)
@@ -117,17 +154,22 @@ test "A write that overflows the buffer writes the buffer out first" {
 
 test "Line mode writes through the last newline" {
     recorder: Recorder = new_recorder()
-    buffered: BufferedWriter = BufferedWriter.over(Writer.over[Recorder](ref recorder, ref recorder_table), true)
+    buffered: BufferedWriter = BufferedWriter.over(
+        Writer.over[Recorder](ref recorder, ref recorder_table),
+        true
+    )
     writer: Writer = buffered.writer()
     writer.write_bytes("no newline") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(recorder.writes == 0)
     writer.write_bytes(" yet\nsecond\nthird") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     // The buffered start and both lines in one write; "third" waits.
     expect(recorder.writes == 1)
     expect(Standard.Memory.equal_bytes(recorder.written(), "no newline yet\nsecond\n"))
@@ -135,27 +177,34 @@ test "Line mode writes through the last newline" {
         expect_with(false, $"flush failed: {error}")
         return
     }
+
     expect(Standard.Memory.equal_bytes(recorder.written(), "no newline yet\nsecond\nthird"))
 }
 
 test "A failed write drops the buffer" {
     recorder: Recorder = new_recorder()
-    buffered: BufferedWriter = BufferedWriter.over(Writer.over[Recorder](ref recorder, ref recorder_table), true)
+    buffered: BufferedWriter = BufferedWriter.over(
+        Writer.over[Recorder](ref recorder, ref recorder_table),
+        true
+    )
     writer: Writer = buffered.writer()
     writer.write_bytes("lost") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     recorder.failing = true
     error: Error = failure_of(writer, " line\n") else {
         expect_with(false, $"writing to a failing writer succeeded")
         return
     }
+
     expect_text($"{error}", "broken pipe")
     recorder.failing = false
     writer.write_bytes("kept\n") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(Standard.Memory.equal_bytes(recorder.written(), "kept\n"))
 }

@@ -37,6 +37,7 @@ program: function () nothing {
         copied: List[Leaf] = leaves
         print("|")
     }
+
     print("\n")
 
     {
@@ -44,6 +45,7 @@ program: function () nothing {
         last: List[Leaf] = moved
         print("|")
     }
+
     print("\n")
 
     {
@@ -52,6 +54,7 @@ program: function () nothing {
         copied: List[Leaf] = borrowed
         print("|")
     }
+
     print("\n")
 
     empty: List[Leaf] = List[Leaf].new()

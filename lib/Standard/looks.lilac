@@ -20,8 +20,8 @@ private {
     write_look: function (look: Look, path: @byte_buffer) nothing {
         // The system reads a path up to a zero.
         bytes: UnsafeSlice[Byte] = path
-        length: Int = 0
 
+        length: Int = 0
         loop if length < bytes.get_count() and bytes.get(length) != 0 {
             length += 1
         }
@@ -54,7 +54,10 @@ private {
         }
 
         mark.add("\0")
-        write_at_once(UnsafeSlice[Byte].new(ref @array_at(ref mark.bytes, 0x0) as ref unknown as ref Byte, mark.length))
+        write_at_once(UnsafeSlice[Byte].new(
+            ref @array_at(ref mark.bytes, 0x0) as ref unknown as ref Byte,
+            mark.length
+        ))
     }
 
     name_length: function (name: @byte_buffer) Int => Int { data = @byte_buffer_len(name) }
@@ -70,13 +73,21 @@ private {
         length: Int
 
         add: function (self, part: @byte_buffer) nothing {
-            @memcpy(ref @array_at(ref self.bytes, self.length.data) as ref unknown, ref @byte_buffer_ptr(part) as ref unknown, @byte_buffer_len(part))
+            @memcpy(
+                ref @array_at(ref self.bytes, self.length.data) as ref unknown,
+                ref @byte_buffer_ptr(part) as ref unknown,
+                @byte_buffer_len(part)
+            )
             self.length += Int { data = @byte_buffer_len(part) }
         }
     }
 
     // Writes `part` to standard error, whole when it has no more than `MOST_AT_ONCE` bytes.
     write_at_once: function (part: @byte_buffer) nothing {
-        _failed: Optional[Os.Error] = Os.write_all(Os.standard_error(), ref @byte_buffer_ptr(part) as ref unknown, @byte_buffer_len(part))
+        _failed: Optional[Os.Error] = Os.write_all(
+            Os.standard_error(),
+            ref @byte_buffer_ptr(part) as ref unknown,
+            @byte_buffer_len(part)
+        )
     }
 }

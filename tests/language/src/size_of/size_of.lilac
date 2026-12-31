@@ -1,4 +1,3 @@
-
 Mixed: structure {
     a: @bit8
     b: @bit32

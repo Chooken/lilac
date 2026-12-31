@@ -18,6 +18,7 @@ LoadJob: structure {
     run: function (self) nothing {
         // This worker's own, for what a load needs only while it runs.
         scratch: ArenaAllocator = ArenaAllocator.new()
+
         loop if self.requests.receive() -> name: String {
             self.results.send(load(name, scratch.allocator()))
             // Panics if anything a load made from it is still alive.
@@ -31,10 +32,14 @@ load: function (name: String, scratch: Allocator) loaded: Loaded {
         loaded = Loaded { name = name, result = .Error(String.new("no such file")) }
         return
     }
+
     if Mesh.parse(text, scratch) -> mesh: Mesh {
         loaded = Loaded { name = name, result = .Ok(mesh) }
     } else -> line: Int {
-        loaded = Loaded { name = name, result = .Error(String.new($"line {line} is not three numbers")) }
+        loaded = Loaded {
+            name = name
+            result = .Error(String.new($"line {line} is not three numbers"))
+        }
     }
 }
 
@@ -62,11 +67,13 @@ Assets: structure {
         requests: Sync.Sender[String], waiting: Sync.Receiver[String] = Sync.Channel[String].new()
         finished: Sync.Sender[Loaded], results: Sync.Receiver[Loaded] = Sync.Channel[Loaded].new()
         workers: ThreadGroup[LoadJob] = ThreadGroup[LoadJob].new()
+
         i: Int = 0
         loop if i < worker_count {
             workers.start(LoadJob { requests = waiting, results = finished })
             i += 1
         }
+
         assets = Assets {
             requests = requests
             results = results
@@ -81,6 +88,7 @@ Assets: structure {
         if self.table.contains(name) {
             return
         }
+
         self.table.add(name, .Loading)
         self.loading += 1
         self.requests.send(name)
@@ -100,6 +108,7 @@ Assets: structure {
             loaded: Loaded = self.results.receive() else {
                 return
             }
+
             self.take(loaded)
         }
     }
@@ -107,30 +116,35 @@ Assets: structure {
     /// The mesh `name`, once it is ready.
     get_mesh: function (self: readonly Assets, name: String) mesh: Shared[Mesh] else nothing {
         asset: readonly Asset = self.table.read(name) else fail
+
         match asset {
             .Ready -> ready: readonly Shared[Mesh] {
                 mesh = ready
                 return
             }
         }
+
         fail
     }
 
     /// Why `name` could not be loaded.
     get_problem: function (self: readonly Assets, name: String) problem: String else nothing {
         asset: readonly Asset = self.table.read(name) else fail
+
         match asset {
             .Failed -> why: readonly String {
                 problem = why
                 return
             }
         }
+
         fail
     }
 
     private {
         take: function (self, loaded: Loaded) nothing {
             self.loading -= 1
+
             match loaded.result {
                 .Ok -> mesh: Mesh {
                     self.table.add(loaded.name, .Ready(Shared[Mesh].new(mesh)))

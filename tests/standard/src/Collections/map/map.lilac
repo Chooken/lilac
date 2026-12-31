@@ -18,7 +18,8 @@ Collide: structure {
 Key: structure {
     n: Int
 
-    hash: function (self) @bit64 => @i_mul_64(@extend_zero(self.n as @bit_native), 0x9E3779B97F4A7C15)
+    hash: function (self) @bit64 =>
+        @i_mul_64(@extend_zero(self.n as @bit_native), 0x9E3779B97F4A7C15)
 }
 
 Leaf: structure {
@@ -36,11 +37,13 @@ Leaf: structure {
 
 count_colliding: function (map: ref Map[Collide, Int]) found: Int {
     found = 0
+
     i: Int = 0
     loop if i < 12 {
         if map.contains(Collide { n = i }) {
             found += 1
         }
+
         i += 1
     }
 }
@@ -49,39 +52,51 @@ flag: function (b: Bool) Int => if b then 1 else 0
 
 program: function () nothing {
     colliding: Map[Collide, Int] = Map[Collide, Int].new()
+
     i: Int = 0
     loop if i < 12 {
         colliding.add(Collide { n = i }, i * 10)
         i += 1
     }
-    print_line($"{count_colliding(ref colliding)} {flag(colliding.contains(Collide { n = 5 }))} {flag(colliding.contains(Collide { n = 99 }))}")
+
+    print_line(
+        $"{count_colliding(ref colliding)} {flag(colliding.contains(Collide { n = 5 }))} {flag(colliding.contains(Collide { n = 99 }))}"
+    )
     colliding.remove(Collide { n = 5 })
     colliding.remove(Collide { n = 99 })
-    print_line($"{count_colliding(ref colliding)} {flag(colliding.contains(Collide { n = 5 }))} {flag(colliding.contains(Collide { n = 11 }))}")
+    print_line(
+        $"{count_colliding(ref colliding)} {flag(colliding.contains(Collide { n = 5 }))} {flag(colliding.contains(Collide { n = 11 }))}"
+    )
 
     // A hundred keys grow the map from 16 buckets to 256.
     numbers: Map[Key, Int] = Map[Key, Int].new()
     i = 0
+
     loop if i < 100 {
         numbers.add(Key { n = i }, i)
         i += 1
     }
+
     sum: Int = 0
     i = 0
+
     loop if i < 100 {
         value: ref Int = numbers.get(Key { n = i }) else {
             print_line("missing")
             return
         }
+
         sum += value
         i += 1
     }
+
     print_line($"{numbers.get_count()} {sum} {flag(numbers.contains(Key { n = 99 }))}")
     numbers.add(Key { n = 7 }, 900)
     numbers.remove(Key { n = 3 })
     seven: ref Int = numbers.get(Key { n = 7 }) else {
         return
     }
+
     print_line($"{numbers.get_count()} {seven + 90}")
 
     {
@@ -93,6 +108,7 @@ program: function () nothing {
         print("|")
         leaves.add(Key { n = 2 }, Leaf { c = 'd' })
         copy: Map[Key, Leaf] = leaves
+
         print("|")
         leaves.add(Key { n = 3 }, Leaf { c = 'c' })
         leaves.remove(Key { n = 9 })
@@ -101,6 +117,7 @@ program: function () nothing {
         copy.remove(Key { n = 4 })
         print("|")
     }
+
     print_line("")
 
     keys: Set[Key] = Set[Key].new()
@@ -124,10 +141,14 @@ test "clear drops each value once and leaves the map empty" {
         leaves.clear()
         print("|")
         Standard.Testing.expect_equal[Int](leaves.get_count(), 0)
-        Standard.Testing.expect_with(not leaves.contains(Key { n = 1 }), "a cleared map still holds its key")
+        Standard.Testing.expect_with(
+            not leaves.contains(Key { n = 1 }),
+            "a cleared map still holds its key"
+        )
         leaves.add(Key { n = 1 }, Leaf { c = 'y' })
         Standard.Testing.expect_equal[Int](leaves.get_count(), 1)
     }
+
     Transcript.expect_printed("xx|y")
 }
 
@@ -140,17 +161,25 @@ Cell: structure {
 test "keys with no hash method are hashed by their bytes" {
     numbers: Map[Int, Int] = Map[Int, Int].new()
     cells: Map[Cell, Int] = Map[Cell, Int].new()
+
     i: Int = 0
     loop if i < 100 {
         numbers.add(i, i * 2)
-        cells.add(Cell { x = i y = 0 - i }, i)
+        cells.add(Cell { x = i, y = 0 - i }, i)
         i += 1
     }
-    doubled: ref Int = numbers.get(61) else { @panic("61 is missing") }
+
+    doubled: ref Int = numbers.get(61) else {
+        @panic("61 is missing")
+    }
+
     Standard.Testing.expect_equal[Int](doubled, 122)
-    cell: ref Int = cells.get(Cell { x = 40 y = -40 }) else { @panic("the cell is missing") }
+    cell: ref Int = cells.get(Cell { x = 40, y = -40 }) else {
+        @panic("the cell is missing")
+    }
+
     Standard.Testing.expect_equal[Int](cell, 40)
-    Standard.Testing.expect(not cells.contains(Cell { x = 40 y = 40 }))
+    Standard.Testing.expect(not cells.contains(Cell { x = 40, y = 40 }))
     Standard.Testing.expect(not numbers.contains(100))
 }
 
@@ -158,6 +187,7 @@ test "keys with no hash method are hashed by their bytes" {
 walk: function (map: ref Map[Key, Int]) sum: Int, count: Int {
     sum = 0
     count = 0
+
     pairs: MapIterator[Key, Int] = map.iterator()
     loop if pairs.next() -> pair: KeyValue[Key, Int] {
         sum += pair.key.n * 1000 + pair.value
@@ -175,6 +205,7 @@ test "an iterator gives each pair once, and leaves the map as it was" {
         map.add(Key { n = i }, i)
         i += 1
     }
+
     map.remove(Key { n = 20 })
 
     first_sum: Int, first_count: Int = walk(ref map)
@@ -190,11 +221,16 @@ test "writing through a pair's value changes the map" {
     map: Map[String, Int] = Map[String, Int].new()
     map.add("one", 1)
     map.add("two", 2)
+
     pairs: MapIterator[String, Int] = map.iterator()
     loop if pairs.next() -> pair: KeyValue[String, Int] {
         pair.value += 10
     }
-    two: ref Int = map.get("two") else { @panic("two is missing") }
+
+    two: ref Int = map.get("two") else {
+        @panic("two is missing")
+    }
+
     Standard.Testing.expect_equal[Int](two, 12)
 }
 
@@ -203,12 +239,15 @@ test "walking a map copies none of its values" {
         leaves: Map[Key, Leaf] = Map[Key, Leaf].new()
         leaves.add(Key { n = 1 }, Leaf { c = 'x' })
         leaves.add(Key { n = 2 }, Leaf { c = 'x' })
+
         pairs: MapIterator[Key, Leaf] = leaves.iterator()
         loop if pairs.next() -> pair: KeyValue[Key, Leaf] {
             print(".")
         }
+
         print("|")
     }
+
     Transcript.expect_printed("..|xx")
 }
 
@@ -219,10 +258,12 @@ test "a set walks its items, and clears" {
     words.add("a")
     Standard.Testing.expect_equal[Int](words.get_count(), 2)
     length: Int = 0
+
     items: Iterator[String] = words.iterator()
     loop if items.next() -> word: String {
         length += word.get_count()
     }
+
     Standard.Testing.expect_equal[Int](length, 4)
     words.clear()
     Standard.Testing.expect_equal[Int](words.get_count(), 0)
@@ -231,15 +272,14 @@ test "a set walks its items, and clears" {
 
 test "a pair may be removed once it was used" {
     map: Map[String, String] = .new()
-    index: Int = 0
 
+    index: Int = 0
     loop if index < 50 {
         map.add($"a key that is on the heap, number {index}", $"{index}")
         index += 1
     }
 
     walk: MapIterator[String, String] = map.iterator()
-
     loop if walk.next() -> pair: KeyValue[String, String] {
         pair.value.add("!")
         key: String = pair.key

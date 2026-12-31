@@ -46,32 +46,59 @@ test "a character view walks characters both ways" {
     text: String = String.new($"a{E_ACUTE}{WAVE}{FLAGS}z")
     view: StringCharacterView = text.characters()
     expect_equal[Int](view.get_count(), 6)
-    first: Character = view.next() else { no_character() return }
+    first: Character = view.next() else {
+        no_character()
+        return
+    }
+
     expect(first == "a")
     expect(first.is_ascii())
-    second: Character = view.next() else { no_character() return }
+    second: Character = view.next() else {
+        no_character()
+        return
+    }
+
     expect(second == E_ACUTE)
     expect(not second.is_ascii())
     expect_equal[Int](second.scalars().get_count(), 2)
-    last: Character = view.next_back() else { no_character() return }
+    last: Character = view.next_back() else {
+        no_character()
+        return
+    }
+
     expect(last == "z")
-    flag: Character = view.next_back() else { no_character() return }
+    flag: Character = view.next_back() else {
+        no_character()
+        return
+    }
+
     expect_same(flag, "\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7")
     expect_same(view, $"{WAVE}\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6")
     expect_equal[Int](view.get_count(), 2)
-    front: Character = view.first() else { no_character() return }
-    back: Character = view.last() else { no_character() return }
+    front: Character = view.first() else {
+        no_character()
+        return
+    }
+
+    back: Character = view.last() else {
+        no_character()
+        return
+    }
+
     expect(front == WAVE)
     expect_equal[Int](back.bytes().get_count(), 8)
     count: Int = 0
+
     loop if view.next() -> _character: Character {
         count += 1
     }
+
     expect_equal[Int](count, 2)
     expect(view.is_empty())
     _none: Character = view.next() else {
         return
     }
+
     expect_with(false, "an empty view gave a character")
 }
 
@@ -80,6 +107,7 @@ test "characters compare and hash by their text" {
     one: Character = text.character_at(0)
     two: Character = text.character_at(1)
     three: Character = text.character_at(2)
+
     expect_equal[Character](one, two)
     expect(one != three)
     expect(one.hash() == two.hash())
@@ -89,8 +117,16 @@ test "characters compare and hash by their text" {
 
 test "first, last and character_at" {
     text: String = String.new($"{KSHA}b{FAMILY}")
-    first: Character = text.first() else { no_character() return }
-    last: Character = text.last() else { no_character() return }
+    first: Character = text.first() else {
+        no_character()
+        return
+    }
+
+    last: Character = text.last() else {
+        no_character()
+        return
+    }
+
     expect(first == KSHA)
     expect(last == FAMILY)
     expect(text.character_at(1) == "b")
@@ -99,9 +135,11 @@ test "first, last and character_at" {
         _last: Character = empty.last() else {
             return
         }
+
         expect_with(false, "an empty string had a last character")
         return
     }
+
     expect_with(false, "an empty string had a first character")
 }
 
@@ -134,7 +172,10 @@ test "remove_first and remove_last take whole characters" {
 
 test "reversed keeps each character whole" {
     text: String = String.new($"a{E_ACUTE}{FAMILY}\x0D\n{FLAGS}")
-    expect_same(text.reversed(), $"\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6\x0D\n{FAMILY}{E_ACUTE}a")
+    expect_same(
+        text.reversed(),
+        $"\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6\x0D\n{FAMILY}{E_ACUTE}a"
+    )
     text.reverse()
     text.reverse()
     expect_same(text, $"a{E_ACUTE}{FAMILY}\x0D\n{FLAGS}")
@@ -179,25 +220,25 @@ sample: function (kind: Int) @byte_buffer =>
     else if kind == 1 then "\x0D"
     else if kind == 2 then "\n"
     else if kind == 3 then "\x01"
-    // Extend: a combining acute.
+// Extend: a combining acute.
     else if kind == 4 then "\xCC\x81"
-    // ZWJ.
+// ZWJ.
     else if kind == 5 then "\xE2\x80\x8D"
-    // A regional indicator.
+// A regional indicator.
     else if kind == 6 then "\xF0\x9F\x87\xA6"
-    // Prepend: ARABIC NUMBER SIGN.
+// Prepend: ARABIC NUMBER SIGN.
     else if kind == 7 then "\xD8\x80"
-    // SpacingMark: DEVANAGARI SIGN VISARGA.
+// SpacingMark: DEVANAGARI SIGN VISARGA.
     else if kind == 8 then "\xE0\xA4\x83"
-    // Hangul L, V, T, LV and LVT.
+// Hangul L, V, T, LV and LVT.
     else if kind == 9 then "\xE1\x84\x80"
     else if kind == 10 then "\xE1\x85\xA0"
     else if kind == 11 then "\xE1\x86\xA8"
     else if kind == 12 then "\xEA\xB0\x80"
     else if kind == 13 then "\xEA\xB0\x81"
-    // Extended_Pictographic.
+// Extended_Pictographic.
     else if kind == 14 then "\xF0\x9F\x91\x8B"
-    // Indic conjunct Consonant and Linker: KA, VIRAMA.
+// Indic conjunct Consonant and Linker: KA, VIRAMA.
     else if kind == 15 then "\xE0\xA4\x95"
     else "\xE0\xA5\x8D"
 
@@ -206,10 +247,12 @@ KINDS: Int => 17
 
 test "segmenting backward finds the boundaries forward does" {
     seed: Int = 12345
+
     round: Int = 0
     loop if round < 300 {
         text: String = String.new("")
         length: Int = round % 24
+
         index: Int = 0
         loop if index < length {
             seed = (seed * 1103515245 + 12345) % 2147483648
@@ -217,22 +260,28 @@ test "segmenting backward finds the boundaries forward does" {
             text.add(kind)
             index += 1
         }
+
         forward: List[Int] = List[Int].new()
+
         view: StringCharacterView = text.characters()
         loop if view.next() -> character: Character {
             forward.add(character.bytes().get_count())
         }
+
         expect_equal[Int](forward.get_count(), text.get_count())
         backward: StringCharacterView = text.characters()
         at: Int = forward.get_count()
+
         loop if backward.next_back() -> character: Character {
             at -= 1
             expect_equal[Int](character.bytes().get_count(), forward.get(at.max(0)))
         }
+
         expect_equal[Int](at, 0)
         // index_after and index_before land on the same boundaries.
         position: StringIndex = text.start_index()
         step: Int = 0
+
         loop if position != text.end_index() {
             next: StringIndex = text.index_after(position)
             expect_equal[Int](next.get_offset() - position.get_offset(), forward.get(step))
@@ -240,6 +289,7 @@ test "segmenting backward finds the boundaries forward does" {
             position = next
             step += 1
         }
+
         round += 1
     }
 }

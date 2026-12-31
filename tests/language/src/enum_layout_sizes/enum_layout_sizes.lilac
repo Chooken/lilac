@@ -47,7 +47,13 @@ check: function (ok: @bit8, code: @bit32) nothing {
     }
 }
 
-pin: function (size: @bit_native, align: @bit_native, want_size: @bit_native, want_align: @bit_native, code: @bit32) nothing {
+pin: function (
+    size: @bit_native,
+    align: @bit_native,
+    want_size: @bit_native,
+    want_align: @bit_native,
+    code: @bit32
+) nothing {
     check(size == want_size, code)
     check(align == want_align, @i_add_32(code, 0x80))
 }

@@ -14,6 +14,7 @@ test "ByteListWriter appends raw bytes" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(holds(ref list, "abc"))
 }
 
@@ -25,6 +26,7 @@ test "ByteListWriter appends after what the list holds" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(holds(ref list, "abcd"))
 }
 
@@ -36,10 +38,12 @@ test "ByteListWriter writes formats and lines" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     writer.write_line($" = {42}") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(holds(ref list, "12 + 30 = 42\n"))
 }
 
@@ -51,6 +55,7 @@ test "ByteListWriter keeps bytes that are not UTF-8" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(holds(ref list, "\xFF\xC3"))
 }
 
@@ -58,14 +63,17 @@ test "ByteListWriter grows the list across many writes" {
     list: List[Byte] = List[Byte].new()
     out: ByteListWriter = ByteListWriter.over(ref list)
     writer: Writer = out.writer()
+
     index: Int = 0
     loop if index < 1000 {
         writer.write_bytes("x") else -> error: Error {
             expect_with(false, $"write failed: {error}")
             return
         }
+
         index += 1
     }
+
     expect(list.get_unsafe_slice().get_count() == 1000)
     expect(list.get_unsafe_slice().get(999) == 0x78)
 }
@@ -77,10 +85,12 @@ test "ByteListWriter flushes without changing the list" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     out.writer().flush() else -> error: Error {
         expect_with(false, $"flush failed: {error}")
         return
     }
+
     expect(holds(ref list, "a"))
 }
 
@@ -92,5 +102,6 @@ test "Writer.from finds ByteListWriter's WRITER_TABLE" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(holds(ref list, "from"))
 }

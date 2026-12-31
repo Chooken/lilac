@@ -6,7 +6,6 @@ using Standard.Heap as Heap
 /// owner (a `List`, a `Map`) drops the ones it set. Move-only: two copies
 /// would free the room twice.
 Memory[T]: structure {
-
     private {
         /// The block of the header and the elements, or address 0 when
         /// nothing is allocated, so an empty `Memory` points at no code's
@@ -30,6 +29,7 @@ Memory[T]: structure {
     /// No elements, over the allocator of `other`.
     empty_like: function (other: readonly Memory[T]) result: Memory[T] {
         result = empty()
+
         if other.is_allocated() {
             result = new_using(0, other.block.header.allocator)
         }
@@ -46,16 +46,15 @@ Memory[T]: structure {
         }
 
         header: ref MemoryHeader = allocator.allocate_raw(
-            block_size(count), 
+            block_size(count),
             block_alignment()
         ) as ref MemoryHeader
+
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             forget_type()
         }
 
-        header = MemoryHeader {
-            allocator = allocator
-        }
+        header = MemoryHeader { allocator = allocator }
         result = Memory[T] {
             block = MemoryBlock.header(ref header)
             count = count
@@ -68,13 +67,15 @@ Memory[T]: structure {
 
     /// Element `index`, in place, to read; panics unless
     /// `0 <= index < count`.
-    read: function (self: readonly Memory[T], index: Int) readonly T => ref self.get_slice().read(index)
+    read: function (self: readonly Memory[T], index: Int) readonly T =>
+        ref self.get_slice().read(index)
 
     get_count: function (self: readonly Memory[T]) Int => self.count
 
     /// Every element as an `UnsafeSlice`, which owns and checks nothing,
     /// so it is the way out of a readonly `Memory` too.
-    get_slice: function (self: readonly Memory[T]) UnsafeSlice[T] => UnsafeSlice[T].new(ref self.elements(), self.count)
+    get_slice: function (self: readonly Memory[T]) UnsafeSlice[T] =>
+        UnsafeSlice[T].new(ref self.elements(), self.count)
 
     /// The allocator the elements come from: the default one for memory
     /// that started `empty` and hasn't grown.
@@ -86,7 +87,8 @@ Memory[T]: structure {
         }
     }
 
-    slice: function (self: readonly Memory[T], range: Range) UnsafeSlice[T] => self.get_slice().slice(range)
+    slice: function (self: readonly Memory[T], range: Range) UnsafeSlice[T] =>
+        self.get_slice().slice(range)
 
     /// A checked view that reads every element; it follows the memory
     /// when it resizes, and panics on an access past its new count.
@@ -96,11 +98,11 @@ Memory[T]: structure {
 
     /// Makes room for exactly `new_size` elements; the elements may move.
     resize: function (self, new_size: Int) nothing {
-
         if not self.is_allocated() {
             if new_size > 0 {
                 self = new(new_size)
             }
+
             return
         }
 
@@ -111,9 +113,9 @@ Memory[T]: structure {
         }
 
         header: ref MemoryHeader = allocator.reallocate_raw(
-            ref self.block.header as ref unknown, 
-            block_size(self.count), 
-            block_size(new_size), 
+            ref self.block.header as ref unknown,
+            block_size(self.count),
+            block_size(new_size),
             block_alignment()
         ) as ref MemoryHeader
 
@@ -129,7 +131,6 @@ Memory[T]: structure {
     /// leaves no elements: a view over it then panics instead of reading
     /// freed memory. Dropping it does the same.
     free: function (self) nothing {
-
         if not self.is_allocated() {
             return
         }
@@ -141,8 +142,8 @@ Memory[T]: structure {
         }
 
         allocator.free_raw(
-            ref self.block.header as ref unknown, 
-            block_size(self.count), 
+            ref self.block.header as ref unknown,
+            block_size(self.count),
             block_alignment()
         )
 
@@ -159,14 +160,14 @@ Memory[T]: structure {
     }
 
     private {
-
         /// Whether a block is allocated; an empty `Memory` has none.
         is_allocated: function (self: readonly Memory[T]) Bool => self.block.address != 0x0
 
         /// The first element, just past the header. With no block that is
         /// the header's size, an address aligned for `T` that is never
         /// read, since the count is 0.
-        elements: function (self: readonly Memory[T]) ref T => @ptr_add(@address_to_ptr(self.block.address), header_size()) as ref T
+        elements: function (self: readonly Memory[T]) ref T =>
+            @ptr_add(@address_to_ptr(self.block.address), header_size()) as ref T
 
         /// The header's size, rounded up so the elements after it are
         /// aligned.
@@ -176,12 +177,13 @@ Memory[T]: structure {
         block_size: function (count: Int) Int => header_size() + count * @size_of(T)
 
         /// A block's alignment: the header's or the elements', the larger.
-        block_alignment: function () Int => if @i_greater_than_u_native(@align_of(T), @align_of(MemoryHeader)) then @align_of(T) else @align_of(MemoryHeader)
+        block_alignment: function () Int =>
+            if @i_greater_than_u_native(@align_of(T), @align_of(MemoryHeader)) then @align_of(T)
+            else @align_of(MemoryHeader)
     }
 }
 
 private {
-
     /// Where a `Memory`'s block is: an address, 0 when there is none, or
     /// the header it holds once there is one.
     MemoryBlock: tagless either {
@@ -195,5 +197,8 @@ private {
 
     /// `value` rounded up to a multiple of `alignment` (a power of two),
     /// wrapping: an address may be past `Int.MAX` on a 32-bit target.
-    align_up: function (value: Int, alignment: Int) Int => @bit_and_native(value.wrapping_add(alignment - 1) as @bit_native, @bit_not_native((alignment - 1) as @bit_native))
+    align_up: function (value: Int, alignment: Int) Int => @bit_and_native(
+        value.wrapping_add(alignment - 1) as @bit_native,
+        @bit_not_native((alignment - 1) as @bit_native)
+    )
 }

@@ -2,7 +2,6 @@ using Standard.Heap as Heap
 
 /// Items held at most once each. An item is whatever a [`Map`]'s key may be.
 Set[K]: structure {
-
     private {
         map: Map[K, Empty]
     }
@@ -19,8 +18,8 @@ Set[K]: structure {
     /// allocator.
     @from_values[N: Int]: function (values: @array(K, N)) set: Set[K] {
         set = Set[K].new()
-        index: Int = 0
 
+        index: Int = 0
         loop if index < N {
             set.add(@read(ref @array_at(ref values, index as @bit_native)))
             index += 1
@@ -55,13 +54,12 @@ Set[K]: structure {
 
     /// Walks the items, a copy of each, in no particular order. Adding or
     /// removing items during a walk may skip some or give one twice.
-    iterator: function (self) Iterator[K] => Iterator[K].from[Set[K]](ref self, ref Set[K].next_item)
+    iterator: function (self) Iterator[K] =>
+        Iterator[K].from[Set[K]](ref self, ref Set[K].next_item)
 
     private {
-
         /// `Iterator`'s step: a copy of the first item from bucket `index` on.
         next_item: function (self, index: Int) next_index: Int, item: Optional[K] {
-
             found: Int = self.map.find_occupied(index) else {
                 next_index = index
                 item = .None
@@ -79,8 +77,8 @@ Set[K]: structure {
     /// Writes it for `Json.save`, `Bytes.save` and every other format.
     save: function (self: readonly Set[K], to: ref Saving.Saver) nothing {
         to.begin_list(self.get_count())
-        at: Int = 0
 
+        at: Int = 0
         loop if self.map.find_occupied(at) -> found: Int {
             to.value[K](self.map.read_slot(found).key)
             at = found + 1

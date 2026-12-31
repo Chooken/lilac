@@ -123,7 +123,8 @@ count_copies[T]: function (value: readonly T, times: Int) copies: Int {
     loop if index < times {
         index += 1
 
-        if @is_copyable(T) { } else {
+        if @is_copyable(T) {
+        } else {
             continue
         }
 

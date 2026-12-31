@@ -14,7 +14,8 @@ private {
 
         hash: function (self: readonly Crowded) @bit64 => 0x7
 
-        @eql: function (lhs: readonly Crowded, rhs: readonly Crowded) Bool => lhs.number == rhs.number
+        @eql: function (lhs: readonly Crowded, rhs: readonly Crowded) Bool =>
+            lhs.number == rhs.number
     }
 
     /// Hashes that differ only in their lowest bits, as a number's own bits do.
@@ -46,8 +47,8 @@ private {
 
     expect_walk_finds_all: function (map: ref Map[Int, Int], count: Int) nothing {
         found: Int = 0
-        walk: MapIterator[Int, Int] = map.iterator()
 
+        walk: MapIterator[Int, Int] = map.iterator()
         loop if walk.next() -> pair: KeyValue[Int, Int] {
             expect_equal(pair.value, pair.key * 3)
             found += 1
@@ -59,8 +60,8 @@ private {
 
 test "keys with one hash are all found, and gone once removed" {
     map: Map[Crowded, Int] = .new()
-    number: Int = 0
 
+    number: Int = 0
     loop if number < 100 {
         map.add(Crowded { number = number }, number * 2)
         number += 1
@@ -98,8 +99,8 @@ test "keys with one hash are all found, and gone once removed" {
 
 test "keys whose hashes are plain numbers are all found" {
     map: Map[Plain, Int] = .new()
-    number: Int = 0
 
+    number: Int = 0
     loop if number < 1000 {
         map.add(Plain { number = number * 1024 }, number)
         number += 1
@@ -172,14 +173,14 @@ test "random changes do what a list of the values does" {
 
 test "small keys spread over the lowest and the highest bits" {
     steps: Array[Int, 6] { 1, 8, 1024, 4294967296, 72057594037927936, -1 }
-    each: Int = 0
 
+    each: Int = 0
     loop if each < steps.get_count() {
         // How many of 4,096 keys each of 64 groups gets, and how many have each tag.
         groups: Array[Int, 64] = .filled(0)
         tags: Array[Int, 64] = .filled(0)
-        number: Int = 0
 
+        number: Int = 0
         loop if number < 4096 {
             hash: Uint64 = Hash.hash_of[Int](number.wrapping_multiply(steps.read(each))) as Uint64
             groups.get((hash % 64).to_int_wrapping()) += 1
@@ -188,7 +189,6 @@ test "small keys spread over the lowest and the highest bits" {
         }
 
         place: Int = 0
-
         // 64 each would be even, and 120 would be a one in a billion chance.
         loop if place < 64 {
             expect(groups.read(place) < 120)

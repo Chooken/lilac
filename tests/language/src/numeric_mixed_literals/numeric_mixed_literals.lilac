@@ -12,9 +12,12 @@ program: function () nothing {
     small: Uint8 = 100
     wide: Uint16 = 65534
     print_line($"{big * 3} {small * 2} {wide + 1}")
+
     x: Float64 = 3.5
     y: Float32 = 0.5
-    print_line($"{(x * 2.0).to_int32_truncated()} {(2.0 * y).to_int32_truncated()} {(-x + 0.5).to_int32_truncated()} {(1.0 / y).to_int32_truncated()}")
+    print_line(
+        $"{(x * 2.0).to_int32_truncated()} {(2.0 * y).to_int32_truncated()} {(-x + 0.5).to_int32_truncated()} {(1.0 / y).to_int32_truncated()}"
+    )
 }
 
 test "numeric_mixed_literals" {

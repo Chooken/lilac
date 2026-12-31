@@ -33,14 +33,17 @@ private {
             res = Scaled.exact(x)
             return
         }
+
         if x.is_infinite() {
             res = Scaled.plain(if x < 0.0 then -PI_2 else PI_2)
             return
         }
+
         if x.abs() < 7.450580596923828e-9 {
             res = Scaled.exact(x)
             return
         }
+
         a: Dd = atan_positive(Dd.of(x.abs()))
         res = Scaled.plain(if x < 0.0 then -a else a)
     }
@@ -63,9 +66,11 @@ private {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         negative_y: Bool = y.is_sign_negative()
         negative_x: Bool = x.is_sign_negative()
         angle: Dd.of(0.0)
+
         if y.is_zero() {
             if negative_x {
                 angle = PI
@@ -98,13 +103,16 @@ private {
             my: PlainFloat, ey: Int32 = normalized(ay)
             mx: PlainFloat, ex: Int32 = normalized(ax)
             d: Int32 = ey - ex
+
             if d > 60 as Int32 {
                 angle = PI_2 - Dd.of(ax / ay)
+
                 if negative_x {
                     angle = PI - angle
                 }
             } else if d < (-60 as Int32) {
                 q: Dd.quotient(my, mx)
+
                 if negative_x {
                     angle = PI - q.scale(d)
                 } else {
@@ -113,11 +121,13 @@ private {
                 }
             } else {
                 angle = atan_positive(Dd.quotient(my, mx).scale(d))
+
                 if negative_x {
                     angle = PI - angle
                 }
             }
         }
+
         res = Scaled.plain(if negative_y then -angle else angle)
     }
 
@@ -130,15 +140,19 @@ private {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         if x.is_zero() or x.abs() < 7.450580596923828e-9 {
             res = Scaled.exact(x)
             return
         }
+
         a: PlainFloat = x.abs()
         angle: Dd = PI_2
+
         if a != 1.0 {
             angle = atan_positive(Dd.of(a) / complement(a))
         }
+
         res = Scaled.plain(if x < 0.0 then -angle else angle)
     }
 
@@ -148,19 +162,24 @@ private {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         if x == 1.0 {
             res = Scaled.exact(0.0)
             return
         }
+
         if x == -1.0 {
             res = Scaled.plain(PI)
             return
         }
+
         a: PlainFloat = x.abs()
+
         if a < 1e-30 {
             res = Scaled.plain(PI_2 - Dd.of(x))
             return
         }
+
         angle: Dd = atan_positive(complement(a) / Dd.of(a))
         res = Scaled.plain(if x < 0.0 then PI - angle else angle)
     }

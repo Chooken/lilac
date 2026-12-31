@@ -5,6 +5,7 @@ using Standard
 
 Account: structure {
     owner: Int
+
     private {
         pin: Int
     }

@@ -11,30 +11,39 @@ using Standard.Terminal as Terminal
 
 main: function () {
     print_line($"{bold("Basic colors")}")
-    print_line($"{red("red")} {green("green")} {yellow("yellow")} {blue("blue")} {magenta("magenta")} {cyan("cyan")} {bright_red("bright red")} {bright_blue("bright blue")}")
-    print_line($"{bold("b")} {dim("dim")} {italic("italic")} {underline("underline")} {inverse("inverse")} {strikethrough("struck")}")
+    print_line(
+        $"{red("red")} {green("green")} {yellow("yellow")} {blue("blue")} {magenta("magenta")} {cyan("cyan")} {bright_red("bright red")} {bright_blue("bright blue")}"
+    )
+    print_line(
+        $"{bold("b")} {dim("dim")} {italic("italic")} {underline("underline")} {inverse("inverse")} {strikethrough("struck")}"
+    )
 
     print_line($"{bold("Palette")}")
+
     index: Int = 16
     loop if index < 52 {
         print($"{Style.new().on(.Palette(index.to_uint8_wrapping())).paint(" ")}")
         index += 1
     }
+
     print_line("")
 
     print_line($"{bold("24-bit")}")
+
     step: Int = 0
     loop if step < 64 {
         level: Uint8 = (step * 4).to_uint8_wrapping()
         print($"{Style.new().on(Color.rgb(level, 0, 255 - level)).paint(" ")}")
         step += 1
     }
+
     print_line("")
 
     size: TerminalSize = Terminal.size() else {
         print_line("standard output is not a terminal: no box")
         return
     }
+
     print_line($"the terminal is {size.columns} columns by {size.rows} rows")
 
     enter_alternate_screen()
@@ -61,18 +70,23 @@ draw_box: function (size: TerminalSize) {
     row: Int = 1
     loop if row <= size.rows {
         move_to(row, 1)
+
         if row == 1 or row == size.rows {
             print($"{cyan("+")}")
+
             column: Int = 2
             loop if column < size.columns {
                 print($"{cyan("-")}")
                 column += 1
             }
+
             print($"{cyan("+")}")
         } else {
             print($"{cyan("|")}{Cursor.to_column(size.columns)}{cyan("|")}")
         }
+
         row += 1
     }
+
     Terminal.flush()
 }

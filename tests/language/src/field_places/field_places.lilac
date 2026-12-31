@@ -1,4 +1,3 @@
-
 set: function (r: ref @bit32, v: @bit32) nothing {
     r = v
 }

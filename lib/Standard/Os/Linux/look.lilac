@@ -117,6 +117,7 @@ private {
             "jbe 2f"
             "movq 16(%r8), %rcx"
             "2:"
+
             // `process_vm_readv` of its own memory. No register has to be kept: the return from
             // the signal brings all of them back.
             "movq %r8, %r12"

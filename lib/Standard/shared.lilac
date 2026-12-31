@@ -17,7 +17,6 @@ using Standard.Os as Os
 /// refuses it through one handle (`E099`); through two handles to the same
 /// value the program panics, on the change.
 Shared[T]: structure {
-
     private {
         ptr: unsafe ref SharedData[T]
     }
@@ -25,9 +24,12 @@ Shared[T]: structure {
     /// Every owner reaches one value, and two threads could change it at
     /// the same time. Put a lock around it (`Shared[Sync.Mutex[T]]`), or
     /// make it an atomic.
-    @sendable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+    @sendable: function () yes: @bit8 =>
+        @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+
     /// As with `@sendable`: put a lock around the value.
-    @shareable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+    @shareable: function () yes: @bit8 =>
+        @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
 
     /// A first owner of `value`, moved onto the heap from
     /// `Heap.default_allocator`.
@@ -74,6 +76,7 @@ Shared[T]: structure {
 
     @on_drop: function (self) nothing {
         value: Int = self.ptr.strong_references.decrement()
+
         if value == 1 {
             // The last owner: the value goes now, its memory once no
             // `Weak` needs to look at the counts.
@@ -99,19 +102,24 @@ Shared[T]: structure {
     }
 
     @on_change: function (self) nothing {
-        if @builtin.Build.runtime_checks and has_own_borrow(self.ptr.borrows.get(), borrow_mark[T]()) {
+        if @builtin.Build.runtime_checks
+                and has_own_borrow(self.ptr.borrows.get(), borrow_mark[T]()) {
             @check_failed("a `Shared` value changes while a reference into it is still in use")
         }
     }
 
     /// It can't be: this is the error when a program tries.
     save: function (self: readonly Shared[T], _to: ref Saving.Saver) nothing {
-        @compile_error("a value with several owners can't be saved, or each would come back with its own: save it once, and its number or name where it is used")
+        @compile_error(
+            "a value with several owners can't be saved, or each would come back with its own: save it once, and its number or name where it is used"
+        )
     }
 
     /// It can't be: this is the error when a program tries.
     load: function (_from: ref Saving.Loader) Shared[T] else Saving.LoadError {
-        @compile_error("a value with several owners can't be saved, or each would come back with its own: save it once, and its number or name where it is used")
+        @compile_error(
+            "a value with several owners can't be saved, or each would come back with its own: save it once, and its number or name where it is used"
+        )
     }
 }
 
@@ -122,7 +130,6 @@ Shared[T]: structure {
 ///
 /// Like `Shared`, copies may be made and dropped on any thread.
 Weak[T]: structure {
-
     private {
         ptr: unsafe ref SharedData[T]
     }
@@ -130,16 +137,19 @@ Weak[T]: structure {
     /// Every owner reaches one value, and two threads could change it at
     /// the same time. Put a lock around it (`Shared[Sync.Mutex[T]]`), or
     /// make it an atomic.
-    @sendable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+    @sendable: function () yes: @bit8 =>
+        @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+
     /// As with `@sendable`: put a lock around the value.
-    @shareable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+    @shareable: function () yes: @bit8 =>
+        @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
 
     /// A new owner of the value, if it is still alive; fails once the last
     /// `Shared` of it has been dropped.
     to_shared: function (self) shared: Shared[T] else nothing {
         count: Int = self.ptr.strong_references.get()
-        loop {
 
+        loop {
             if count == 0 {
                 fail
             }
@@ -166,12 +176,16 @@ Weak[T]: structure {
 
     /// It can't be: this is the error when a program tries.
     save: function (self: readonly Weak[T], _to: ref Saving.Saver) nothing {
-        @compile_error("a `Weak` owns nothing, so nothing would keep what is loaded: save a number or a name for what it refers to")
+        @compile_error(
+            "a `Weak` owns nothing, so nothing would keep what is loaded: save a number or a name for what it refers to"
+        )
     }
 
     /// It can't be: this is the error when a program tries.
     load: function (_from: ref Saving.Loader) Weak[T] else Saving.LoadError {
-        @compile_error("a `Weak` owns nothing, so nothing would keep what is loaded: save a number or a name for what it refers to")
+        @compile_error(
+            "a `Weak` owns nothing, so nothing would keep what is loaded: save a number or a name for what it refers to"
+        )
     }
 }
 
@@ -204,6 +218,7 @@ private {
     // dropped) with the last.
     release[T]: function (shared_data: ref SharedData[T]) nothing {
         value: Int = shared_data.weak_references.decrement()
+
         if value == 1 {
             allocator: Heap.Allocator = shared_data.allocator
             allocator.unsafe_free[SharedData[T]](ref shared_data)

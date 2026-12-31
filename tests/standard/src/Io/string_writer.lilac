@@ -18,6 +18,7 @@ test "StringWriter appends what it is given" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect_text($"{text}", "abc1 \xC3\xA9")
 }
 
@@ -83,9 +84,11 @@ test "StringWriter repairs bad bytes as String does" {
 
 test "A dropped StringWriter flushes what it holds" {
     text: String = $"a"
+
     if true {
         out: StringWriter = StringWriter.over(ref text)
         put(out.writer(), "\xF0\x9F")
     }
+
     expect_text($"{text}", "a\xEF\xBF\xBD")
 }

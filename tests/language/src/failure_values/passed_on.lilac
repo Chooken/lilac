@@ -22,7 +22,9 @@ owned: function (good: Bool) name: String else lost: Token {
 
 test "a failure is passed on with its values" {
     expect(if eighth(40) -> v: Int then v == 5 else false)
-    why: String = if eighth(12) -> v: Int then "" else -> left: Int, reason: String => $"{left}: {reason}" as String
+    why: String =
+        if eighth(12) -> v: Int then ""
+            else -> left: Int, reason: String => $"{left}: {reason}" as String
     expect_text(why, "3: 3 is odd")
 }
 

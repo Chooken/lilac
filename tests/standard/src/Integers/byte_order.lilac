@@ -10,7 +10,10 @@ test "endian conversions" {
     v: Uint32 = 0x12345678
     be: Uint32 = v.to_big_endian()
     le: Uint32 = v.to_little_endian()
-    expect_text($"{be.hex()} {le.hex()} {Uint32.from_big_endian(be).hex()} {be.from_big_endian().hex()} {(0x5A as Int8).to_big_endian().hex()}", "78563412 12345678 12345678 12345678 5a")
+    expect_text(
+        $"{be.hex()} {le.hex()} {Uint32.from_big_endian(be).hex()} {be.from_big_endian().hex()} {(0x5A as Int8).to_big_endian().hex()}",
+        "78563412 12345678 12345678 12345678 5a"
+    )
 }
 
 test "byte order in global initializers" {

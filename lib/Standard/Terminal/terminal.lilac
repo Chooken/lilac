@@ -20,11 +20,13 @@ size: function () size: TerminalSize else nothing {
     if Os.terminal_size(Os.standard_output()).get() -> found: Os.TerminalSize {
         rows: Int = found.rows as Uint16 as Int
         columns: Int = found.columns as Uint16 as Int
+
         if rows > 0 as Int and columns > 0 as Int {
             size = TerminalSize { rows = rows, columns = columns }
             return
         }
     }
+
     fail
 }
 

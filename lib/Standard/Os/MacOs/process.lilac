@@ -2,10 +2,12 @@
 
 /// Runs `atexit` handlers and flushes C `stdio`, then ends the process.
 exit: extern function (status: @bit32) never
+
 /// Ends the process at once.
 _exit: extern function (status: @bit32) never
 abort: extern function () never
 getpid: extern function () pid: @bit32
+
 /// Zero when it fails, else how long the path is.
 proc_pidpath: extern function (pid: @bit32, buffer: ref unknown, buffersize: @bit32) length: @bit32
 kill: extern function (pid: @bit32, sig: @bit32) result: @bit32
@@ -73,24 +75,49 @@ _NSGetEnviron: extern function () environ: ref unknown
 // Starting a program. A `posix_spawn_file_actions_t` and a
 // `posix_spawnattr_t` are each a pointer. These return an `errno` value and
 // leave `errno()` alone.
-posix_spawn: extern function (pid: ref @bit32, path: ref @bit8, file_actions: ref @bit_native, attrp: ref @bit_native, argv: ref unknown, envp: ref unknown) result: @bit32
+posix_spawn: extern function (
+    pid: ref @bit32,
+    path: ref @bit8,
+    file_actions: ref @bit_native,
+    attrp: ref @bit_native,
+    argv: ref unknown,
+    envp: ref unknown
+) result: @bit32
 posix_spawnattr_init: extern function (attr: ref @bit_native) result: @bit32
 posix_spawnattr_destroy: extern function (attr: ref @bit_native) result: @bit32
+
 /// `flags` is a C `short`.
 posix_spawnattr_setflags: extern function (attr: ref @bit_native, flags: @bit32) result: @bit32
 posix_spawn_file_actions_init: extern function (file_actions: ref @bit_native) result: @bit32
 posix_spawn_file_actions_destroy: extern function (file_actions: ref @bit_native) result: @bit32
-posix_spawn_file_actions_adddup2: extern function (file_actions: ref @bit_native, fildes: @bit32, newfildes: @bit32) result: @bit32
-posix_spawn_file_actions_addinherit_np: extern function (file_actions: ref @bit_native, fildes: @bit32) result: @bit32
+posix_spawn_file_actions_adddup2: extern function (
+    file_actions: ref @bit_native,
+    fildes: @bit32,
+    newfildes: @bit32
+) result: @bit32
+posix_spawn_file_actions_addinherit_np: extern function (
+    file_actions: ref @bit_native,
+    fildes: @bit32
+) result: @bit32
+
 /// Since macOS 10.15, and on no iPhone.
-posix_spawn_file_actions_addchdir_np: extern function (file_actions: ref @bit_native, path: ref @bit8) result: @bit32
+posix_spawn_file_actions_addchdir_np: extern function (
+    file_actions: ref @bit_native,
+    path: ref @bit8
+) result: @bit32
 
 // Threads. A `pthread_t` is a pointer-sized `@bit_native`; `start_routine`
 // is a C-ABI `void *(*)(void *)`.
-pthread_create: extern function (thread: ref @bit_native, attr: ref unknown, start_routine: ref unknown, arg: ref unknown) result: @bit32
+pthread_create: extern function (
+    thread: ref @bit_native,
+    attr: ref unknown,
+    start_routine: ref unknown,
+    arg: ref unknown
+) result: @bit32
 pthread_join: extern function (thread: @bit_native, value_ptr: ref unknown) result: @bit32
 pthread_detach: extern function (thread: @bit_native) result: @bit32
 pthread_self: extern function () thread: @bit_native
+
 /// The system-wide id of `thread` (`0`: the calling thread), unique for
 /// the life of the system.
 pthread_threadid_np: extern function (thread: @bit_native, thread_id: ref @bit64) result: @bit32
@@ -106,5 +133,15 @@ os_unfair_lock_unlock: extern function (lock: ref unknown) nothing
 // `addr` is `value`, until woken or `timeout` nanoseconds pass (`0`:
 // never). The interface is private but stable: libc++'s `atomic::wait`
 // is built on it. With `ULF_NO_ERRNO` a failure is a negative errno.
-__ulock_wait2: extern function (operation: @bit32, addr: ref unknown, value: @bit64, timeout: @bit64, value2: @bit64) result: @bit32
-__ulock_wake: extern function (operation: @bit32, addr: ref unknown, wake_value: @bit64) result: @bit32
+__ulock_wait2: extern function (
+    operation: @bit32,
+    addr: ref unknown,
+    value: @bit64,
+    timeout: @bit64,
+    value2: @bit64
+) result: @bit32
+__ulock_wake: extern function (
+    operation: @bit32,
+    addr: ref unknown,
+    wake_value: @bit64
+) result: @bit32

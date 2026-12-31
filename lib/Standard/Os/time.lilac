@@ -16,7 +16,10 @@ monotonic_nanos: function () nanos: @bit64 {
             // Whole seconds and the rest apart, so nothing overflows.
             seconds: @bit64 = @i_div_u_64(counter, frequency)
             rest: @bit64 = @i_mod_u_64(counter, frequency)
-            nanos = @i_add_64(@i_mul_64(seconds, nanos_per_second), @i_div_u_64(@i_mul_64(rest, nanos_per_second), frequency))
+            nanos = @i_add_64(
+                @i_mul_64(seconds, nanos_per_second),
+                @i_div_u_64(@i_mul_64(rest, nanos_per_second), frequency)
+            )
         }
         .Linux => {
             nanos = linux_clock(Linux.CLOCK_MONOTONIC)
@@ -25,7 +28,9 @@ monotonic_nanos: function () nanos: @bit64 {
             nanos = MacOs.clock_gettime_nsec_np(MacOs.CLOCK_UPTIME_RAW)
         }
     } else {
-        @compile_error("Standard.Os has no files, clocks, random bytes or threads on a target with no OS")
+        @compile_error(
+            "Standard.Os has no files, clocks, random bytes or threads on a target with no OS"
+        )
     }
 }
 
@@ -36,7 +41,10 @@ wall_clock_nanos: function () nanos: @bit64 {
             // 100-nanosecond ticks since 1601.
             time: Windows.FILETIME { dwLowDateTime = 0x0, dwHighDateTime = 0x0 }
             Windows.GetSystemTimePreciseAsFileTime(ref time)
-            ticks: @bit64 = @bit_or_64(@bit_shift_left_64(@extend_zero(time.dwHighDateTime), 0x20), @extend_zero(time.dwLowDateTime))
+            ticks: @bit64 = @bit_or_64(
+                @bit_shift_left_64(@extend_zero(time.dwHighDateTime), 0x20),
+                @extend_zero(time.dwLowDateTime)
+            )
             nanos = @i_mul_64(@i_sub_64(ticks, windows_epoch), 0x64)
         }
         .Linux => {
@@ -46,7 +54,9 @@ wall_clock_nanos: function () nanos: @bit64 {
             nanos = MacOs.clock_gettime_nsec_np(MacOs.CLOCK_REALTIME)
         }
     } else {
-        @compile_error("Standard.Os has no files, clocks, random bytes or threads on a target with no OS")
+        @compile_error(
+            "Standard.Os has no files, clocks, random bytes or threads on a target with no OS"
+        )
     }
 }
 
@@ -61,14 +71,18 @@ sleep: function (nanos: @bit64) nothing {
         .Windows => {
             // Whole milliseconds, rounded up, in slices `Sleep` accepts.
             millis: @bit64 = @i_div_u_64(@i_add_64(nanos, 0xF423F), 0xF4240)
+
             loop {
                 if millis == 0x0 {
                     break
                 }
+
                 slice: @bit64 = millis
+
                 if @i_greater_than_u_64(slice, 0xFFFFFFFE) {
                     slice = 0xFFFFFFFE
                 }
+
                 Windows.Sleep(@truncate(slice))
                 millis = @i_sub_64(millis, slice)
             }
@@ -80,13 +94,21 @@ sleep: function (nanos: @bit64) nothing {
                 tv_sec = @i_div_u_64(deadline, nanos_per_second)
                 tv_nsec = @i_mod_u_64(deadline, nanos_per_second)
             }
+
             loop {
-                result: @bit_native = Linux.clock_nanosleep(Linux.CLOCK_MONOTONIC, Linux.TIMER_ABSTIME, ref until, @address_to_ptr(0x0))
+                result: @bit_native = Linux.clock_nanosleep(
+                    Linux.CLOCK_MONOTONIC,
+                    Linux.TIMER_ABSTIME,
+                    ref until,
+                    @address_to_ptr(0x0)
+                )
+
                 if Linux.is_error(result) {
                     if Linux.errno_of(result) == Linux.EINTR {
                         continue
                     }
                 }
+
                 break
             }
         }
@@ -96,6 +118,7 @@ sleep: function (nanos: @bit64) nothing {
                 tv_nsec = @i_mod_u_64(nanos, nanos_per_second)
             }
             remaining: MacOs.Timespec { tv_sec = 0x0, tv_nsec = 0x0 }
+
             loop {
                 if MacOs.nanosleep(ref request, ref remaining as ref unknown) == 0xFFFFFFFF {
                     if MacOs.errno() == MacOs.EINTR {
@@ -103,6 +126,7 @@ sleep: function (nanos: @bit64) nothing {
                         continue
                     }
                 }
+
                 break
             }
         }

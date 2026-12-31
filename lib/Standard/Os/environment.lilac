@@ -9,7 +9,11 @@ using Standard.Os.Windows as Windows
 /// `buffer`, which holds `capacity` bytes: its length in bytes, or `.None`
 /// when the variable is not set. A length past `capacity` says the value
 /// does not fit, and `buffer` then holds nothing of it.
-environment_variable: function (name: @byte_buffer, buffer: ref @bit8, capacity: @bit_native) length: Optional[@bit_native] {
+environment_variable: function (
+    name: @byte_buffer,
+    buffer: ref @bit8,
+    capacity: @bit_native
+) length: Optional[@bit_native] {
     match PLATFORM {
         .Windows => {
             length = windows_environment_variable(name, ref buffer, capacity)
@@ -39,7 +43,6 @@ read_environment: function (buffer: ref @bit8, capacity: Int) length: Int {
 
 private {
     copy_environment: function (buffer: ref @bit8, capacity: Int) length: Int {
-
         length = 0
 
         match PLATFORM {
@@ -52,6 +55,7 @@ private {
 
                 // The last one is empty.
                 units: Int = 0
+
                 loop {
                     next: ref @bit16 =
                         @ptr_add(ref block as ref unknown, (units * 2).data) as ref @bit16
@@ -80,6 +84,7 @@ private {
             }
 
             index: Int = 0
+
             loop {
                 slot: ref @bit_native = @ptr_add(
                     environment_vector,
@@ -106,7 +111,11 @@ private {
     /// `GetEnvironmentVariableW` into UTF-16 pages, then UTF-8 into
     /// `buffer`. The value fits in at most `capacity` UTF-16 units when it
     /// fits in `capacity` bytes.
-    windows_environment_variable: function (name: @byte_buffer, buffer: ref @bit8, capacity: @bit_native) length: Optional[@bit_native] {
+    windows_environment_variable: function (
+        name: @byte_buffer,
+        buffer: ref @bit8,
+        capacity: @bit_native
+    ) length: Optional[@bit_native] {
         length = .None
 
         wide_name: SystemText.wide_of(name, "") else {
@@ -121,8 +130,13 @@ private {
         }
 
         value: ref @bit16 = memory as ref @bit16
-        found: @bit32 = Windows.GetEnvironmentVariableW(ref wide_name.wide(), ref value, @truncate(units))
+        found: @bit32 = Windows.GetEnvironmentVariableW(
+            ref wide_name.wide(),
+            ref value,
+            @truncate(units)
+        )
         found_units: @bit_native = @extend_zero(found)
+
         if found == 0x0 {
             if Windows.GetLastError() != Windows.ERROR_ENVVAR_NOT_FOUND {
                 length = .Some(0x0)
@@ -131,7 +145,12 @@ private {
             // Too long: `found` counts its NUL too.
             length = .Some(found_units)
         } else {
-            written: Int = to_utf8(ref value, Int { data = found_units }, ref buffer, Int { data = capacity })
+            written: Int = to_utf8(
+                ref value,
+                Int { data = found_units },
+                ref buffer,
+                Int { data = capacity }
+            )
 
             if written == 0 {
                 length = .Some(@i_add_native(capacity, 0x1))
@@ -145,37 +164,59 @@ private {
 
     /// Finds `name=` among the `environment_vector`'s NUL-terminated
     /// entries (a null address ends it) and copies what follows.
-    vector_environment_variable: function (name: @byte_buffer, buffer: ref @bit8, capacity: @bit_native) length: Optional[@bit_native] {
+    vector_environment_variable: function (
+        name: @byte_buffer,
+        buffer: ref @bit8,
+        capacity: @bit_native
+    ) length: Optional[@bit_native] {
         length = .None
+
         if @ptr_to_address(environment_vector) == 0x0 {
             return
         }
+
         name_length: @bit_native = @byte_buffer_len(name)
         name_text: ref @bit8 = ref @byte_buffer_ptr(name)
         index: @bit_native = 0x0
+
         loop {
-            slot: ref @bit_native = @ptr_add(environment_vector, @i_mul_native(index, @size_of(@bit_native))) as ref @bit_native
+            slot: ref @bit_native = @ptr_add(
+                environment_vector,
+                @i_mul_native(index, @size_of(@bit_native))
+            ) as ref @bit_native
             address: @bit_native = slot
+
             if address == 0x0 {
                 return
             }
+
             entry: ref @bit8 = @address_to_ptr(address) as ref @bit8
+
             at: @bit_native = 0x0
-            loop if @i_less_than_u_native(at, name_length) and @load_u8(ref entry, at) == @load_u8(ref name_text, at) {
+            loop if @i_less_than_u_native(at, name_length)
+                    and @load_u8(ref entry, at) == @load_u8(ref name_text, at) {
                 at = @i_add_native(at, 0x1)
             }
+
             if at == name_length and @load_u8(ref entry, at) == 0x3D {
-                value: ref @bit8 = @ptr_add(ref entry as ref unknown, @i_add_native(at, 0x1)) as ref @bit8
+                value: ref @bit8 = @ptr_add(
+                    ref entry as ref unknown,
+                    @i_add_native(at, 0x1)
+                ) as ref @bit8
+
                 size: @bit_native = 0x0
                 loop if @load_u8(ref value, size) != 0x0 {
                     size = @i_add_native(size, 0x1)
                 }
+
                 if not @i_greater_than_u_native(size, capacity) {
                     @memcpy(ref buffer as ref unknown, ref value as ref unknown, size)
                 }
+
                 length = .Some(size)
                 return
             }
+
             index = @i_add_native(index, 0x1)
         }
     }

@@ -1,4 +1,3 @@
-
 Maybe[T]: either {
     Some: T
     None
@@ -7,8 +6,11 @@ Maybe[T]: either {
 program: function () code: @bit32 {
     code = 0x0
     m: Maybe[@bit32] = Maybe[@bit32].Some(0x9)
+
     match m {
-        .Some -> v: @bit32 { code = v }
+        .Some -> v: @bit32 {
+            code = v
+        }
         .None => Transcript.fail_with(0x0)
     }
 }

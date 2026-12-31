@@ -24,11 +24,13 @@ program: function () nothing {
     }
 
     copy: Weak[Noisy] = weak
+
     if copy.to_shared() -> again: Shared[Noisy] {
         print_line($"copied weak: upgraded (wrong) {again.value().n}")
     } else {
         print_line("copied weak: gone")
     }
+
     print_line("done")
 }
 
@@ -41,6 +43,7 @@ make: function () weak: Weak[Noisy] {
     print_line($"{first.value().n} {second.value().n}")
 
     weak = second.new_weak()
+
     if weak.to_shared() -> third: Shared[Noisy] {
         print_line($"upgraded {third.value().n}")
     } else {

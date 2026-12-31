@@ -80,15 +80,14 @@ test "a command line comes apart as it was put together" {
     // What matters to Windows, and something that takes more than one byte.
     letters: List[String] = List[String] { "a", " ", "\t", "\"", "\\", "é", "*" }
     random: Random = Random.seeded(7)
-    round: Int = 0
 
+    round: Int = 0
     loop if round < 3000 {
         arguments: List[String] = List[String] { "C:\\my programs\\seek" }
-
         loop if arguments.get_count() < 6 {
             argument: String = ""
-            left: Int = random.int_in(Range.of(0, 8))
 
+            left: Int = random.int_in(Range.of(0, 8))
             loop if left > 0 {
                 argument.add(letters.read(random.int_in(Range.of(0, letters.get_count()))))
                 left -= 1
@@ -117,10 +116,12 @@ private {
     check: function (line: String, expected: @byte_buffer) nothing {
         written: String = ""
         arguments: List[String] = Process.split_command_line(line)
+
         view: MemoryView[String] = arguments.view()
         loop if view.next() -> argument: String {
             written.add($"[{argument}]")
         }
+
         Testing.expect_text($"{written}", expected)
     }
 }

@@ -5,7 +5,6 @@
 /// they are in use. A literal's bytes live in the code that wrote it: one
 /// gathered by a shared library dangles once that library is unloaded.
 Gathered: structure {
-
     private {
         literal: @byte_buffer
         copy: String
@@ -30,8 +29,10 @@ gather: function (text: Format) result: Gathered {
             result = Gathered { literal = "", copy = String.new(text), in_place = false }
             return
         }
+
         result = Gathered { literal = piece, copy = String.new(""), in_place = true }
         return
     }
+
     result = Gathered { literal = "", copy = String.new(text), in_place = false }
 }

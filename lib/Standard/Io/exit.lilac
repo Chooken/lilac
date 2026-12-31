@@ -13,6 +13,7 @@ at_exit: function (hook: ref function () nothing) nothing {
     if not exit_hooks.lock().value().add(hook) {
         @panic("at_exit: more than 8 exit hooks")
     }
+
     if borrowed_streams.get() -> streams: SharedStreams {
         streams.add_exit_hook(hook)
     }
@@ -22,6 +23,7 @@ at_exit: function (hook: ref function () nothing) nothing {
 /// not run. Nothing happens when there is none.
 remove_exit_hook: function (hook: ref function () nothing) nothing {
     exit_hooks.lock().value().remove(hook)
+
     if borrowed_streams.get() -> streams: SharedStreams {
         streams.remove_exit_hook(hook)
     }
@@ -34,9 +36,11 @@ run_exit_hooks: function () nothing {
         streams.run_exit_hooks()
         return
     }
+
     if exit_hooks_ran.get_then_swap(true) {
         return
     }
+
     // One at a time, so none runs with the lock held.
     loop if take_exit_hook() -> hook: ExitHook {
         hook.run()
@@ -45,15 +49,20 @@ run_exit_hooks: function () nothing {
 
 private {
     exit_hooks_ran: Sync.AtomicBool = Sync.AtomicBool.new(false)
-    exit_hooks: Sync.Mutex[ExitHooks] = Sync.Mutex[ExitHooks].new(ExitHooks { count = 0, all = @array(ExitHook, 8) {} })
+    exit_hooks: Sync.Mutex[ExitHooks] = Sync.Mutex[ExitHooks].new(ExitHooks {
+        count = 0
+        all = @array(ExitHook, 8) {}
+    })
 
     /// Takes the newest hook off the list.
     take_exit_hook: function () hook: ExitHook else nothing {
         guard: Sync.MutexGuard[ExitHooks] = exit_hooks.lock()
         hooks: ref ExitHooks = ref guard.value()
+
         if hooks.count == 0 {
             fail
         }
+
         hooks.count -= 1
         hook = @array_at(ref hooks.all, hooks.count as @bit_native)
     }
@@ -66,6 +75,7 @@ private {
         /// Whether there was room for `hook`.
         add: function (self, hook: ref function () nothing) added: Bool {
             added = self.count < 8
+
             if added {
                 @array_at(ref self.all, self.count as @bit_native) = ExitHook { run = hook }
                 self.count += 1
@@ -77,12 +87,18 @@ private {
             index: Int = self.count
             loop if index > 0 {
                 index -= 1
+
                 if @array_at(ref self.all, index as @bit_native).run == hook {
                     self.count -= 1
+
                     loop if index < self.count {
-                        @array_at(ref self.all, index as @bit_native) = @array_at(ref self.all, (index + 1) as @bit_native)
+                        @array_at(ref self.all, index as @bit_native) = @array_at(
+                            ref self.all,
+                            (index + 1) as @bit_native
+                        )
                         index += 1
                     }
+
                     return
                 }
             }

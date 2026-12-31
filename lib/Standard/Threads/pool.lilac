@@ -16,7 +16,6 @@ using Standard.Sync as Sync
 /// Its threads belong to where it was made: in a pool that a `ContainedThread`
 /// made, a panic ends that thread, and in any other the program.
 ThreadPool: structure {
-
     private {
         tasks: Shared[PoolTasks]
         threads: ThreadGroup[PoolWorker]
@@ -35,11 +34,10 @@ ThreadPool: structure {
     ///
     ///     pool: ThreadPool = ThreadPool.with_options(4, ThreadOptions.with_stack_size(0x4000000))
     with_options: function (count: Int, options: ThreadOptions) pool: ThreadPool {
-
         tasks: Shared[PoolTasks].new(PoolTasks.new())
         threads: ThreadGroup[PoolWorker].new()
-        started: Int = 0
 
+        started: Int = 0
         loop if started < count.max(1) {
             threads.blocks.start_with[PoolWorker](PoolWorker { tasks = tasks }, options)
             started += 1
@@ -76,7 +74,6 @@ parallel[E]: function (list: ref List[E]) items: ParallelItems[E] {
 
 /// A list that several threads work on at once, from [parallel].
 ParallelItems[E]: exclusive scoped structure {
-
     private {
         list: ref List[E]
     }
@@ -90,7 +87,10 @@ ParallelItems[E]: exclusive scoped structure {
     ///
     /// It starts threads for this alone. When it is called often, as in each
     /// frame of a game, keep a `ThreadPool` and use `for_each_on`.
-    for_each: function (self: ParallelItems[E], work: scoped function (item: ref E) nothing) nothing {
+    for_each: function (
+        self: ParallelItems[E],
+        work: scoped function (item: ref E) nothing
+    ) nothing {
         share_out_alone(ref self.list, (item, index) => work(ref item))
     }
 
@@ -122,7 +122,6 @@ ParallelItems[E]: exclusive scoped structure {
 }
 
 private {
-
     /// How many pieces each thread gets of the items, about. More than one, so a
     /// thread whose items take long leaves the rest to others.
     PIECES_PER_THREAD: Int => 8
@@ -144,7 +143,6 @@ private {
 
     /// What waits to be done, and whether more may come.
     PoolQueue: structure {
-
         /// The tasks, of which those before `first` are taken.
         tasks: List[PoolTask]
         first: Int
@@ -160,7 +158,6 @@ private {
 
         /// The first task, of a queue that isn't empty.
         take_first: function (self) task: PoolTask {
-
             task = self.tasks.get(self.first)
             self.first += 1
 
@@ -174,7 +171,6 @@ private {
     }
 
     PoolTasks: structure {
-
         queue: Sync.Mutex[PoolQueue]
         has_task: Sync.Condvar
 
@@ -194,11 +190,8 @@ private {
         /// The first task, waiting for one; fails once none is left and none
         /// will come.
         take: function (self: readonly PoolTasks) task: PoolTask else nothing {
-
             guard: Sync.MutexGuard[PoolQueue] = self.queue.lock()
-
             loop if guard.value().is_empty() {
-
                 if guard.value().is_finishing {
                     fail
                 }
@@ -219,7 +212,6 @@ private {
 
         /// Takes out the tasks for `data` that no thread has begun: how many.
         take_back: function (self: readonly PoolTasks, data: @bit_native) count: Int {
-
             guard: Sync.MutexGuard[PoolQueue] = self.queue.lock()
             tasks: ref List[PoolTask] = ref guard.value().tasks
             first: Int = guard.value().first
@@ -227,7 +219,6 @@ private {
             count = 0
 
             loop if index >= first {
-
                 if @ptr_to_address(tasks.get(index).data.address) == data {
                     tasks.remove(index)
                     count += 1
@@ -249,7 +240,6 @@ private {
         tasks: Shared[PoolTasks]
 
         run: function (self) nothing {
-
             loop if self.tasks.read().take() -> task: PoolTask {
                 task.run(task.data)
             }
@@ -263,7 +253,6 @@ private {
     }
 
     add_owned_job[T]: function (tasks: readonly PoolTasks, job: T) nothing {
-
         @require_sendable(T)
         allocator: Heap.Allocator = Heap.get_default_allocator()
         kept: OwnedJob[T] { job = job, allocator = allocator }
@@ -274,7 +263,6 @@ private {
     }
 
     run_owned_job[T]: function (data: PoolData) nothing {
-
         owned: ref OwnedJob[T] = data.address as ref OwnedJob[T]
         owned.job()
 
@@ -286,7 +274,6 @@ private {
     /// in the frame of the function that waits for them all. The addresses are of
     /// the first item and of the work.
     PoolRegion: structure {
-
         items: @bit_native
         work: @bit_native
         count: Int
@@ -326,7 +313,6 @@ private {
         /// Takes back the helpers that have not begun, and waits for the others,
         /// once the items are all taken.
         finish: function (self) nothing {
-
             tasks: readonly PoolTasks = @address_to_ptr(self.tasks) as ref PoolTasks
             self.not_queued += tasks.take_back(@ptr_to_address(ref self as ref unknown))
 
@@ -345,7 +331,6 @@ private {
         list: ref List[E],
         work: scoped function (item: ref E, index: Int) nothing
     ) nothing {
-
         others: Int = (available_parallelism() - 1).min(list.get_count() - 1).max(0)
 
         // One item is no work to share.
@@ -372,7 +357,6 @@ private {
         list: ref List[E],
         work: readonly W
     ) nothing {
-
         // Each item is one thread's at a time, and all use the same work.
         @require_sendable(E)
         @require_shareable(W)
@@ -387,7 +371,10 @@ private {
         hold(@ptr_to_address(data), ref leave_region, .Work)
 
         loop if region.not_queued > 0 {
-            pool.tasks.read().add(PoolTask { run = ref help[E, W], data = PoolData { address = data } })
+            pool.tasks.read().add(PoolTask {
+                run = ref help[E, W]
+                data = PoolData { address = data }
+            })
             region.not_queued -= 1
         }
 
@@ -435,7 +422,6 @@ private {
 
     /// Takes pieces of `region` until none are left.
     run_region[E, W]: function (region: ref PoolRegion) nothing {
-
         first: ref E = @address_to_ptr(region.items) as ref E
         items: UnsafeSlice[E].new(ref first, region.count)
         work: readonly W = @address_to_ptr(region.work) as ref W
@@ -455,5 +441,4 @@ private {
             }
         }
     }
-
 }

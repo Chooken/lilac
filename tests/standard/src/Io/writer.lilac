@@ -8,11 +8,20 @@ Trickle: structure {
     calls: Int
     bytes: @array(Byte, 64)
 
-    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, self.used)
-    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
+    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+        ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+        self.used
+    )
+    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+        ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+        @array_len(self.bytes)
+    )
 }
 
-trickle_write: function (trickle: ref Trickle, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+trickle_write: function (
+    trickle: ref Trickle,
+    bytes: UnsafeSlice[Byte]
+) result: Result[Int, Error] {
     trickle.calls += 1
     bytes.slice(Range.of(0, 1)).copy_to(trickle.whole(), trickle.used)
     trickle.used += 1
@@ -55,6 +64,7 @@ failure_of: function (writer: Writer, bytes: UnsafeSlice[Byte]) error: Error els
         error = write_error
         return
     }
+
     fail
 }
 
@@ -65,6 +75,7 @@ test "write_bytes writes everything through a writer that takes one byte at a ti
         expect_with(false, $"write failed: {error}")
         return
     }
+
     expect(Standard.Memory.equal_bytes(trickle.written(), "hello"))
     expect(trickle.calls == 5)
 }
@@ -76,6 +87,7 @@ test "write_bytes fails with WriteZero when a writer takes nothing" {
         expect_with(false, $"writing to a stuck writer succeeded")
         return
     }
+
     expect_text($"{error}", "wrote zero bytes")
     expect(stuck.calls == 1)
 }

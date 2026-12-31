@@ -38,18 +38,20 @@ KeyEvent: structure {
     shift: Bool
 
     /// `key` pressed alone.
-    plain: function (key: Key) KeyEvent => KeyEvent { key = key, control = false, alt = false, shift = false }
+    plain: function (key: Key) KeyEvent =>
+        KeyEvent { key = key, control = false, alt = false, shift = false }
 
     /// Whether this is the character `scalar` with no modifier keys.
     is_character: function (self: readonly KeyEvent, scalar: Scalar) is: Bool {
         is = false
+
         if self.control or self.alt {
             return
         }
+
         match self.key {
             .Character -> pressed: Scalar => is = pressed == scalar
-        } else {
-        }
+        } else {}
     }
 }
 
@@ -87,12 +89,15 @@ KeyEvent: structure {
     if event.control {
         out.write_bytes("Ctrl+")
     }
+
     if event.alt {
         out.write_bytes("Alt+")
     }
+
     if event.shift {
         out.write_bytes("Shift+")
     }
+
     out.write($"{event.key}")
 }
 
@@ -126,7 +131,6 @@ Event: either {
 /// sequence begin with the same byte, so after it the reader waits a
 /// moment (`is_waiting`) and calls `timeout` when nothing more came.
 KeyDecoder: structure {
-
     private {
         state: DecodeState
         /// Alt was held: the key came after an extra `ESC`.
@@ -168,34 +172,38 @@ KeyDecoder: structure {
     /// more comes soon (50 ms is usual), `timeout` says what they were.
     is_waiting: function (self: readonly KeyDecoder) waiting: Bool {
         waiting = true
+
         match self.state {
             .Ground => waiting = false
             .Paste => waiting = false
-        } else {
-        }
+        } else {}
     }
 
     /// Reads `byte`: the event it completes, or nothing when it starts or
     /// continues one, or ends one this decoder drops.
     feed: function (self, byte: Byte) event: Event else nothing {
         value: Int = byte as Int
+
         match self.state {
             .Ground => {
                 found: Event = self.ground(value) else {
                     fail
                 }
+
                 event = found
             }
             .Escape => {
                 found: Event = self.after_escape(value) else {
                     fail
                 }
+
                 event = found
             }
             .Csi => {
                 found: Event = self.control_sequence(value) else {
                     fail
                 }
+
                 event = found
             }
             .Ss3 => {
@@ -204,18 +212,21 @@ KeyDecoder: structure {
                     self.alt = false
                     fail
                 }
+
                 event = self.key_event(key, 1)
             }
             .Utf8 => {
                 found: Event = self.continue_utf8(byte) else {
                     fail
                 }
+
                 event = found
             }
             .Paste => {
                 found: Event = self.paste_byte(byte) else {
                     fail
                 }
+
                 event = found
             }
         }
@@ -229,35 +240,54 @@ KeyDecoder: structure {
         self.state = .Ground
         alt: Bool = self.alt
         self.alt = false
+
         match state {
-            .Escape => event = .Key(KeyEvent { key = .Escape, control = false, alt = alt, shift = false })
+            .Escape => event = .Key(KeyEvent {
+                key = .Escape
+                control = false
+                alt = alt
+                shift = false
+            })
             .Csi => {
                 if self.parameter_count > 0 or self.unrecognized {
                     fail
                 }
-                event = .Key(KeyEvent { key = .Character('['), control = false, alt = true, shift = false })
+
+                event = .Key(KeyEvent {
+                    key = .Character('[')
+                    control = false
+                    alt = true
+                    shift = false
+                })
             }
-            .Ss3 => event = .Key(KeyEvent { key = .Character('O'), control = false, alt = true, shift = false })
+            .Ss3 => event = .Key(KeyEvent {
+                key = .Character('O')
+                control = false
+                alt = true
+                shift = false
+            })
         } else {
             fail
         }
     }
 
     private {
-
         /// A byte between keys.
         ground: function (self, value: Int) event: Event else nothing {
             if value == 0x1B {
                 self.state = .Escape
                 fail
             }
+
             if value >= 0x80 {
                 if self.start_utf8(value) {
                     fail
                 }
+
                 event = .Key(self.character_event(Scalar.REPLACEMENT))
                 return
             }
+
             event = self.byte_event(value)
         }
 
@@ -266,30 +296,68 @@ KeyDecoder: structure {
         byte_event: function (self, value: Int) event: Event {
             alt: Bool = self.alt
             self.alt = false
-            event = .Key(KeyEvent { key = .Character(' '), control = false, alt = alt, shift = false })
+
+            event = .Key(KeyEvent {
+                key = .Character(' ')
+                control = false
+                alt = alt
+                shift = false
+            })
+
             if value == 0x0D {
                 event = .Key(KeyEvent { key = .Enter, control = false, alt = alt, shift = false })
             } else if value == 0x09 {
                 event = .Key(KeyEvent { key = .Tab, control = false, alt = alt, shift = false })
             } else if value == 0x7F or value == 0x08 {
-                event = .Key(KeyEvent { key = .Backspace, control = false, alt = alt, shift = false })
+                event = .Key(KeyEvent {
+                    key = .Backspace
+                    control = false
+                    alt = alt
+                    shift = false
+                })
             } else if value == 0 {
                 // Ctrl+Space (or Ctrl+@).
-                event = .Key(KeyEvent { key = .Character(' '), control = true, alt = alt, shift = false })
+                event = .Key(KeyEvent {
+                    key = .Character(' ')
+                    control = true
+                    alt = alt
+                    shift = false
+                })
             } else if value <= 0x1A {
                 // Ctrl+A to Ctrl+Z.
-                event = .Key(KeyEvent { key = .Character(scalar_of(0x60 + value)), control = true, alt = alt, shift = false })
+                event = .Key(KeyEvent {
+                    key = .Character(scalar_of(0x60 + value))
+                    control = true
+                    alt = alt
+                    shift = false
+                })
             } else if value < 0x20 {
                 // Ctrl+\, Ctrl+], Ctrl+^ and Ctrl+_.
-                event = .Key(KeyEvent { key = .Character(scalar_of(0x40 + value)), control = true, alt = alt, shift = false })
+                event = .Key(KeyEvent {
+                    key = .Character(scalar_of(0x40 + value))
+                    control = true
+                    alt = alt
+                    shift = false
+                })
             } else {
-                event = .Key(KeyEvent { key = .Character(scalar_of(value)), control = false, alt = alt, shift = false })
+                event = .Key(KeyEvent {
+                    key = .Character(scalar_of(value))
+                    control = false
+                    alt = alt
+                    shift = false
+                })
             }
         }
 
         /// The key `scalar` with the Alt this decoder saw.
         character_event: function (self, scalar: Scalar) event: KeyEvent {
-            event = KeyEvent { key = .Character(scalar), control = false, alt = self.alt, shift = false }
+            event = KeyEvent {
+                key = .Character(scalar)
+                control = false
+                alt = self.alt
+                shift = false
+            }
+
             self.alt = false
         }
 
@@ -303,25 +371,36 @@ KeyDecoder: structure {
                 self.unrecognized = false
                 fail
             }
+
             if value == 0x4F {
                 self.state = .Ss3
                 fail
             }
+
             if value == 0x1B {
                 if self.alt {
                     // `ESC ESC ESC`: Alt+Escape, and a new start.
-                    event = .Key(KeyEvent { key = .Escape, control = false, alt = true, shift = false })
+                    event = .Key(KeyEvent {
+                        key = .Escape
+                        control = false
+                        alt = true
+                        shift = false
+                    })
+
                     self.alt = false
                     return
                 }
+
                 self.alt = true
                 fail
             }
+
             self.state = .Ground
             self.alt = true
             found: Event = self.ground(value) else {
                 fail
             }
+
             event = found
         }
 
@@ -330,41 +409,51 @@ KeyDecoder: structure {
         control_sequence: function (self, value: Int) event: Event else nothing {
             if value >= 0x30 and value <= 0x39 {
                 digit: Int = value - 0x30
+
                 if self.parameter_count == 0 {
                     self.parameter_count = 1
                 }
+
                 if self.parameter_count == 1 and self.first < 10000 {
                     self.first = self.first * 10 + digit
                 } else if self.parameter_count == 2 and self.second < 10000 {
                     self.second = self.second * 10 + digit
                 }
+
                 fail
             }
+
             if value == 0x3B {
                 // An empty first parameter is the default.
                 self.parameter_count = Int.max(self.parameter_count, 1) + 1
                 fail
             }
+
             if value >= 0x20 and value < 0x40 {
                 // Private markers (`?`, `<`) and intermediates: not a key.
                 self.unrecognized = true
                 fail
             }
+
             if value < 0x20 or value > 0x7E {
                 // Not part of a sequence: the sequence is broken off.
                 self.state = .Ground
                 self.alt = false
+
                 if value == 0x1B {
                     self.state = .Escape
                 }
+
                 fail
             }
 
             self.state = .Ground
+
             if self.unrecognized or self.parameter_count > 2 {
                 self.alt = false
                 fail
             }
+
             modifiers: Int = if self.parameter_count >= 2 then self.second else 1
 
             if value == 0x7E {
@@ -374,22 +463,27 @@ KeyDecoder: structure {
                     self.paste_end = 0
                     fail
                 }
+
                 key: Key = tilde_key(self.first) else {
                     self.alt = false
                     fail
                 }
+
                 event = self.key_event(key, modifiers)
                 return
             }
+
             if value == 0x5A {
                 event = .Key(KeyEvent { key = .Tab, control = false, alt = self.alt, shift = true })
                 self.alt = false
                 return
             }
+
             key: Key = ss3_key(value) else {
                 self.alt = false
                 fail
             }
+
             event = self.key_event(key, modifiers)
         }
 
@@ -403,6 +497,7 @@ KeyDecoder: structure {
                 alt = self.alt or bits / 2 % 2 == 1
                 shift = bits % 2 == 1
             })
+
             self.alt = false
         }
 
@@ -411,6 +506,7 @@ KeyDecoder: structure {
         start_utf8: function (self, value: Int) started: Bool {
             started = false
             length: Int = 0
+
             if value >= 0xC2 and value <= 0xDF {
                 length = 2
             } else if value >= 0xE0 and value <= 0xEF {
@@ -420,6 +516,7 @@ KeyDecoder: structure {
             } else {
                 return
             }
+
             started = true
             self.state = .Utf8
             self.utf8_length = length
@@ -432,27 +529,37 @@ KeyDecoder: structure {
         /// far and is read afresh.
         continue_utf8: function (self, byte: Byte) event: Event else nothing {
             value: Int = byte as Int
+
             if value < 0x80 or value > 0xBF {
                 self.state = .Ground
                 found: Event = self.feed(byte) else {
                     fail
                 }
+
                 event = found
                 return
             }
+
             @array_at(ref self.utf8, self.utf8_count as @bit_native) = byte
             self.utf8_count += 1
+
             if self.utf8_count < self.utf8_length {
                 fail
             }
+
             self.state = .Ground
-            bytes: UnsafeSlice[Byte].new(ref @array_at(ref self.utf8, 0x0) as ref unknown as ref Byte, self.utf8_count)
+            bytes: UnsafeSlice[Byte].new(
+                ref @array_at(ref self.utf8, 0x0) as ref unknown as ref Byte,
+                self.utf8_count
+            )
             scalar: Scalar = Scalar.REPLACEMENT
+
             if Unicode.decode(bytes, 0) -> number: Uint32, _length: Int {
                 if Scalar.from(number) -> decoded: Scalar {
                     scalar = decoded
                 }
             }
+
             event = .Key(self.character_event(scalar))
         }
 
@@ -460,26 +567,32 @@ KeyDecoder: structure {
         paste_byte: function (self, byte: Byte) event: Event else nothing {
             if byte == paste_end_byte(self.paste_end) {
                 self.paste_end += 1
+
                 if self.paste_end < 6 {
                     fail
                 }
+
                 self.state = .Ground
                 self.paste_end = 0
                 event = .Paste(String.from_bytes_lossy(self.pasted.get_unsafe_slice()))
                 self.pasted.remove_range(Range.of(0, self.pasted.get_count()))
                 return
             }
+
             // What looked like the end marker was text.
             index: Int = 0
             loop if index < self.paste_end {
                 self.pasted.add(paste_end_byte(index))
                 index += 1
             }
+
             self.paste_end = 0
+
             if byte == 0x1B {
                 self.paste_end = 1
                 fail
             }
+
             self.pasted.add(byte)
             fail
         }
@@ -487,7 +600,6 @@ KeyDecoder: structure {
 }
 
 private {
-
     /// Where a `KeyDecoder` is in a key's bytes.
     DecodeState: either {
         /// Between keys.
@@ -562,6 +674,7 @@ private {
     /// The scalar `value`, an ASCII byte.
     scalar_of: function (value: Int) scalar: Scalar {
         scalar = Scalar.REPLACEMENT
+
         if Scalar.from(value.to_uint32_wrapping()) -> found: Scalar {
             scalar = found
         }

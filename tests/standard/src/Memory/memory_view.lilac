@@ -9,6 +9,7 @@ using Standard.Collections
 
 numbers: function (count: Int) list: List[Int] {
     list = List[Int].new()
+
     index: Int = 0
     loop if index < count {
         list.add(index)
@@ -27,10 +28,12 @@ test "a view walks a list front to back" {
     view: MemoryView[Int] = list.view()
     total: Int = 0
     seen: Int = 0
+
     loop if view.next() -> value: Int {
         total += value
         seen += 1
     }
+
     expect_equal[Int](total, 6)
     expect_equal[Int](seen, 4)
     expect(view.is_empty())
@@ -39,19 +42,40 @@ test "a view walks a list front to back" {
 test "next and next_back meet in the middle" {
     list: List[Int] = numbers(5)
     view: MemoryView[Int] = list.view()
-    first: Int = view.next() else { missing() return }
-    last: Int = view.next_back() else { missing() return }
+    first: Int = view.next() else {
+        missing()
+        return
+    }
+
+    last: Int = view.next_back() else {
+        missing()
+        return
+    }
+
     expect_equal[Int](first, 0)
     expect_equal[Int](last, 4)
     expect_equal[Int](view.get_count(), 3)
     expect_text(view, "[1, 2, 3]")
-    middle: Int = view.next() else { missing() return }
+    middle: Int = view.next() else {
+        missing()
+        return
+    }
+
     expect_equal[Int](middle, 1)
-    back: Int = view.next_back() else { missing() return }
-    front: Int = view.next() else { missing() return }
+    back: Int = view.next_back() else {
+        missing()
+        return
+    }
+
+    front: Int = view.next() else {
+        missing()
+        return
+    }
+
     expect_equal[Int](back, 3)
     expect_equal[Int](front, 2)
     expect(view.is_empty())
+
     if view.next() -> _value: Int {
         missing()
     }
@@ -60,10 +84,12 @@ test "next and next_back meet in the middle" {
 test "a view sees the list's memory move as it grows" {
     list: List[Int] = numbers(4)
     view: MemoryView[Int] = list.view()
+
     capacity: Int = list.get_capacity()
     loop if list.get_capacity() == capacity {
         list.add(99)
     }
+
     list.get(2) = 7
     expect_equal[Int](view.read(2), 7)
     expect_equal[Int](view.get_count(), 4)
@@ -73,15 +99,19 @@ test "adding many short views makes room seldom" {
     list: List[Int] = List[Int].new()
     few: List[Int] = numbers(3)
     moves: Int = 0
+
     rounds: Int = 0
     loop if rounds < 1000 {
         capacity: Int = list.get_capacity()
         list.add_view(few.view())
+
         if list.get_capacity() != capacity {
             moves += 1
         }
+
         rounds += 1
     }
+
     expect_equal[Int](list.get_count(), 3000)
     expect(moves <= 11)
 }
@@ -92,8 +122,16 @@ test "a range of a view" {
     expect_text(part, "[1, 2, 3, 4]")
     inner: MemoryView[Int] = part.view(Range.of(1, 3))
     expect_text(inner, "[2, 3]")
-    first: Int = inner.first() else { missing() return }
-    last: Int = inner.last() else { missing() return }
+    first: Int = inner.first() else {
+        missing()
+        return
+    }
+
+    last: Int = inner.last() else {
+        missing()
+        return
+    }
+
     expect_equal[Int](first, 2)
     expect_equal[Int](last, 3)
 }
@@ -131,14 +169,13 @@ test "a view hands its elements out in place, and copies only when asked" {
     copies = 0
 
     total: Int = 0
-    reading: MemoryView[CountedCopy] = list.view()
 
+    reading: MemoryView[CountedCopy] = list.view()
     loop if reading.next() -> item: readonly CountedCopy {
         total += item.value
     }
 
     backwards: MemoryView[CountedCopy] = list.view()
-
     loop if backwards.next_back() -> item: readonly CountedCopy {
         total += item.value
     }
@@ -155,7 +192,6 @@ test "a view hands its elements out in place, and copies only when asked" {
     expect_equal(copies, 0)
 
     copying: MemoryView[CountedCopy] = list.view()
-
     loop if copying.next() -> item: CountedCopy {
         item.value += 10
         total += item.value
@@ -192,8 +228,8 @@ test "a view walks what cannot be copied" {
     @write(ref memory.get(1), Box[Int].new(4))
 
     total: Int = 0
-    view: MemoryView[Box[Int]] = memory.view()
 
+    view: MemoryView[Box[Int]] = memory.view()
     loop if view.next() -> box: readonly Box[Int] {
         total += box.read()
     }

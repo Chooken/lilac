@@ -19,24 +19,32 @@ private {
     mp_exp_m1_small: function (t: Mp) e: Mp {
         u: Mp = mp_scale(t, -10)
         e = u
+
         if mp_is_zero(ref e) {
             return
         }
+
         term: Mp = u
         n: @bit64 = 0x2
+
         loop {
             term = mp_div_small(mp_mul(term, u), n)
+
             if negligible(ref term, ref e) {
                 break
             }
+
             e = mp_add(e, term)
             n = @i_add_64(n, 0x1)
         }
+
         i: Int = 0
+
         loop {
             if i >= 10 {
                 break
             }
+
             e = mp_add(mp_scale(e, 1), mp_sqr(e))
             i = i + 1
         }
@@ -60,18 +68,23 @@ private {
     /// `atanh(s) = s + s^3 / 3 + s^5 / 5 + ...` for `|s| < 1/5`.
     mp_atanh_series: function (s: Mp) sum: Mp {
         sum = s
+
         if mp_is_zero(ref sum) {
             return
         }
+
         s2: Mp = mp_sqr(s)
         power: Mp = s
         n: @bit64 = 0x3
+
         loop {
             power = mp_mul(power, s2)
             term: Mp = mp_div_small(power, n)
+
             if negligible(ref term, ref sum) {
                 break
             }
+
             sum = mp_add(sum, term)
             n = @i_add_64(n, 0x2)
         }
@@ -82,12 +95,15 @@ private {
         e: Int = a.exponent
         m: Mp = a
         m.exponent = 0
+
         // 0.70710678 as the top limb: below it, use 2m and e - 1.
         if @i_less_than_u_64(mp_limb(ref m, 0), 0xB504F333F9DE6484) {
             m.exponent = 1
             e = e - 1
         }
+
         l = mp_ln_near_one(m)
+
         if e != 0 {
             l = mp_add(mp_mul(mp_of_int(e), mp_ln_2()), l)
         }
@@ -101,6 +117,7 @@ private {
             l = mp_scale(mp_atanh_series(s), 1)
             return
         }
+
         l = mp_ln(mp_add(mp_one(), u))
     }
 
@@ -112,6 +129,7 @@ private {
 
     exp_m1_accurate: function (x: PlainFloat) r: Mp {
         y: Mp = mp_of_float(x)
+
         if x.abs() < 0.5 {
             r = mp_exp_m1_small(y)
         } else {
@@ -144,47 +162,59 @@ private {
     /// multiples of 4), which leaves at least 575 bits of fraction.
     mp_reduce: function (x: PlainFloat) res: MpAngle {
         a: PlainFloat = x.abs()
+
         if a < 0.7853981633974483 {
             res = MpAngle { quadrant = 0, angle = mp_of_float(a) }
             return
         }
+
         bits: @bit64 = a.to_bits() as @bit64
         m: @bit64 = @bit_or_64(@bit_and_64(bits, 0xFFFFFFFFFFFFF), 0x10000000000000)
         big_e: Int = int_of(@bit_shift_right_u_64(bits, 0x34)) - 1075
         s: Int = 0
+
         if big_e >= 2 {
             s = (big_e - 2) / 64
         }
+
         w: Wide = wide_zero()
         i: Int = 0
+
         loop {
             if i >= 9 {
                 break
             }
+
             word: @bit64 = two_over_pi_word((s + i) as @bit_native)
             wide_add_at(ref w, i + 1, @i_mul_64(m, word))
             wide_add_at(ref w, i, @i_multiply_high_u_64(m, word))
             i = i + 1
         }
+
         // `w` (640 bits) has `64 (s + 9) - E` fraction bits: bring the two
         // integer bits above them to the top.
         wide_shift_left(ref w, 62 + big_e - 64 * s)
         quadrant: Int = int_of(@bit_shift_right_u_64(wide_get(ref w, 0), 0x3E))
         wide_shift_left(ref w, 2)
         negative: Bool = @bit_and_64(wide_get(ref w, 0), 0x8000000000000000) != 0x0
+
         if negative {
             // f - 1 = -(1 - f): the two's complement of the fraction.
             quadrant = quadrant + 1
             j: Int = 0
+
             loop {
                 if j >= WIDE_LIMBS {
                     break
                 }
+
                 wide_set(ref w, j, @bit_not_64(wide_get(ref w, j)))
                 j = j + 1
             }
+
             wide_add_at(ref w, WIDE_LIMBS - 1, 0x1)
         }
+
         f: Mp = mp_from_wide(ref w, 0, negative)
         res = MpAngle { quadrant = quadrant - (quadrant / 4) * 4, angle = mp_mul(f, mp_pi_2()) }
     }
@@ -195,10 +225,12 @@ private {
         t: PlainFloat = a % 2.0
         q: PlainFloat = (t * 2.0).floor()
         u: PlainFloat = t - q * 0.5
+
         if u > 0.25 {
             q = q + 1.0
             u = u - 0.5
         }
+
         n: Int = q.to_int_truncated()
         res = MpAngle { quadrant = n - (n / 4) * 4, angle = mp_mul(mp_of_float(u), mp_pi()) }
     }
@@ -206,17 +238,22 @@ private {
     /// `sin t` for `|t| <= pi / 4`.
     mp_sin_series: function (t: Mp) sum: Mp {
         sum = t
+
         if mp_is_zero(ref sum) {
             return
         }
+
         t2: Mp = mp_neg(mp_sqr(t))
         term: Mp = t
         n: @bit64 = 0x2
+
         loop {
             term = mp_div_small(mp_mul(term, t2), @i_mul_64(n, @i_add_64(n, 0x1)))
+
             if negligible(ref term, ref sum) {
                 break
             }
+
             sum = mp_add(sum, term)
             n = @i_add_64(n, 0x2)
         }
@@ -226,17 +263,22 @@ private {
     mp_cos_series: function (t: Mp) sum: Mp {
         sum = mp_one()
         x: Mp = t
+
         if mp_is_zero(ref x) {
             return
         }
+
         t2: Mp = mp_neg(mp_sqr(t))
         term: Mp = sum
         n: @bit64 = 0x1
+
         loop {
             term = mp_div_small(mp_mul(term, t2), @i_mul_64(n, @i_add_64(n, 0x1)))
+
             if negligible(ref term, ref sum) {
                 break
             }
+
             sum = mp_add(sum, term)
             n = @i_add_64(n, 0x2)
         }
@@ -245,11 +287,13 @@ private {
     /// The sine of `n pi / 2 + t`.
     mp_sin_of: function (r: MpAngle) s: Mp {
         q: Int = r.quadrant
+
         if q == 0 or q == 2 {
             s = mp_sin_series(r.angle)
         } else {
             s = mp_cos_series(r.angle)
         }
+
         if q >= 2 {
             s = mp_neg(s)
         }
@@ -258,11 +302,13 @@ private {
     /// The cosine of `n pi / 2 + t`.
     mp_cos_of: function (r: MpAngle) c: Mp {
         q: Int = r.quadrant
+
         if q == 0 or q == 2 {
             c = mp_cos_series(r.angle)
         } else {
             c = mp_sin_series(r.angle)
         }
+
         if q == 1 or q == 2 {
             c = mp_neg(c)
         }
@@ -273,6 +319,7 @@ private {
         s: Mp = mp_sin_series(r.angle)
         c: Mp = mp_cos_series(r.angle)
         q: Int = r.quadrant
+
         if q == 0 or q == 2 {
             t = mp_div(s, c)
         } else {
@@ -301,40 +348,53 @@ private {
     /// `u / (1 + sqrt(1 + u^2))` and the Taylor series.
     mp_atan: function (u: Mp) a: Mp {
         a = u
+
         if mp_is_zero(ref a) {
             return
         }
+
         v: Mp = mp_abs(u)
         one: Mp = mp_one()
         big: Bool = mp_compare_abs(ref v, ref one) > 0
+
         if big {
             v = mp_div(one, v)
         }
+
         i: Int = 0
+
         loop {
             if i >= 3 {
                 break
             }
+
             v = mp_div(v, mp_add(one, mp_sqrt(mp_add(one, mp_sqr(v)))))
             i = i + 1
         }
+
         v2: Mp = mp_neg(mp_sqr(v))
         sum: Mp = v
         power: Mp = v
         n: @bit64 = 0x3
+
         loop {
             power = mp_mul(power, v2)
             term: Mp = mp_div_small(power, n)
+
             if negligible(ref term, ref sum) {
                 break
             }
+
             sum = mp_add(sum, term)
             n = @i_add_64(n, 0x2)
         }
+
         a = mp_scale(sum, 3)
+
         if big {
             a = mp_sub(mp_pi_2(), a)
         }
+
         if u.negative {
             a = mp_neg(a)
         }
@@ -347,6 +407,7 @@ private {
             r = mp_odd(mp_pi_2(), x)
             return
         }
+
         one: Mp = mp_one()
         v: Mp = mp_of_float(x)
         r = mp_atan(mp_div(v, mp_sqrt(mp_mul(mp_sub(one, v), mp_add(one, v)))))
@@ -357,6 +418,7 @@ private {
             r = mp_pi()
             return
         }
+
         one: Mp = mp_one()
         v: Mp = mp_of_float(x)
         r = mp_scale(mp_atan(mp_sqrt(mp_div(mp_sub(one, v), mp_add(one, v)))), 1)
@@ -368,7 +430,9 @@ private {
             r = mp_odd(mp_pi_2(), y)
             return
         }
+
         q: Mp = mp_div(mp_of_float(y), mp_of_float(x))
+
         if q.exponent < -100 as Int {
             // `atan q = q (1 - q^2/3 + ...)` lies within 2^-200 relative below
             // `q`, where no rounding boundary is unless `q` is a midpoint
@@ -378,6 +442,7 @@ private {
         } else {
             r = mp_atan(q)
         }
+
         if x < 0.0 {
             r = if y.sign_bit() then mp_sub(r, mp_pi()) else mp_add(r, mp_pi())
         }
@@ -387,10 +452,12 @@ private {
 
     sinh_accurate: function (x: PlainFloat) r: Mp {
         v: Mp = mp_of_float(x)
+
         if x.abs() < 0.5 {
             r = mp_scale(mp_sub(mp_exp_m1_small(v), mp_exp_m1_small(mp_neg(v))), -1)
             return
         }
+
         e: Mp = mp_exp(v)
         r = mp_scale(mp_sub(e, mp_div(mp_one(), e)), -1)
     }
@@ -402,6 +469,7 @@ private {
 
     tanh_accurate: function (x: PlainFloat) r: Mp {
         two_x: Mp = mp_of_float(x.abs() * 2.0)
+
         if x.abs() < 0.25 {
             e: Mp = mp_exp_m1_small(two_x)
             r = mp_div(e, mp_add(e, mp_of_int(2)))
@@ -409,6 +477,7 @@ private {
             e: Mp = mp_exp(two_x)
             r = mp_div(mp_sub(e, mp_one()), mp_add(e, mp_one()))
         }
+
         r = mp_odd(r, x)
     }
 
@@ -438,6 +507,7 @@ private {
     /// negative `x` and an odd integer `y`.
     pow_accurate: function (x: PlainFloat, y: PlainFloat) r: Mp {
         r = mp_exp(mp_mul(mp_of_float(y), mp_ln(mp_of_float(x.abs()))))
+
         if x < 0.0 and (y * 0.5).floor() != y * 0.5 {
             r = mp_neg(r)
         }
@@ -454,10 +524,12 @@ private {
     root_accurate: function (x: PlainFloat, n: Int32) r: Mp {
         k: Int = n
         l: Mp = mp_ln(mp_of_float(x.abs()))
+
         if k < 0 {
             l = mp_neg(l)
             k = 0 - k
         }
+
         r = mp_odd(mp_exp(mp_div_small(l, bits_of(k))), x)
     }
 }

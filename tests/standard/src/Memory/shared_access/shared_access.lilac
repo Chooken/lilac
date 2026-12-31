@@ -23,7 +23,15 @@ Slot: either {
 make: function (value: Int) node: Shared[Node] {
     groups: List[List[Int]] = List[List[Int]].new()
     groups.add(List[Int].new())
-    node = Shared[Node].new(Node { value = value, children = List[Int].new(), groups = groups, next = .None, slot = .Full(value) })
+
+    node = Shared[Node].new(Node {
+        value = value
+        children = List[Int].new()
+        groups = groups
+        next = .None
+        slot = .Full(value)
+    })
+
     node.value().children.add(value)
 }
 
@@ -51,6 +59,7 @@ test "two nodes do not meet" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = make(2)
     first: ref Int = ref a.value().children.get(0)
+
     grow(ref b)
     first = 5
     expect_equal[Int](a.value().children.get(0), 5)
@@ -80,6 +89,7 @@ test "another variant under a payload panics" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
     expect_check_failed("a `Shared` value changes while a reference into it is still in use")
+
     match a.value().slot {
         .Full -> value: ref Int {
             b.value().slot = .Empty
@@ -111,11 +121,13 @@ test "plain writes and references at the node are free" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
     node: ref Node = ref a.value()
+
     grow(ref b)
     node.value = 7
     b.value().value += 1
     expect_text($"{a.value().value} {b.value().value} {node.children.get_count()}", "8 8 2")
     first: ref Int = ref a.value().children.get(0)
+
     b.value().value = 3
     first = 4
     expect_free(ref a)
@@ -124,6 +136,7 @@ test "plain writes and references at the node are free" {
 test "after its last use a reference does not count" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
+
     i: Int = 0
     loop if i < 4 {
         first: ref Int = ref a.value().children.get(0)
@@ -131,40 +144,49 @@ test "after its last use a reference does not count" {
         grow(ref b)
         i += 1
     }
+
     expect_equal[Int](a.value().children.get(0), 5)
     expect_free(ref a)
 }
 
 leave: function (a: ref Shared[Node], b: ref Shared[Node], how: Int) result: Int {
     result = 0
+
     i: Int = 0
     loop if i < 6 {
         i += 1
         first: ref Int = ref a.value().children.get(0)
+
         if how == 0 and i == 2 {
             result = first
             return
         }
+
         if how == 1 and i == 2 {
             break
         }
+
         if how == 2 and i % 2 == 0 {
             continue
         }
+
         if how == 3 {
             grow(ref b)
             result += first
             continue
         }
+
         grow(ref b)
         first += 1
     }
+
     result += i
 }
 
 test "every way out of a block ends it" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = make(2)
+
     how: Int = 0
     loop if how < 5 {
         leave(ref a, ref b, how)
@@ -177,24 +199,30 @@ test "every way out of a block ends it" {
 find: function (a: ref Shared[Node], b: ref Shared[Node], want: Int) found: Int else nothing {
     first: ref Int = ref a.value().children.get(0)
     grow(ref b)
+
     if first != want {
         fail
     }
+
     found = first
 }
 
 test "a failure ends it" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = make(2)
+
     if find(ref a, ref b, 9) -> _found: Int {
         expect(false)
     }
+
     expect_free(ref a)
+
     if find(ref a, ref b, 1) -> found: Int {
         expect_equal[Int](found, 1)
     } else {
         expect(false)
     }
+
     expect_free(ref a)
 }
 
@@ -208,15 +236,18 @@ test "a walk along nodes lets go of each" {
 
     list: ref List[Int] = ref a.value().groups.get(0)
     node: ref Node = ref a.value()
+
     loop {
         grow(ref other)
         list.add(node.value)
         next: ref Shared[Node] = node.next.get_ref() else {
             break
         }
+
         node = ref next.value()
         list = ref node.groups.get(0)
     }
+
     expect_equal[Int](a.value().groups.get(0).get_count(), 1)
     expect_equal[Int](c.value().groups.get(0).get(0), 3)
     expect_free(ref a)
@@ -228,6 +259,7 @@ test "a change through the reference itself is fine" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = make(2)
     group: ref List[Int] = ref a.value().groups.get(0)
+
     grow(ref b)
     group.add(1)
     group.add(2)
@@ -239,6 +271,7 @@ test "a change through the reference itself is fine" {
 test "a reference that nobody uses any more is no danger" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = make(2)
+
     i: Int = 0
     loop if i < 3 {
         node: ref Node = ref a.value()
@@ -250,6 +283,7 @@ test "a reference that nobody uses any more is no danger" {
         node.children.add(i)
         i += 1
     }
+
     expect_equal[Int](a.value().children.get(0), 2)
     expect_free(ref a)
 }
@@ -258,16 +292,20 @@ test "only the arm taken counts" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = make(2)
     c: Shared[Node] = make(3)
+
     i: Int = 0
     loop if i < 4 {
         first: ref Int = ref c.value().children.get(0)
+
         if i % 2 == 0 {
             first = ref a.value().children.get(0)
         }
+
         grow(ref b)
         first += 10
         i += 1
     }
+
     expect_text($"{a.value().children.get(0)} {c.value().children.get(0)}", "21 23")
     expect_free(ref a)
     expect_free(ref c)
@@ -278,9 +316,11 @@ test "a view counts" {
     b: Shared[Node] = make(2)
     view: MemoryView[Int] = a.value().groups.get(0).view()
     grow(ref b)
+
     if view.next() -> _none: Int {
         expect(false)
     }
+
     expect_free(ref a)
 }
 
@@ -311,9 +351,17 @@ Traced: structure {
 
     items: function (self) ref List[Int] => ref self.list
 
-    @on_borrow: function (self) nothing { self.log.add("(") }
-    @on_borrow_end: function (self) nothing { self.log.add(")") }
-    @on_change: function (self) nothing { self.log.add("!") }
+    @on_borrow: function (self) nothing {
+        self.log.add("(")
+    }
+
+    @on_borrow_end: function (self) nothing {
+        self.log.add(")")
+    }
+
+    @on_change: function (self) nothing {
+        self.log.add("!")
+    }
 }
 
 trace: function (a: ref Traced, b: ref Traced, log: readonly String) nothing {
@@ -322,6 +370,7 @@ trace: function (a: ref Traced, b: ref Traced, log: readonly String) nothing {
     expect_equal[Int](count, 2)
     expect_text($"{log}", "!")
     first: ref Int = ref a.items().get(0)
+
     b.items().get(0) = 3
     b.items().reserve(1)
     first += 1
@@ -399,14 +448,21 @@ test "a closure that changes the node it is called over panics" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
     expect_check_failed("a `Shared` value changes while a reference into it is still in use")
-    a.value().children.for_each((child) { b.value().children.clear() child = 2 })
+    a.value().children.for_each((child) {
+        b.value().children.clear()
+        child = 2
+    })
 }
 
 test "a closure that changes only what it is lent does not count" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
     sum: Int = 0
-    a.value().children.for_each((child) { child += 1 sum += b.value().value })
+    a.value().children.for_each((child) {
+        child += 1
+        sum += b.value().value
+    })
+
     expect_equal(sum, 1)
     expect_free(ref a)
     expect_free(ref b)
@@ -418,6 +474,7 @@ clear_last: function (child: ref Int) nothing {
     if LAST.get_ref() -> node: ref Shared[Node] {
         node.value().children.clear()
     }
+
     child = 2
 }
 

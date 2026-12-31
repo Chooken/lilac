@@ -25,11 +25,14 @@ private {
     ln_of: function (m: Dd) res: Dd {
         e: Int32 = m.hi.exponent()
         scaled: Dd = m.scale(-e)
+
         if scaled.hi >= 1.40625 {
             scaled = scaled * 0.5
             e = e + 1
         }
+
         lm: Dd = log_mantissa(scaled)
+
         if e == 0 {
             res = lm
         } else {
@@ -43,8 +46,10 @@ private {
             res = Scaled.exact(x)
             return
         }
+
         a: PlainFloat = x.abs()
         v: Scaled.exact(PlainFloat.INFINITY)
+
         if a < 40.0 {
             em: Dd = expm1_pair(a)
             v = Scaled.plain((em + em / (em + 1.0)) * 0.5)
@@ -52,6 +57,7 @@ private {
             s: Scaled = exp_reduced(Dd.of(a))
             v = Scaled.new(s.v, s.k - 1)
         }
+
         if x < 0.0 {
             res = Scaled.new(-v.v, v.k)
         } else {
@@ -65,11 +71,14 @@ private {
             res = Scaled.exact(x)
             return
         }
+
         if x.is_infinite() {
             res = Scaled.exact(PlainFloat.INFINITY)
             return
         }
+
         a: PlainFloat = x.abs()
+
         if a < 7.450580596923828e-9 {
             res = Scaled.exact(1.0)
         } else if a < 40.0 {
@@ -89,12 +98,15 @@ private {
             res = Scaled.exact(x)
             return
         }
+
         a: PlainFloat = x.abs()
         v: Dd.of(1.0)
+
         if a < 22.0 {
             em: Dd = expm1_pair(2.0 * a)
             v = em / (em + 2.0)
         }
+
         res = Scaled.plain(if x < 0.0 then -v else v)
     }
 
@@ -104,8 +116,10 @@ private {
             res = Scaled.exact(x)
             return
         }
+
         a: PlainFloat = x.abs()
         v: Dd.of(0.0)
+
         if a >= 1.2676506002282294e30 {
             v = ln_positive(a) + LN_2
         } else {
@@ -113,6 +127,7 @@ private {
             s: Dd = (t + 1.0).sqrt()
             v = ln_of(Dd.of(1.0) + (a + t / (s + 1.0)))
         }
+
         res = Scaled.plain(if x < 0.0 then -v else v)
     }
 
@@ -122,18 +137,22 @@ private {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         if x == 1.0 {
             res = Scaled.exact(0.0)
             return
         }
+
         if x.is_infinite() {
             res = Scaled.exact(x)
             return
         }
+
         if x >= 1.2676506002282294e30 {
             res = Scaled.plain(ln_positive(x) + LN_2)
             return
         }
+
         below: Dd.two_sum(x, -1.0)
         above: Dd.two_sum(x, 1.0)
         s: Dd = (below * above).sqrt()
@@ -146,15 +165,19 @@ private {
             res = Scaled.exact(PlainFloat.NAN)
             return
         }
+
         if x.is_zero() or x.abs() < 7.450580596923828e-9 {
             res = Scaled.exact(x)
             return
         }
+
         a: PlainFloat = x.abs()
+
         if a == 1.0 {
             res = Scaled.exact(PlainFloat.INFINITY.copy_sign(x))
             return
         }
+
         u: Dd = Dd.of(2.0 * a) / Dd.two_sum(1.0, -a)
         v: Dd = ln_of(Dd.of(1.0) + u) * 0.5
         res = Scaled.plain(if x < 0.0 then -v else v)

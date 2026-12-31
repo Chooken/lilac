@@ -26,11 +26,15 @@ give_up: function (argument: ref unknown) nothing {
     if shared.try_lock() -> held: Sync.MutexGuard[Int] {
         Transcript.fail_with(0x10)
     }
+
     start: @bit64 = Os.monotonic_nanos()
+
     if shared.lock_timeout(@i_mul_64(millisecond, 0x14)) -> held: Sync.MutexGuard[Int] {
         Transcript.fail_with(0x11)
     }
+
     waited: @bit64 = @i_sub_64(Os.monotonic_nanos(), start)
+
     if @i_less_than_u_64(waited, @i_mul_64(millisecond, 0x14)) {
         Transcript.fail_with(0x12)
     }
@@ -51,6 +55,7 @@ run: function (entry: ref Os.ThreadEntry) nothing {
         Transcript.fail_with(0x1)
         return
     }
+
     match Os.join(thread) {
         .Some => Transcript.fail_with(0x2)
     }
@@ -59,9 +64,11 @@ run: function (entry: ref Os.ThreadEntry) nothing {
 program: function () nothing {
     // The same thread: `try_lock` on a held mutex fails, never deadlocks.
     guard: Sync.MutexGuard[Int] = shared.lock()
+
     if shared.try_lock() -> again: Sync.MutexGuard[Int] {
         Transcript.fail_with(0x3)
     }
+
     run(ref give_up)
     guard.unlock()
 
@@ -77,11 +84,14 @@ program: function () nothing {
         Transcript.fail_with(0x6)
         return
     }
+
     Os.sleep(@i_mul_64(millisecond, 0x14))
     holding.unlock()
+
     match Os.join(thread) {
         .Some => Transcript.fail_with(0x7)
     }
+
     check(shared.lock().value() == 107, 0x8)
 
     // Nothing else can reach a mutex that is still being set up.

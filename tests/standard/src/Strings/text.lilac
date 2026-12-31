@@ -56,11 +56,13 @@ test "find, find_last and count_of" {
         no_character()
         return
     }
+
     expect_range(found, 1, 3)
     last: StringRange = text.find_last("bc") else {
         no_character()
         return
     }
+
     expect_range(last, 4, 6)
     expect_equal[Int](text.count_of("bc"), 2)
     expect_equal[Int](text.count_of(""), 0)
@@ -69,20 +71,24 @@ test "find, find_last and count_of" {
         no_character()
         return
     }
+
     expect_range(empty_first, 0, 0)
     empty_last: StringRange = text.find_last("") else {
         no_character()
         return
     }
+
     expect_range(empty_last, 6, 6)
 
     _gone: StringRange = text.find("x") else {
         _never: StringRange = text.find_last("x") else {
             return
         }
+
         expect_with(false, "find_last found what find did not")
         return
     }
+
     expect_with(false, "found text that is not there")
 }
 
@@ -92,6 +98,7 @@ test "find_last overlaps and count_of does not" {
         no_character()
         return
     }
+
     expect_range(last, 2, 4)
     expect_equal[Int](String.new("aaa").count_of("aa"), 1)
     expect_equal[Int](text.count_of("aa"), 2)
@@ -104,11 +111,13 @@ test "find skips matches that split a character" {
         no_character()
         return
     }
+
     expect_range(first, 0, 1)
     last: StringRange = text.find_last("e") else {
         no_character()
         return
     }
+
     expect_range(last, 4, 5)
     expect_equal[Int](text.count_of("e"), 2)
 }
@@ -155,6 +164,7 @@ test "remove_prefix and remove_suffix" {
     expect(text.remove_suffix(""))
     expect_same(text, "body")
     accented: String = String.new(E_ACUTE)
+
     expect(not accented.remove_prefix("e"))
     expect_same(accented, E_ACUTE)
 }
@@ -200,6 +210,7 @@ test "trim removes Unicode whitespace from the ends" {
     start.trim_start()
     expect_same(start, "hi there \n")
     end: String = text
+
     end.trim_end()
     expect_same(end, "  \x09 hi there")
     text.trim()
@@ -223,26 +234,31 @@ test "a character is whitespace or a newline" {
         no_character()
         return
     }
+
     expect(not letter.is_whitespace() and not letter.is_newline())
     space: Character = view.next() else {
         no_character()
         return
     }
+
     expect(space.is_whitespace() and not space.is_newline())
     break_pair: Character = view.next() else {
         no_character()
         return
     }
+
     expect(break_pair.is_whitespace() and break_pair.is_newline())
     separator: Character = view.next() else {
         no_character()
         return
     }
+
     expect(separator.is_whitespace() and separator.is_newline())
     no_break: Character = view.next() else {
         no_character()
         return
     }
+
     expect(no_break.is_whitespace() and not no_break.is_newline())
 }
 
@@ -268,7 +284,11 @@ test "split by an empty separator gives each character" {
     letters: List[String] = String.new("abc").split("")
     expect_pieces(ref letters, 3, "a|b|c")
     characters: List[String] = String.new($"a{E_ACUTE}{FLAGS}").split("")
-    expect_pieces(ref characters, 4, $"a|{E_ACUTE}|\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6|\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7")
+    expect_pieces(
+        ref characters,
+        4,
+        $"a|{E_ACUTE}|\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6|\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7"
+    )
     nothing_at_all: List[String] = String.new("").split("")
     expect_pieces(ref nothing_at_all, 0, "")
 }
@@ -309,6 +329,7 @@ test "join puts the separator between parts" {
     parts.add(String.new("three"))
     expect_same(String.join(ref parts, ", "), "one, two, three")
     count: Int = 3
+
     expect_same(String.join(ref parts, $" {count} "), "one 3 two 3 three")
     expect_same(String.join(ref parts, ""), "onetwothree")
 }
@@ -338,6 +359,7 @@ test "add_line and the + operator" {
         no_character()
         return
     }
+
     expect_same(String.new("caf") + accent, $"caf{E_ACUTE}")
 
     // Past 22 bytes the result moves to the heap.

@@ -9,9 +9,14 @@ Out: structure {
     write: function (self, text: @format_args(Out)) nothing {
         last: @bit_native = @format_args_holes(text)
         index: @bit_native = 0x0
+
         loop {
             write_bytes(@format_args_piece(text, index))
-            if index == last { break }
+
+            if index == last {
+                break
+            }
+
             @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
         }
@@ -27,6 +32,7 @@ write_decimal: function (value: @bit32) nothing {
     if @i_greater_than_or_equal_u_32(value, 0xA) {
         write_decimal(@i_div_u_32(value, 0xA))
     }
+
     write_digit(@i_mod_u_32(value, 0xA))
 }
 
@@ -39,7 +45,6 @@ write_digit: function (digit: @bit32) nothing {
 write_bytes: function (bytes: @byte_buffer) nothing {
     Transcript.record(bytes)
 }
-
 
 Noisy: structure {
     value: @bit32

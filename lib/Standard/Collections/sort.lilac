@@ -9,11 +9,10 @@ private {
     /// Sorts each `SORT_RUN` elements of `elements` in place, by insertion.
     sort_runs[T, F]: function (elements: UnsafeSlice[T], is_before: ref F) nothing {
         start: Int = 0
-
         loop if start < elements.get_count() {
             end: Int = (start + SORT_RUN).min(elements.get_count())
-            index: Int = start + 1
 
+            index: Int = start + 1
             loop if index < end {
                 sink(elements, index, start, ref is_before)
                 index += 1
@@ -25,15 +24,18 @@ private {
 
     /// Merges the runs `sort_runs` left, each pass from one memory into the
     /// other. `scratch` is room for as many elements, which it leaves empty.
-    merge_runs[T, F]: function (elements: UnsafeSlice[T], scratch: UnsafeSlice[T], is_before: ref F) nothing {
+    merge_runs[T, F]: function (
+        elements: UnsafeSlice[T],
+        scratch: UnsafeSlice[T],
+        is_before: ref F
+    ) nothing {
         source: UnsafeSlice[T] = elements
         target: UnsafeSlice[T] = scratch
         in_scratch: Bool = false
-        run: Int = SORT_RUN
 
+        run: Int = SORT_RUN
         loop if run < elements.get_count() {
             start: Int = 0
-
             loop if start < elements.get_count() {
                 middle: Int = (start + run).min(elements.get_count())
                 end: Int = (middle + run).min(elements.get_count())
@@ -55,9 +57,13 @@ private {
 
     /// Moves the element at `index` down to its place in the sorted run that
     /// starts at `start` and ends before it.
-    sink[T, F]: function (elements: UnsafeSlice[T], index: Int, start: Int, is_before: ref F) nothing {
+    sink[T, F]: function (
+        elements: UnsafeSlice[T],
+        index: Int,
+        start: Int,
+        is_before: ref F
+    ) nothing {
         place: Int = index
-
         loop if place > start and is_before(elements.read(index), elements.read(place - 1)) {
             place -= 1
         }
@@ -110,6 +116,7 @@ private {
             left += 1 - step
             place += 1
         }
+
         if left < middle {
             rest: UnsafeSlice[T] = source.slice(Range.of(left, middle))
             rest.move_to(target, place)

@@ -19,7 +19,10 @@ Grid: structure {
 
     // The hook's own type holds a computed length, and the length needs
     // other hooks first.
-    @eql: function (lhs: readonly Grid, rhs: readonly Grid) equal: Bool => @array_at(ref @array_at(ref lhs.cells, 0x0), 0x0) == @array_at(ref @array_at(ref rhs.cells, 0x0), 0x0)
+    @eql: function (lhs: readonly Grid, rhs: readonly Grid) equal: Bool => @array_at(
+        ref @array_at(ref lhs.cells, 0x0),
+        0x0
+    ) == @array_at(ref @array_at(ref rhs.cells, 0x0), 0x0)
 }
 
 // A generic type's length does not depend on its parameter.
@@ -41,6 +44,7 @@ shared: @array(Uint8, double(WIDTH))
 
 sum: function (row: readonly @array(Int32, WIDTH)) total: Int32 {
     total = 0
+
     i: Int = 0
     loop if i < WIDTH {
         total += @array_at(ref row, i as @bit_native)

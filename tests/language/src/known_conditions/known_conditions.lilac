@@ -37,6 +37,7 @@ program: function () nothing {
     if tick(0x1) and @has_field(Counter, missing, @bit32) {
         @compile_error("a false test rules this arm out")
     }
+
     say(calls == 0x1)
 
     if tick(0x0) or YES {
@@ -74,6 +75,7 @@ program: function () nothing {
     } else {
         say(calls == 0xa)
     }
+
     print(" ")
     say(calls == 0xa)
     print("\n")

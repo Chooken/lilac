@@ -8,27 +8,38 @@ main: function () nothing {
         print_error_line($"the canvas needs a terminal: {why}")
         return
     }
+
     scene: Int = 1
     ball: Ball = Ball { x = 1, y = 1, dx = 1, dy = 1 }
     life: Life = Life.new(0, 0)
     time: Float64 = 0.0
+
     loop {
         if canvas.key() -> event: KeyEvent {
             if event.key == .Escape {
                 break
             }
-            if event.is_character('1') { scene = 1 }
-            if event.is_character('2') { scene = 2 }
+
+            if event.is_character('1') {
+                scene = 1
+            }
+
+            if event.is_character('2') {
+                scene = 2
+            }
+
             if event.is_character('3') {
                 scene = 3
                 life = Life.new(0, 0)
             }
+
             if event.is_character('p') {
                 @panic("a panic mid-frame, as asked")
             }
         }
 
         canvas.clear()
+
         if scene == 1 {
             ball.step(ref canvas)
             canvas.set_style(Style.new().yellow().bold())
@@ -38,9 +49,14 @@ main: function () nothing {
         } else {
             life.step(ref canvas)
         }
+
         canvas.reset_style()
         canvas.set_style(Style.new().inverse())
-        canvas.write(0, canvas.get_height() - 1, $" 1 ball  2 plasma  3 life  p panic  Esc quit  {canvas.get_width()}x{canvas.get_height()} ")
+        canvas.write(
+            0,
+            canvas.get_height() - 1,
+            $" 1 ball  2 plasma  3 life  p panic  Esc quit  {canvas.get_width()}x{canvas.get_height()} "
+        )
         canvas.reset_style()
         canvas.box(0, 0, canvas.get_width(), canvas.get_height() - 1)
         canvas.show()
@@ -58,8 +74,14 @@ Ball: structure {
     step: function (self, canvas: ref Canvas) nothing {
         self.x += self.dx
         self.y += self.dy
-        if self.x <= 1 or self.x >= canvas.get_width() - 2 { self.dx = -self.dx }
-        if self.y <= 1 or self.y >= canvas.get_height() - 3 { self.dy = -self.dy }
+
+        if self.x <= 1 or self.x >= canvas.get_width() - 2 {
+            self.dx = -self.dx
+        }
+
+        if self.y <= 1 or self.y >= canvas.get_height() - 3 {
+            self.dy = -self.dy
+        }
     }
 }
 
@@ -71,10 +93,12 @@ plasma: function (canvas: ref Canvas, time: Float64) nothing {
         loop if x < canvas.get_pixel_width() {
             fx: Float64 = x.to_float64_rounded() * 0.1
             fy: Float64 = y.to_float64_rounded() * 0.1
-            value: Float64 = Float64.sin(fx + time) + Float64.cos(fy - time) + Float64.sin(fx + fy + time)
+            value: Float64 =
+                Float64.sin(fx + time) + Float64.cos(fy - time) + Float64.sin(fx + fy + time)
             canvas.set_pixel(x, y, Color.rgb(level(value), level(value + 2.0), level(value + 4.0)))
             x += 1
         }
+
         y += 1
     }
 }
@@ -91,6 +115,7 @@ Life: structure {
 
     new: function (width: Int, height: Int) life: Life {
         life = Life { width = width, height = height, cells = List[Bool].new(), seed = 12345 }
+
         index: Int = 0
         loop if index < width * height {
             life.cells.add(life.random())
@@ -102,7 +127,9 @@ Life: structure {
         if self.width != canvas.get_pixel_width() or self.height != canvas.get_pixel_height() {
             self = Life.new(canvas.get_pixel_width(), canvas.get_pixel_height())
         }
+
         next: List[Bool] = List[Bool].new()
+
         y: Int = 0
         loop if y < self.height {
             x: Int = 0
@@ -110,20 +137,26 @@ Life: structure {
                 around: Int = self.neighbors(x, y)
                 alive: Bool = self.alive(x, y)
                 next.add(around == 3 or alive and around == 2)
+
                 if alive {
                     canvas.set_pixel(x, y, .BrightGreen)
                 }
+
                 x += 1
             }
+
             y += 1
         }
+
         self.cells = next
     }
 
-    alive: function (self, x: Int, y: Int) Bool => self.cells.get((y + self.height) % self.height * self.width + (x + self.width) % self.width)
+    alive: function (self, x: Int, y: Int) Bool =>
+        self.cells.get((y + self.height) % self.height * self.width + (x + self.width) % self.width)
 
     neighbors: function (self, x: Int, y: Int) count: Int {
         count = 0
+
         dy: Int = -1
         loop if dy <= 1 {
             dx: Int = -1
@@ -131,8 +164,10 @@ Life: structure {
                 if (dx != 0 or dy != 0) and self.alive(x + dx, y + dy) {
                     count += 1
                 }
+
                 dx += 1
             }
+
             dy += 1
         }
     }

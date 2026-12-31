@@ -15,6 +15,7 @@ Leaf: structure {
         if self.c == 0x0 {
             return
         }
+
         print($"{self.c as Scalar}")
     }
 }
@@ -33,6 +34,7 @@ Top: structure {
         if self.c.c == 0x0 {
             return
         }
+
         print("T")
     }
 }
@@ -63,26 +65,32 @@ program: function () nothing {
         t: Top = top()
         print("|")
     }
+
     print("\n")
+
     {
         h: Holder[Holder[Top]] = Holder[Holder[Top]] {
-            value = Holder[Top] { value = top(), live = true },
+            value = Holder[Top] { value = top(), live = true }
             live = true
         }
         print("|")
     }
+
     print("\n")
+
     {
         one: Choice = .One(top())
         two: Choice = .Two(Leaf { c = '2' })
         empty: Choice = .Empty
         print("|")
     }
+
     print("\n")
     {
         o: Optional[Holder[Leaf]] = .Some(Holder[Leaf] { value = Leaf { c = 'o' }, live = true })
         print("|")
     }
+
     print("\n")
 }
 

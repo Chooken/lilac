@@ -29,13 +29,14 @@ using Standard.Memory
 ///
 /// Its elements are laid out as C lays out `T name[N]`.
 Array[T, N: Int]: structure {
-
     private {
         items: @array(T, N)
 
         /// `index` as `@array_at` takes it, which checks that it is not past
         /// the end.
-        place: function (index: Int) @bit_native => if index < 0 then @check_failed("an index can't be negative") else index as @bit_native
+        place: function (index: Int) @bit_native =>
+            if index < 0 then @check_failed("an index can't be negative")
+            else index as @bit_native
 
         /// The order `sort` sorts by.
         is_less: function (a: readonly T, b: readonly T) Bool => a < b
@@ -49,8 +50,8 @@ Array[T, N: Int]: structure {
     /// An array of what `make` gives for each index, from 0 on.
     from: function (make: scoped function (index: Int) T) array: Array[T, N] {
         array = Array[T, N] { items = @uninitialized() }
-        index: Int = 0
 
+        index: Int = 0
         loop if index < N {
             @write(ref array.get(index), make(index))
             index += 1
@@ -59,7 +60,8 @@ Array[T, N: Int]: structure {
 
     /// `Array[Int, 3] { 1, 2, 3 }`: an array of the values listed, which are as
     /// many as it holds.
-    @from_values: function (values: @array(T, N)) array: Array[T, N] => Array[T, N] { items = values }
+    @from_values: function (values: @array(T, N)) array: Array[T, N] =>
+        Array[T, N] { items = values }
 
     /// How many elements the array holds: `N`.
     get_count: function (self: readonly Array[T, N]) Int => N
@@ -69,7 +71,8 @@ Array[T, N: Int]: structure {
     get: function (self, index: Int) ref T => ref @array_at(ref self.items, place(index))
 
     /// Element `index`, in place, to read; panics unless `0 <= index < N`.
-    read: function (self: readonly Array[T, N], index: Int) readonly T => ref @array_at(ref self.items, place(index))
+    read: function (self: readonly Array[T, N], index: Int) readonly T =>
+        ref @array_at(ref self.items, place(index))
 
     /// The first element, in place, to read or write.
     first: function (self) ref T => ref @array_at(ref self.items, 0)
@@ -81,8 +84,8 @@ Array[T, N: Int]: structure {
     /// To read the elements of a readonly collection, use `view().for_each`.
     for_each: function (self, work: scoped function (ref T) nothing) nothing {
         index: Int = 0
-        end: Int = N
 
+        end: Int = N
         loop if index < end {
             work(ref self.get(index))
             index += 1
@@ -135,7 +138,6 @@ Array[T, N: Int]: structure {
     /// Sets every element to a copy of `value`.
     fill: function (self, value: T) nothing {
         index: Int = 0
-
         loop if index < N {
             self.get(index) = value
             index += 1
@@ -145,8 +147,8 @@ Array[T, N: Int]: structure {
     /// Turns the elements around: the last becomes the first.
     reverse: function (self) nothing {
         low: Int = 0
-        high: Int = N - 1
 
+        high: Int = N - 1
         loop if low < high {
             held: T = @read(ref self.get(low))
             @write(ref self.get(low), @read(ref self.get(high)))
@@ -169,13 +171,20 @@ Array[T, N: Int]: structure {
     /// ```
     /// players.sort_by((a, b) => a.score > b.score)
     /// ```
-    sort_by: function (self, is_before: scoped function (a: readonly T, b: readonly T) Bool) nothing {
+    sort_by: function (
+        self,
+        is_before: scoped function (a: readonly T, b: readonly T) Bool
+    ) nothing {
         elements: UnsafeSlice[T] = self.get_unsafe_slice()
         sort_runs(elements, ref is_before)
 
         if N > SORT_RUN {
             scratch: @array(T, N) = @uninitialized()
-            merge_runs(elements, UnsafeSlice[T].new(ref @array_at(ref scratch, 0), N), ref is_before)
+            merge_runs(
+                elements,
+                UnsafeSlice[T].new(ref @array_at(ref scratch, 0), N),
+                ref is_before
+            )
             @discard(scratch)
         }
     }
@@ -183,8 +192,8 @@ Array[T, N: Int]: structure {
     /// A hash of every element, for an array that is a `Map`'s key.
     hash: function (self: readonly Array[T, N]) result: @bit64 {
         result = 0
-        index: Int = 0
 
+        index: Int = 0
         loop if index < N {
             result = Hash.mix(result, Hash.hash_of[T](self.read(index)))
             index += 1
@@ -204,8 +213,8 @@ Array[T, N: Int]: structure {
     /// Writes it for `Json.save`, `Bytes.save` and every other format.
     save: function (self: readonly Array[T, N], to: ref Saving.Saver) nothing {
         to.begin_list(N)
-        items: MemoryView[T] = self.view()
 
+        items: MemoryView[T] = self.view()
         loop if items.next() -> item: readonly T {
             to.value[T](item)
         }

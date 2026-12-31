@@ -24,8 +24,8 @@ private {
 test "appending a format reads the original string in every hole" {
     text: String = "abcdefghijkl"
     expected: String = text
-    i: Int = 0
 
+    i: Int = 0
     loop if i < 5 {
         text.add($"<{text}>")
         expected = $"{expected}<{expected}>"
@@ -50,7 +50,10 @@ test "a string writer finishes reading a format before appending it" {
     text: String = "a string that is long enough for the heap, one"
     original: String = text
     out: Io.StringWriter = Io.StringWriter.over(ref text)
-    out.writer().write_line($"<{text}>") else { fail_with("write failed") }
+    out.writer().write_line($"<{text}>") else {
+        fail_with("write failed")
+    }
+
     expect_equal(text, $"{original}<{original}>\n")
 }
 
@@ -62,6 +65,7 @@ test "appending a borrowed string can grow from inline or heap storage" {
     text.add($"<{text.view()}>")
     expect_equal(text, "abcdefghijklmnop<abcdefghijklmnop>")
     original: String = text
+
     text.add_line($"[{text.view()}]")
     expect_equal(text, $"{original}[{original}]\n")
 }
@@ -71,15 +75,21 @@ test "a buffered string writer also finishes reading before it appends" {
     original: String = text
     out: Io.StringWriter = Io.StringWriter.over(ref text)
     buffer: Io.BufferedWriter = Io.BufferedWriter.over(out.writer(), true)
-    buffer.writer().write($"before\n<{text}>\n") else { fail_with("write failed") }
-    buffer.writer().flush() else { fail_with("flush failed") }
+    buffer.writer().write($"before\n<{text}>\n") else {
+        fail_with("write failed")
+    }
+
+    buffer.writer().flush() else {
+        fail_with("flush failed")
+    }
+
     expect_equal(text, $"{original}before\n<{original}>\n")
 }
 
 test "appending keeps every hole's text through growth and in spare room" {
     text: String = "abc"
-    round: Int = 0
 
+    round: Int = 0
     loop if round < 40 {
         before: String = text
         text.add($"{round}{before.character_at(0)}{text.view().starts_with("abc")}")

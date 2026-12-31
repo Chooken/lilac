@@ -26,7 +26,6 @@ default_allocator: Optional[Allocator] = .None
 /// memory of its own (`Threads.ContainedThread`), and in those it starts, it is
 /// the allocator of that memory.
 get_default_allocator: function () allocator: Allocator {
-
     if is_containing() {
         @unlikely()
         allocator = contained_allocator()
@@ -39,7 +38,6 @@ get_default_allocator: function () allocator: Allocator {
 private {
     /// `get_default_allocator` while there are contained threads.
     contained_allocator: function () allocator: Allocator {
-
         end_if_asked_between()
 
         if own_allocator.get() -> own: Allocator {
@@ -59,6 +57,7 @@ get_program_allocator: function () allocator: Allocator {
             return
         }
     }
+
     @check_failed("No default allocator: set `Heap.default_allocator` before allocating.")
 }
 
@@ -77,7 +76,13 @@ AllocatorTable[T]: structure {
     /// `memory` (`old_size` bytes from `allocate`) resized to `new_size`,
     /// keeping its bytes up to the smaller size and zeroing the rest;
     /// panics when out of memory, and `memory` is then untouched.
-    reallocate: ref function (target: ref T, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown
+    reallocate: ref function (
+        target: ref T,
+        memory: ref unknown,
+        old_size: Int,
+        new_size: Int,
+        alignment: Int
+    ) allocation: ref unknown
     /// Gives back `memory`, `size` bytes from `allocate`.
     free: ref function (target: ref T, memory: ref unknown, size: Int, alignment: Int) nothing
 }
@@ -96,7 +101,6 @@ AllocatorTable[T]: structure {
 /// library dangles once that library is unloaded. So does anything holding one, a `Box`'s or a `List`'s
 /// memory included.
 Allocator: structure {
-
     private {
         target: ref unknown
         functions: unsafe ref AllocatorFunctions
@@ -107,20 +111,25 @@ Allocator: structure {
     @sendable: function () yes: @bit8 => 0x1
     @shareable: function () yes: @bit8 => 0x1
 
-    unsafe_from_raw: function (target: ref unknown, functions: ref AllocatorFunctions) Allocator => Allocator {
-        target = target
-        functions = ref functions
-    }
+    unsafe_from_raw: function (target: ref unknown, functions: ref AllocatorFunctions) Allocator =>
+        Allocator {
+            target = target
+            functions = ref functions
+        }
 
     /// The allocator at `target`, with its type's `ALLOCATOR_TABLE`. The
     /// handle only holds its address, so `target` must stay where it is until
     /// everything made from the handle is gone: a global, or memory the
     /// allocator maps for itself. Standard's allocators see to it:
     /// `arena.allocator()`.
-    unsafe_from[T]: function (target: ref T) Allocator => unsafe_over[T](ref target, T.ALLOCATOR_TABLE)
+    unsafe_from[T]: function (target: ref T) Allocator =>
+        unsafe_over[T](ref target, T.ALLOCATOR_TABLE)
 
     /// `unsafe_from` with the functions in `table`.
-    unsafe_over[T]: function (target: ref T, table: readonly AllocatorTable[T]) allocator: Allocator {
+    unsafe_over[T]: function (
+        target: ref T,
+        table: readonly AllocatorTable[T]
+    ) allocator: Allocator {
         allocator = Allocator {
             target = ref target as ref unknown
             functions = ref table as ref unknown as ref AllocatorFunctions
@@ -134,8 +143,8 @@ Allocator: structure {
         }
 
         allocation = self.functions.allocate(
-            self.target, 
-            @size_of(T), 
+            self.target,
+            @size_of(T),
             @align_of(T)
         ) as ref T
         @write(ref allocation, value)
@@ -183,10 +192,10 @@ Allocator: structure {
 
         allocation = UnsafeSlice[T].new(
             self.functions.allocate(
-                self.target, 
-                array_size(@size_of(T), count), 
+                self.target,
+                array_size(@size_of(T), count),
                 @align_of(T)
-            ) as ref T, 
+            ) as ref T,
             count
         )
 
@@ -199,17 +208,21 @@ Allocator: structure {
     /// `new_count` elements, keeping the first of them; new elements are
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
-    unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+    unsafe_reallocate[T]: function (
+        self,
+        memory: UnsafeSlice[T],
+        new_count: Int
+    ) allocation: UnsafeSlice[T] {
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             say_type(@type_name(T), array_size(@size_of(T), new_count))
         }
 
         allocation = UnsafeSlice[T].new(
             self.functions.reallocate(
-                self.target, 
-                ref memory.base() as ref unknown, 
-                array_size(@size_of(T), memory.get_count()), 
-                array_size(@size_of(T), new_count), 
+                self.target,
+                ref memory.base() as ref unknown,
+                array_size(@size_of(T), memory.get_count()),
+                array_size(@size_of(T), new_count),
                 @align_of(T)
             ) as ref T,
             new_count
@@ -228,9 +241,9 @@ Allocator: structure {
         }
 
         self.functions.free(
-            self.target, 
-            ref memory.base() as ref unknown, 
-            array_size(@size_of(T), memory.get_count()), 
+            self.target,
+            ref memory.base() as ref unknown,
+            array_size(@size_of(T), memory.get_count()),
             @align_of(T)
         )
 
@@ -243,13 +256,19 @@ Allocator: structure {
         allocation = self.functions.allocate(self.target, size, alignment)
     }
 
-    reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+    reallocate_raw: function (
+        self,
+        memory: ref unknown,
+        old_size: Int,
+        new_size: Int,
+        alignment: Int
+    ) allocation: ref unknown {
         allocation = self.functions.reallocate(self.target, memory, old_size, new_size, alignment)
     }
-    
+
     free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
         self.functions.free(self.target, memory, size, alignment)
-    } 
+    }
 
     private {
         /// Where the allocator is.
@@ -257,32 +276,52 @@ Allocator: structure {
     }
 }
 
-
 private {
-
     /// `AllocatorTable` with the allocator's type erased, as `Allocator`
     /// holds it: every table has this layout.
     AllocatorFunctions: structure {
-        allocate: ref function (target: ref unknown, size: Int, alignment: Int) allocation: ref unknown
-        reallocate: ref function (target: ref unknown, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown
-        free: ref function (target: ref unknown, memory: ref unknown, size: Int, alignment: Int) nothing
-    } 
+        allocate: ref function (
+            target: ref unknown,
+            size: Int,
+            alignment: Int
+        ) allocation: ref unknown
+        reallocate: ref function (
+            target: ref unknown,
+            memory: ref unknown,
+            old_size: Int,
+            new_size: Int,
+            alignment: Int
+        ) allocation: ref unknown
+        free: ref function (
+            target: ref unknown,
+            memory: ref unknown,
+            size: Int,
+            alignment: Int
+        ) nothing
+    }
 
     /// Refuses a negative size or an alignment that is not a power of two.
     check_request: function (size: Int, alignment: Int) nothing {
         if size < 0 {
             @check_failed("Can't allocate a negative size.")
         }
-        if alignment <= 0 or @bit_and_native(alignment as @bit_native, (alignment - 1) as @bit_native) != 0x0 {
+
+        if alignment <= 0
+                or @bit_and_native(
+                    alignment as @bit_native,
+                    (alignment - 1) as @bit_native
+                ) != 0x0 {
             @check_failed("The alignment must be a power of two.")
         }
     }
 
     /// A zero-size allocation: `alignment` itself, aligned and never read.
-    empty_allocation: function (alignment: Int) ref unknown => @address_to_ptr(alignment as @bit_native)
+    empty_allocation: function (alignment: Int) ref unknown =>
+        @address_to_ptr(alignment as @bit_native)
 
     smaller: function (a: Int, b: Int) least: Int {
         least = b
+
         if a < b {
             least = a
         }
@@ -290,7 +329,10 @@ private {
 
     /// `value` rounded up to a multiple of `alignment` (a power of two),
     /// wrapping: an address may be past `Int.MAX` on a 32-bit target.
-    align_up: function (value: Int, alignment: Int) Int => @bit_and_native(value.wrapping_add(alignment - 1) as @bit_native, @bit_not_native((alignment - 1) as @bit_native))
+    align_up: function (value: Int, alignment: Int) Int => @bit_and_native(
+        value.wrapping_add(alignment - 1) as @bit_native,
+        @bit_not_native((alignment - 1) as @bit_native)
+    )
 
     /// `count` elements of `element` bytes, refused before the product
     /// could overflow (no mapping could hold it then).
@@ -298,9 +340,11 @@ private {
         if count < 0 {
             @check_failed("Can't allocate a negative count.")
         }
+
         if element > 0 and count > Int.MAX / element {
             @panic("Out of memory.")
         }
+
         size = element * count
     }
 }

@@ -33,6 +33,7 @@ get_used: function () used: Int {
             committed = 0
             most_committed = 0
         }
+
         counters.size = (@size_of(Counters) as Int).to_uint32_wrapping()
         address: ref unknown = ref counters as ref unknown
         size: @bit32 = counters.size as @bit32

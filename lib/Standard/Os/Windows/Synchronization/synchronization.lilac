@@ -5,6 +5,11 @@
 // `AddressSize` bytes at `Address` equal those at `CompareAddress`, until
 // woken or `dwMilliseconds` pass (`INFINITE`: never). It may also return
 // spuriously.
-WaitOnAddress: extern function (Address: ref unknown, CompareAddress: ref unknown, AddressSize: @bit_native, dwMilliseconds: @bit32) ok: @bit32
+WaitOnAddress: extern function (
+    Address: ref unknown,
+    CompareAddress: ref unknown,
+    AddressSize: @bit_native,
+    dwMilliseconds: @bit32
+) ok: @bit32
 WakeByAddressSingle: extern function (Address: ref unknown) nothing
 WakeByAddressAll: extern function (Address: ref unknown) nothing

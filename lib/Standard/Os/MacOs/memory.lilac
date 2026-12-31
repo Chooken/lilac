@@ -6,15 +6,32 @@ calloc: extern function (count: @bit_native, size: @bit_native) memory: ref unkn
 realloc: extern function (ptr: ref unknown, size: @bit_native) memory: ref unknown
 free: extern function (ptr: ref unknown) nothing
 
-mmap: extern function (addr: ref unknown, len: @bit_native, prot: @bit32, flags: @bit32, fd: @bit32, offset: @bit_native) memory: ref unknown
+mmap: extern function (
+    addr: ref unknown,
+    len: @bit_native,
+    prot: @bit32,
+    flags: @bit32,
+    fd: @bit32,
+    offset: @bit_native
+) memory: ref unknown
 munmap: extern function (addr: ref unknown, len: @bit_native) result: @bit32
 mprotect: extern function (addr: ref unknown, len: @bit_native, prot: @bit32) result: @bit32
 madvise: extern function (addr: ref unknown, len: @bit_native, advice: @bit32) result: @bit32
 
 // What a process needs of the computer (`libproc.h`): `RUSAGE_INFO_V4`, and what
 // `PROC_PIDREGIONINFO` gives.
-proc_pid_rusage: extern function (pid: @bit32, flavor: @bit32, buffer: ref rusage_info_v4) result: @bit32
-proc_pidinfo: extern function (pid: @bit32, flavor: @bit32, arg: @bit64, buffer: ref unknown, buffersize: @bit32) length: @bit32
+proc_pid_rusage: extern function (
+    pid: @bit32,
+    flavor: @bit32,
+    buffer: ref rusage_info_v4
+) result: @bit32
+proc_pidinfo: extern function (
+    pid: @bit32,
+    flavor: @bit32,
+    arg: @bit64,
+    buffer: ref unknown,
+    buffersize: @bit32
+) length: @bit32
 
 /// `usage` has 144 bytes: a `struct rusage`.
 getrusage: extern function (who: @bit32, usage: ref unknown) result: @bit32

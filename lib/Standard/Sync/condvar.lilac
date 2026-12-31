@@ -23,14 +23,14 @@ using Standard.Os as Os
 /// who wait here with it wake and panic, since nobody could announce a change
 /// any more.
 Condvar: structure {
-
     private {
         /// Bumped by every notify, so a waiter that read it before
         /// unlocking does not sleep through a notify after.
         sequence: @bit32
 
         // The counter, to change through a `readonly`.
-        cell: function (self: readonly Condvar) ref @bit32 => ref self.sequence as ref unknown as ref @bit32
+        cell: function (self: readonly Condvar) ref @bit32 =>
+            ref self.sequence as ref unknown as ref @bit32
 
         /// Ends this contained thread if it was asked to stop. The notify it
         /// may have woken for goes to another waiter.
@@ -61,11 +61,13 @@ Condvar: structure {
         sleeper: Sleeper = Sleeper.of(self, mutex)
         begin_sleep(ref sleeper)
         mutex.unlock()
+
         if is_contained() {
             Os.wait_on_address_unless(ref self.sequence, sequence, ref is_asked_to_stop)
         } else {
             Os.wait_on_address(ref self.sequence, sequence)
         }
+
         end_sleep(ref sleeper)
         self.end_if_asked()
         mutex.lock_after_wait()
@@ -79,7 +81,11 @@ Condvar: structure {
     /// passed: `timed_out` says whether they have. `mutex` is held again
     /// either way. The OS wait may return early, so this one keeps the
     /// deadline: it returns before it only once notified.
-    wait_raw_timeout: function (self: readonly Condvar, mutex: readonly RawMutex, nanos: @bit64) timed_out: Bool {
+    wait_raw_timeout: function (
+        self: readonly Condvar,
+        mutex: readonly RawMutex,
+        nanos: @bit64
+    ) timed_out: Bool {
         start: @bit64 = Os.monotonic_nanos()
 
         if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
@@ -91,21 +97,28 @@ Condvar: structure {
         begin_sleep(ref sleeper)
         mutex.unlock()
         timed_out = false
+
         loop if not is_asked_to_stop() {
             elapsed: @bit64 = @i_sub_64(Os.monotonic_nanos(), start)
+
             if @i_greater_than_or_equal_u_64(elapsed, nanos) {
                 timed_out = true
                 break
             }
+
             if @atomic_load_relaxed_32(ref self.sequence) != sequence {
                 break
             }
+
             left: @bit64 = @i_sub_64(nanos, elapsed)
+
             if is_contained() and @i_greater_than_u_64(left, STOP_LOOK) {
                 left = STOP_LOOK
             }
+
             Os.wait_on_address_timeout(ref self.sequence, sequence, left)
         }
+
         end_sleep(ref sleeper)
         self.end_if_asked()
         mutex.lock_after_wait()
@@ -184,9 +197,11 @@ private {
         address: @bit_native = @ptr_to_address(ref sleeper as ref unknown)
         sleepers_lock.lock_briefly()
         first: ref @bit_native = ref first_cell()
+
         if first != 0x0 {
             sleeper_at(first).before = address
         }
+
         sleeper.after = first
         first = address
         sleepers_lock.unlock()
@@ -206,30 +221,37 @@ private {
 
     take_off: function (sleeper: ref Sleeper) nothing {
         sleepers_lock.lock_briefly()
+
         if sleeper.before != 0x0 {
             sleeper_at(sleeper.before).after = sleeper.after
         } else {
             first_cell() = sleeper.after
         }
+
         if sleeper.after != 0x0 {
             sleeper_at(sleeper.after).before = sleeper.before
         }
+
         sleepers_lock.unlock()
     }
 
     /// Wakes who waits with the mutex at `address`, which is broken now.
     wake_sleepers: function (address: @bit_native) nothing {
         sleepers_lock.lock_briefly()
+
         next: @bit_native = first_sleeper
         loop if next != 0x0 {
             sleeper: ref Sleeper = ref sleeper_at(next)
+
             if sleeper.mutex == address {
                 // Its thread waits for the lock before it leaves.
                 condvar: ref Condvar = @address_to_ptr(sleeper.condvar) as ref Condvar
                 condvar.notify_all()
             }
+
             next = sleeper.after
         }
+
         sleepers_lock.unlock()
     }
 }

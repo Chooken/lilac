@@ -48,7 +48,9 @@ CUlongLong: alias Uint64
 if @builtin.Target.os == .Windows {
     /// C's `wchar_t`: a UTF-16 unit on Windows.
     CWchar: alias Uint16
-} else if @builtin.Target.os == .Linux and (@builtin.Target.arch == .Aarch64 or @builtin.Target.arch == .Arm) {
+} else if @builtin.Target.os == .Linux and (
+    @builtin.Target.arch == .Aarch64 or @builtin.Target.arch == .Arm
+) {
     /// C's `wchar_t`: unsigned on Arm Linux.
     CWchar: alias Uint32
 } else {

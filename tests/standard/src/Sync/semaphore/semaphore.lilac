@@ -14,9 +14,7 @@ EnterJob: scoped structure {
     most: readonly Sync.AtomicInt
 
     run: function (self) nothing {
-
         round: Int = 0
-
         loop if round < 500 {
             pass: Sync.SemaphorePass = self.places.enter()
             self.most.get_then_max(self.inside.get_then_add(1) + 1)
@@ -36,8 +34,8 @@ test "never more are inside than there are places, and all get in" {
     inside: Sync.AtomicInt = Sync.AtomicInt.new(0)
     most: Sync.AtomicInt = Sync.AtomicInt.new(0)
     threads: ScopedThreadGroup[EnterJob] = ScopedThreadGroup[EnterJob].new()
-    index: Int = 0
 
+    index: Int = 0
     loop if index < 8 {
         threads.start(EnterJob { places = ref places, inside = ref inside, most = ref most })
         index += 1

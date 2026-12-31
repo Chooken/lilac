@@ -12,7 +12,10 @@ test "String repairs each maximal bad subpart" {
     // Unicode's example: `F1 80 80`, `E1 80` and `C2` are cut short, and
     // `80` and `BF` stand alone.
     text: String = $"a\xF1\x80\x80\xE1\x80\xC2b\x80c\x80\xBFd"
-    expect_text(text, "a\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBDb\xEF\xBF\xBDc\xEF\xBF\xBD\xEF\xBF\xBDd")
+    expect_text(
+        text,
+        "a\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBDb\xEF\xBF\xBDc\xEF\xBF\xBD\xEF\xBF\xBDd"
+    )
 }
 
 test "String repairs overlongs, surrogates and values past U+10FFFF" {
@@ -46,7 +49,10 @@ test "A repaired inline String that grows past 22 bytes moves to the heap" {
     // Ten bad bytes become 30.
     many: String = $"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80"
     expect(not many.is_inlined())
-    expect_text(many, "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD")
+    expect_text(
+        many,
+        "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD"
+    )
 }
 
 test "A heap String repairs from where it was added to" {

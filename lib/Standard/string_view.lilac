@@ -1,7 +1,6 @@
 /// A borrowed part of a string. It sees edits to the string and checks
 /// its byte positions on every read. [to_string] makes an independent copy.
 StringView: scoped structure {
-
     private {
         string: readonly String
         front: Int
@@ -59,14 +58,20 @@ StringView: scoped structure {
 
     /// Where the first whole-character match lies in the original string.
     /// Fails when there is none.
-    find: function (self: readonly StringView, needle: readonly String) range: StringRange else nothing {
+    find: function (
+        self: readonly StringView,
+        needle: readonly String
+    ) range: StringRange else nothing {
         at: Int = String.match_in(self.bytes(), needle.byte_slice(), 0) else fail
         start: Int = self.front + at
         range = String.range_of(start, start + needle.count())
     }
 
     /// Whether the text contains `needle` regardless of case.
-    contains_ignoring_case: function (self: readonly StringView, needle: readonly String) found: Bool {
+    contains_ignoring_case: function (
+        self: readonly StringView,
+        needle: readonly String
+    ) found: Bool {
         folded: String = needle.case_folded()
         found = false
 
@@ -79,8 +84,8 @@ StringView: scoped structure {
     trim: function (self) nothing {
         bytes: UnsafeSlice[Byte] = self.bytes()
         start: Int = 0
-        end: Int = bytes.get_count()
 
+        end: Int = bytes.get_count()
         loop if start < end and String.white_space_at(bytes, start) {
             start = Unicode.next_grapheme_boundary(bytes, start)
         }
@@ -129,13 +134,19 @@ StringView: scoped structure {
 
     @eql: function (lhs: readonly String, rhs: readonly StringView) Bool => rhs == lhs
 
-    @eql: function (lhs: readonly StringView, rhs: @byte_buffer) Bool => String.equal_literal(lhs.bytes(), rhs)
-    @eql: function (lhs: @byte_buffer, rhs: readonly StringView) Bool => String.equal_literal(rhs.bytes(), lhs)
+    @eql: function (lhs: readonly StringView, rhs: @byte_buffer) Bool =>
+        String.equal_literal(lhs.bytes(), rhs)
+    @eql: function (lhs: @byte_buffer, rhs: readonly StringView) Bool =>
+        String.equal_literal(rhs.bytes(), lhs)
 
-    @less_than: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) == .Less
-    @greater_than: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) == .Greater
-    @less_than_or_equal: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) != .Greater
-    @greater_than_or_equal: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) != .Less
+    @less_than: function (lhs: readonly StringView, rhs: readonly StringView) Bool =>
+        lhs.compare(rhs) == .Less
+    @greater_than: function (lhs: readonly StringView, rhs: readonly StringView) Bool =>
+        lhs.compare(rhs) == .Greater
+    @less_than_or_equal: function (lhs: readonly StringView, rhs: readonly StringView) Bool =>
+        lhs.compare(rhs) != .Greater
+    @greater_than_or_equal: function (lhs: readonly StringView, rhs: readonly StringView) Bool =>
+        lhs.compare(rhs) != .Less
 
     @format: function (self: readonly StringView, out: ref Formatter) nothing {
         out.write_bytes(self.bytes())
@@ -144,7 +155,6 @@ StringView: scoped structure {
 
 /// The lines of a string, without their line breaks.
 StringLineView: scoped structure {
-
     private {
         rest: StringView
     }
@@ -164,7 +174,6 @@ StringLineView: scoped structure {
 
 /// The pieces of a string separated by a given text.
 StringSplitView: scoped structure {
-
     private {
         rest: StringView
         separator: String

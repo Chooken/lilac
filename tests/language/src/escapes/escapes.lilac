@@ -19,9 +19,11 @@ test "a character literal is a scalar, not a byte" {
 
 test "escapes in a pattern" {
     key: Scalar = '\r'
+
     match key {
         '\n' => print("line feed")
         '\r' => print("return")
     }
+
     Transcript.expect_printed("return")
 }

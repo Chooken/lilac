@@ -2,7 +2,6 @@ using Standard.Collections
 using Standard.Heap as Heap
 
 String: structure {
-
     private {
         layout: StringLayout
     }
@@ -25,7 +24,6 @@ String: structure {
     }
 
     from_bytes: function (bytes: UnsafeSlice[Byte]) result: String else error: Unicode.Utf8Error {
-
         result = String {
             layout = .Inline(StringInline.new())
         }
@@ -37,7 +35,6 @@ String: structure {
     }
 
     from_bytes_lossy: function (bytes: UnsafeSlice[Byte]) result: String {
-
         result = String {
             layout = .Inline(StringInline.new())
         }
@@ -48,12 +45,10 @@ String: structure {
     /// The string of the UTF-16 `units`, as Windows, Java and JavaScript keep
     /// text. Fails with where the first surrogate without its other half is.
     from_utf16: function (units: UnsafeSlice[Uint16]) result: String else at: Int {
-
         result = String.new("")
+
         index: Int = 0
-
         loop if index < units.get_count() {
-
             value: Uint32, length: Int = Unicode.decode_utf16(units, index) else {
                 at = index
                 fail
@@ -67,12 +62,10 @@ String: structure {
     /// The string of the UTF-16 `units`, with U+FFFD for each surrogate without
     /// its other half.
     from_utf16_lossy: function (units: UnsafeSlice[Uint16]) result: String {
-
         result = String.new("")
+
         index: Int = 0
-
         loop if index < units.get_count() {
-
             if Unicode.decode_utf16(units, index) -> value: Uint32, length: Int {
                 result.append_scalar(value)
                 index += length
@@ -101,6 +94,7 @@ String: structure {
             grown = String.EMPTY
             has_grown = false
         }
+
         Formatter.over[StringAppender](ref out, ref StringAppender.write).write(format)
         out.finish()
         self.repair_from(start)
@@ -118,10 +112,12 @@ String: structure {
         if count < 0 {
             @check_failed($"Tried to repeat text {count} times.")
         }
+
         piece: Gathered = gather(text)
         bytes: UnsafeSlice[Byte] = piece.bytes()
         result = String.new("")
         result.reserve(bytes.get_count() * count)
+
         index: Int = 0
         loop if index < count {
             result.append_raw(bytes)
@@ -136,21 +132,26 @@ String: structure {
         between: Gathered = gather(separator)
         gap: UnsafeSlice[Byte] = between.bytes()
         total: Int = 0
+
         index: Int = 0
         loop if index < parts.get_count() {
             if index > 0 {
                 total += gap.get_count()
             }
+
             total += parts.read(index).count()
             index += 1
         }
+
         result = String.new("")
         result.reserve(total)
         index = 0
+
         loop if index < parts.get_count() {
             if index > 0 {
                 result.append_raw(gap)
             }
+
             result.append_raw(parts.read(index).byte_slice())
             index += 1
         }
@@ -167,6 +168,7 @@ String: structure {
             error = validate_error
             fail
         }
+
         self.append_raw(bytes)
     }
 
@@ -190,9 +192,11 @@ String: structure {
     index_after: function (self: readonly String, index: StringIndex) after: StringIndex {
         self.check(index)
         bytes: UnsafeSlice[Byte] = self.byte_slice()
+
         if index.offset == bytes.get_count() {
             @check_failed($"Index {index.offset} is the end of the string: nothing comes after it.")
         }
+
         start: Int = character_start(bytes, index.offset)
         after = StringIndex { offset = Unicode.next_grapheme_boundary(bytes, start) }
     }
@@ -203,14 +207,20 @@ String: structure {
     /// start.
     index_before: function (self: readonly String, index: StringIndex) before: StringIndex {
         self.check(index)
+
         if index.offset == 0 {
             @check_failed("Index 0 is the start of the string: nothing comes before it.")
         }
+
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         start: Int = character_start(bytes, index.offset)
+
         if start == 0 {
-            @check_failed($"Index {index.offset} is inside the first character: nothing comes before it.")
+            @check_failed(
+                $"Index {index.offset} is inside the first character: nothing comes before it."
+            )
         }
+
         before = StringIndex { offset = Unicode.previous_grapheme_boundary(bytes, start) }
     }
 
@@ -219,8 +229,12 @@ String: structure {
         if self.is_empty() {
             fail
         }
+
         bytes: UnsafeSlice[Byte] = self.byte_slice()
-        value = Character { text = of_valid(bytes.slice(Range.of(0, Unicode.next_grapheme_boundary(bytes, 0)))) }
+        value = Character { text = of_valid(bytes.slice(Range.of(
+            0,
+            Unicode.next_grapheme_boundary(bytes, 0)
+        ))) }
     }
 
     /// The last character; fails when the string is empty.
@@ -228,6 +242,7 @@ String: structure {
         if self.is_empty() {
             fail
         }
+
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         start: Int = Unicode.previous_grapheme_boundary(bytes, bytes.get_count())
         value = Character { text = of_valid(bytes.slice(Range.of(start, bytes.get_count()))) }
@@ -238,36 +253,44 @@ String: structure {
     character_at: function (self: readonly String, index: Int) value: Character {
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         start: Int, skipped: Int = Unicode.skip_graphemes(bytes, 0, index.max(0))
+
         if index < 0 or start == bytes.get_count() {
             @check_failed($"Tried to get character {index} of a {skipped}-character string.")
         }
+
         end: Int = Unicode.next_grapheme_boundary(bytes, start)
         value = Character { text = of_valid(bytes.slice(Range.of(start, end))) }
     }
 
     /// The first `count` characters, or the whole string when it has
     /// fewer.
-    prefix: function (self: readonly String, count: Int) String => of_valid(self.byte_slice().slice(Range.of(0, self.offset_after(count))))
+    prefix: function (self: readonly String, count: Int) String =>
+        of_valid(self.byte_slice().slice(Range.of(0, self.offset_after(count))))
 
     /// The last `count` characters, or the whole string when it has
     /// fewer.
-    suffix: function (self: readonly String, count: Int) String => of_valid(self.byte_slice().slice(Range.of(self.offset_before(count), self.count())))
+    suffix: function (self: readonly String, count: Int) String =>
+        of_valid(self.byte_slice().slice(Range.of(self.offset_before(count), self.count())))
 
     /// The string without its first `count` characters: empty when it
     /// has no more than that.
-    dropping_first: function (self: readonly String, count: Int) String => of_valid(self.byte_slice().slice(Range.of(self.offset_after(count), self.count())))
+    dropping_first: function (self: readonly String, count: Int) String =>
+        of_valid(self.byte_slice().slice(Range.of(self.offset_after(count), self.count())))
 
     /// The string without its last `count` characters: empty when it has
     /// no more than that.
-    dropping_last: function (self: readonly String, count: Int) String => of_valid(self.byte_slice().slice(Range.of(0, self.offset_before(count))))
+    dropping_last: function (self: readonly String, count: Int) String =>
+        of_valid(self.byte_slice().slice(Range.of(0, self.offset_before(count))))
 
     /// Removes the first `count` characters. Panics when the string has
     /// fewer.
     remove_first: function (self, count: Int) nothing {
         at: Int, skipped: Int = Unicode.skip_graphemes(self.byte_slice(), 0, count.max(0))
+
         if skipped < count {
             @check_failed($"Tried to remove {count} characters from a {skipped}-character string.")
         }
+
         self.splice(Range.of(0, at), "")
     }
 
@@ -275,12 +298,15 @@ String: structure {
     /// fewer.
     remove_last: function (self, count: Int) nothing {
         at: Int = self.offset_before(count)
+
         if count > 0 and at == 0 {
             have: Int = self.get_count()
+
             if have < count {
                 @check_failed($"Tried to remove {count} characters from a {have}-character string.")
             }
         }
+
         self.truncate(at)
     }
 
@@ -293,6 +319,7 @@ String: structure {
             layout = .Inline(StringInline.new())
         }
         result.reserve(bytes.get_count())
+
         at: Int = bytes.get_count()
         loop if at > 0 {
             start: Int = Unicode.previous_grapheme_boundary(bytes, at)
@@ -317,6 +344,7 @@ String: structure {
         _at: Int = self.find_match(needle.bytes(), 0) else {
             return
         }
+
         found = true
     }
 
@@ -341,6 +369,7 @@ String: structure {
         at: Int = self.find_match(bytes, 0) else {
             fail
         }
+
         range = range_of(at, at + bytes.get_count())
     }
 
@@ -350,22 +379,28 @@ String: structure {
     find_last: function (self: readonly String, text: Format) range: StringRange else nothing {
         needle: Gathered = gather(text)
         bytes: UnsafeSlice[Byte] = needle.bytes()
+
         if bytes.get_count() == 0 {
             range = range_of(self.count(), self.count())
             return
         }
+
         last: Int = -1 as Int
         from: Int = 0
+
         loop {
             at: Int = self.find_match(bytes, from) else {
                 break
             }
+
             last = at
             from = at + 1
         }
+
         if last < 0 {
             fail
         }
+
         range = range_of(last, last + bytes.get_count())
     }
 
@@ -375,14 +410,18 @@ String: structure {
         needle: Gathered = gather(text)
         bytes: UnsafeSlice[Byte] = needle.bytes()
         count = 0
+
         if bytes.get_count() == 0 {
             return
         }
+
         from: Int = 0
+
         loop {
             at: Int = self.find_match(bytes, from) else {
                 break
             }
+
             count += 1
             from = at + bytes.get_count()
         }
@@ -420,6 +459,7 @@ String: structure {
         needle: Gathered = gather(text)
         bytes: UnsafeSlice[Byte] = needle.bytes()
         found = self.starts_with_bytes(bytes)
+
         if found {
             self.splice(Range.of(0, bytes.get_count()), "")
         }
@@ -431,6 +471,7 @@ String: structure {
         needle: Gathered = gather(text)
         bytes: UnsafeSlice[Byte] = needle.bytes()
         found = self.ends_with_bytes(bytes)
+
         if found {
             self.truncate(self.count() - bytes.get_count())
         }
@@ -447,6 +488,7 @@ String: structure {
     /// Removes whitespace characters from the start.
     trim_start: function (self) nothing {
         at: Int = self.leading_white_space()
+
         if at > 0 {
             self.splice(Range.of(0, at), "")
         }
@@ -461,10 +503,12 @@ String: structure {
     trimmed: function (self: readonly String) result: String {
         end: Int = self.trailing_white_space()
         bytes: UnsafeSlice[Byte] = self.byte_slice().slice(Range.of(0, end))
+
         start: Int = 0
         loop if start < end and white_space_at(bytes, start) {
             start = Unicode.next_grapheme_boundary(bytes, start)
         }
+
         result = of_valid(bytes.slice(Range.of(start, end)))
     }
 
@@ -477,6 +521,7 @@ String: structure {
         gap: UnsafeSlice[Byte] = needle.bytes()
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         pieces = List[String].new()
+
         if gap.get_count() == 0 {
             at: Int = 0
             loop if at < bytes.get_count() {
@@ -484,16 +529,21 @@ String: structure {
                 pieces.add(of_valid(bytes.slice(Range.of(at, end))))
                 at = end
             }
+
             return
         }
+
         from: Int = 0
+
         loop {
             at: Int = self.find_match(gap, from) else {
                 break
             }
+
             pieces.add(of_valid(bytes.slice(Range.of(from, at))))
             from = at + gap.get_count()
         }
+
         pieces.add(of_valid(bytes.slice(Range.of(from, bytes.get_count()))))
     }
 
@@ -503,8 +553,8 @@ String: structure {
     lines: function (self: readonly String) pieces: List[String] {
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         pieces = List[String].new()
-        start: Int = 0
 
+        start: Int = 0
         loop if start < bytes.get_count() {
             at: Int, after: Int = line_break(bytes, start)
             pieces.add(of_valid(bytes.slice(Range.of(start, at))))
@@ -518,17 +568,22 @@ String: structure {
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         pieces = List[String].new()
         start: Int = 0
+
         at: Int = 0
         loop if at < bytes.get_count() {
             end: Int = Unicode.next_grapheme_boundary(bytes, at)
+
             if white_space_at(bytes, at) {
                 if start < at {
                     pieces.add(of_valid(bytes.slice(Range.of(start, at))))
                 }
+
                 start = end
             }
+
             at = end
         }
+
         if start < bytes.get_count() {
             pieces.add(of_valid(bytes.slice(Range.of(start, bytes.get_count()))))
         }
@@ -577,7 +632,6 @@ String: structure {
     /// allocates nothing more. A string past 22 bytes moves to the heap,
     /// over the default allocator.
     reserve: function (self, bytes: Int) nothing {
-
         if bytes <= self.capacity() {
             return
         }
@@ -633,12 +687,15 @@ String: structure {
     normalized: function (self: readonly String, form: Unicode.NormalForm) result: String {
         result = String.new("")
         bytes: UnsafeSlice[Byte] = self.byte_slice()
+
         if Unicode.is_normalized(bytes, form) {
             result.append_raw(bytes)
             return
         }
+
         encoded: @array(Byte, 4) {}
         view: UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
+
         normalizer: Unicode.Normalizer.of(bytes, form)
         loop if normalizer.next() -> scalar: Scalar {
             length: Int = Unicode.encode(scalar, view)
@@ -661,10 +718,12 @@ String: structure {
     /// equal strings.
     case_folded: function (self: readonly String) folded: String {
         bytes: UnsafeSlice[Byte] = self.byte_slice()
+
         if Unicode.is_normalized(bytes, .Nfc) {
             folded = map_case(bytes, .Fold)
             return
         }
+
         // U+0345, a mark, folds to a letter, so the order of the marks
         // must be settled first.
         composed: String = self.normalized(.Nfc)
@@ -682,7 +741,6 @@ String: structure {
     /// Whether `text` is in the string as whole characters, whatever the case
     /// of either: `"Main Street".contains_ignoring_case("STREET")`.
     contains_ignoring_case: function (self: readonly String, text: Format) found: Bool {
-
         found = false
 
         if self.find_ignoring_case(text) -> range: StringRange {
@@ -694,20 +752,24 @@ String: structure {
     /// case of either; fails when it is not. What is there may be longer or
     /// shorter than `text`: `"ss"` finds `"ß"`. The empty text is found at the
     /// start.
-    find_ignoring_case: function (self: readonly String, text: Format) range: StringRange else nothing {
-
+    find_ignoring_case: function (
+        self: readonly String,
+        text: Format
+    ) range: StringRange else nothing {
         given: Gathered = gather(text)
         needle: String = of_valid(given.bytes()).case_folded()
         range = find_folded(self.byte_slice(), needle.byte_slice()) else fail
     }
 
     /// Whether the string is in normal form `form` already.
-    is_normalized: function (self: readonly String, form: Unicode.NormalForm) Bool => Unicode.is_normalized(self.byte_slice(), form)
+    is_normalized: function (self: readonly String, form: Unicode.NormalForm) Bool =>
+        Unicode.is_normalized(self.byte_slice(), form)
 
     /// How the string orders against `other`: scalar by scalar of their
     /// NFC, so canonically equal strings are `.Equal`. It is the order of
     /// code points, not of any language's alphabet.
-    compare: function (self: readonly String, other: readonly String) Ordering => Unicode.canonical_order(self.byte_slice(), other.byte_slice())
+    compare: function (self: readonly String, other: readonly String) Ordering =>
+        Unicode.canonical_order(self.byte_slice(), other.byte_slice())
 
     is_inlined: function (self: readonly String) Bool => match self.layout {
         .Inline => true
@@ -716,16 +778,23 @@ String: structure {
     /// Strings are equal when their text is canonically equivalent: the
     /// same once normalized (`é` as one scalar equals `e` and U+0301).
     /// Equal bytes, or two texts already NFC, decide it at once.
-    @eql: function (lhs: readonly String, rhs: readonly String) Bool => Unicode.canonically_equal(lhs.byte_slice(), rhs.byte_slice())
+    @eql: function (lhs: readonly String, rhs: readonly String) Bool =>
+        Unicode.canonically_equal(lhs.byte_slice(), rhs.byte_slice())
 
-    @eql: function (lhs: readonly String, rhs: @byte_buffer) Bool => equal_literal(lhs.byte_slice(), rhs)
+    @eql: function (lhs: readonly String, rhs: @byte_buffer) Bool =>
+        equal_literal(lhs.byte_slice(), rhs)
 
-    @eql: function (lhs: @byte_buffer, rhs: readonly String) Bool => equal_literal(rhs.byte_slice(), lhs)
+    @eql: function (lhs: @byte_buffer, rhs: readonly String) Bool =>
+        equal_literal(rhs.byte_slice(), lhs)
 
-    @less_than: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) == .Less
-    @greater_than: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) == .Greater
-    @less_than_or_equal: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) != .Greater
-    @greater_than_or_equal: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) != .Less
+    @less_than: function (lhs: readonly String, rhs: readonly String) Bool =>
+        lhs.compare(rhs) == .Less
+    @greater_than: function (lhs: readonly String, rhs: readonly String) Bool =>
+        lhs.compare(rhs) == .Greater
+    @less_than_or_equal: function (lhs: readonly String, rhs: readonly String) Bool =>
+        lhs.compare(rhs) != .Greater
+    @greater_than_or_equal: function (lhs: readonly String, rhs: readonly String) Bool =>
+        lhs.compare(rhs) != .Less
 
     /// `lhs` with `rhs` after it. `lhs` is taken by value, so in
     /// `a + b + c` each step appends to the last one's result.
@@ -752,9 +821,7 @@ String: structure {
     @conversion: function (from: Format) String => new(from)
 
     @format: function (self: readonly String, format: ref Formatter) nothing {
-        
         match self.layout {
-
             .Inline -> inline: readonly StringInline {
                 format.write_bytes(@byte_buffer_from(
                     (ref inline.buffer) as ref unknown as ref @bit8,
@@ -763,7 +830,6 @@ String: structure {
             }
 
             .Heap -> buffer: readonly StringHeap {
-
                 slice: UnsafeSlice[Uint8] = buffer.get_slice()
 
                 format.write_bytes(@byte_buffer_from(
@@ -775,7 +841,6 @@ String: structure {
     }
 
     private {
-
         /// How many bytes the string holds.
         count: function (self: readonly String) Int => self.byte_slice().get_count()
 
@@ -789,9 +854,13 @@ String: structure {
         check: function (self: readonly String, index: StringIndex) nothing {
             bytes: UnsafeSlice[Byte] = self.byte_slice()
             offset: Int = index.offset
+
             if offset < 0 or offset > bytes.get_count() {
-                @check_failed($"Index {offset} is past the end of a {bytes.get_count()}-byte string.")
+                @check_failed(
+                    $"Index {offset} is past the end of a {bytes.get_count()}-byte string."
+                )
             }
+
             if offset < bytes.get_count() and is_continuation(bytes.get(offset)) {
                 @check_failed($"Index {offset} is inside a scalar of `{self}`.")
             }
@@ -806,14 +875,11 @@ String: structure {
         /// Replaces the bytes `range` covers with `piece`, which must not
         /// view this string, in place: what follows moves once.
         splice: function (self, range: Range, piece: UnsafeSlice[Byte]) nothing {
-
             count: Int = self.count()
             total: Int = count - range.length() + piece.get_count()
 
             match self.layout {
-
                 .Inline -> inline: ref StringInline {
-
                     if total <= StringInline.SIZE {
                         inline.splice(range, piece)
                         return
@@ -851,9 +917,11 @@ String: structure {
             result = String.new("")
             count: Int = bytes.get_count()
             result.reserve(count)
+
             at: Int = 0
             loop if at < count {
                 end: Int = Memory.end_of_ascii(bytes, at)
+
                 if end > at {
                     start: Int = result.count()
                     result.append_raw(bytes.slice(Range.of(at, end)))
@@ -863,18 +931,23 @@ String: structure {
                 }
 
                 value: Uint32, length: Int = Unicode.decode_valid(bytes, at)
+
                 if mapping == .Lower and value == 0x3A3 as Uint32 and Unicode.ends_word(bytes, at) {
                     result.append_raw("ς")
                 } else {
-                    first: Uint32, second: Uint32, third: Uint32, parts: Int = Unicode.map_case(value, mapping)
+                    first: Uint32, second: Uint32, third: Uint32, parts: Int =
+                        Unicode.map_case(value, mapping)
                     result.append_scalar(first)
+
                     if parts > 1 {
                         result.append_scalar(second)
                     }
+
                     if parts > 2 {
                         result.append_scalar(third)
                     }
                 }
+
                 at += length
             }
         }
@@ -907,6 +980,7 @@ String: structure {
                     if byte == 0x0D and after < count and bytes.get(after) == 0x0A {
                         after += 1
                     }
+
                     return
                 }
 
@@ -931,7 +1005,10 @@ String: structure {
         }
 
         /// The first whole-character match for a case-folded needle.
-        find_folded: function (bytes: UnsafeSlice[Byte], needle: UnsafeSlice[Byte]) range: StringRange else nothing {
+        find_folded: function (
+            bytes: UnsafeSlice[Byte],
+            needle: UnsafeSlice[Byte]
+        ) range: StringRange else nothing {
             start: Int = 0
 
             loop {
@@ -959,7 +1036,7 @@ String: structure {
 
                 next: Int = start + 1
                 start = if stands_alone(bytes, bytes.get(start), next)
-                    then next
+                        then next
                     else Unicode.next_grapheme_boundary(bytes, start)
             }
         }
@@ -975,13 +1052,15 @@ String: structure {
         /// Where the characters of `bytes` from byte `start` on end that fold to
         /// exactly `needle`, which is folded; fails when they fold to something
         /// else.
-        end_of_folded: function (bytes: UnsafeSlice[Byte], start: Int, needle: UnsafeSlice[Byte]) end: Int else nothing {
-
+        end_of_folded: function (
+            bytes: UnsafeSlice[Byte],
+            start: Int,
+            needle: UnsafeSlice[Byte]
+        ) end: Int else nothing {
             end = start
+
             matched: Int = 0
-
             loop if matched < needle.get_count() {
-
                 if end == bytes.get_count() {
                     fail
                 }
@@ -1006,7 +1085,11 @@ String: structure {
                 folded: String = of_valid(bytes.slice(Range.of(end, next))).case_folded()
                 after: Int = matched + folded.count()
 
-                if after > needle.get_count() or not Memory.equal_bytes(needle.slice(Range.of(matched, after)), folded.byte_slice()) {
+                if after > needle.get_count()
+                        or not Memory.equal_bytes(
+                            needle.slice(Range.of(matched, after)),
+                            folded.byte_slice()
+                        ) {
                     fail
                 }
 
@@ -1019,12 +1102,15 @@ String: structure {
         map_ascii: function (bytes: UnsafeSlice[Byte], mapping: Unicode.CaseMapping) nothing {
             // From `a` or from `A`: the two differ by the bit 0x20.
             from: Byte = if mapping == .Upper then 0x61 else 0x41
+
             index: Int = Memory.toggle_letter_case(bytes, from)
             loop if index < bytes.get_count() {
                 byte: Byte = bytes.get(index)
+
                 if byte >= from and byte < from + 26 {
                     bytes.get(index) = @bit_xor_8(byte as @bit8, 0x20) as Byte
                 }
+
                 index += 1
             }
         }
@@ -1037,11 +1123,11 @@ String: structure {
             self.append_raw(view.slice(Range.of(0, length)))
         }
 
-
         /// The start of the character holding byte `at` of `bytes`: `at`
         /// itself on a boundary.
         character_start: function (bytes: UnsafeSlice[Byte], at: Int) Int =>
-            if Unicode.is_grapheme_boundary(bytes, at) then at else Unicode.previous_grapheme_boundary(bytes, at)
+            if Unicode.is_grapheme_boundary(bytes, at) then at
+            else Unicode.previous_grapheme_boundary(bytes, at)
 
         /// Where the first `count` characters end (none when `count` is
         /// below 1), or the end.
@@ -1055,6 +1141,7 @@ String: structure {
         offset_before: function (self: readonly String, count: Int) at: Int {
             bytes: UnsafeSlice[Byte] = self.byte_slice()
             at = bytes.get_count()
+
             walked: Int = 0
             loop if walked < count and at > 0 {
                 at = Unicode.previous_grapheme_boundary(bytes, at)
@@ -1064,29 +1151,44 @@ String: structure {
 
         /// The range of the bytes from `start` to `end`.
         range_of: function (start: Int, end: Int) StringRange =>
-            StringRange { start = StringIndex { offset = start }, end = StringIndex { offset = end } }
+            StringRange {
+                start = StringIndex { offset = start }
+                end = StringIndex { offset = end }
+            }
 
         /// Where the first match of `needle` at or after byte `from`
         /// starts, taking only a match that starts and ends on character
         /// boundaries. `from` is a scalar boundary, and 0 when `needle`
         /// is empty.
-        find_match: function (self: readonly String, needle: UnsafeSlice[Byte], from: Int) at: Int else nothing {
+        find_match: function (
+            self: readonly String,
+            needle: UnsafeSlice[Byte],
+            from: Int
+        ) at: Int else nothing {
             at = match_in(self.byte_slice(), needle, from) else fail
         }
 
         /// The same search in the bytes of a borrowed piece of text.
-        match_in: function (bytes: UnsafeSlice[Byte], needle: UnsafeSlice[Byte], from: Int) at: Int else nothing {
+        match_in: function (
+            bytes: UnsafeSlice[Byte],
+            needle: UnsafeSlice[Byte],
+            from: Int
+        ) at: Int else nothing {
             start: Int = from
+
             loop {
                 found: Int = Memory.find_bytes(bytes, needle, start) else {
                     fail
                 }
+
                 // A match of valid UTF-8 starts and ends on scalars, so
                 // only the character rules can reject it.
-                if Unicode.is_grapheme_boundary(bytes, found) and Unicode.is_grapheme_boundary(bytes, found + needle.get_count()) {
+                if Unicode.is_grapheme_boundary(bytes, found)
+                        and Unicode.is_grapheme_boundary(bytes, found + needle.get_count()) {
                     at = found
                     return
                 }
+
                 start = found + 1
             }
         }
@@ -1098,7 +1200,10 @@ String: structure {
         /// Whether a piece of valid UTF-8 starts with whole characters matching `needle`.
         has_prefix: function (bytes: UnsafeSlice[Byte], needle: UnsafeSlice[Byte]) found: Bool {
             length: Int = needle.get_count()
-            found = length <= bytes.get_count() and Memory.equal_bytes(bytes.slice(Range.of(0, length)), needle) and Unicode.is_grapheme_boundary(bytes, length)
+            found = length <= bytes.get_count() and Memory.equal_bytes(
+                bytes.slice(Range.of(0, length)),
+                needle
+            ) and Unicode.is_grapheme_boundary(bytes, length)
         }
 
         /// Whether the bytes end with `needle` from a character boundary.
@@ -1108,33 +1213,47 @@ String: structure {
         /// Whether a piece of valid UTF-8 ends with whole characters matching `needle`.
         has_suffix: function (bytes: UnsafeSlice[Byte], needle: UnsafeSlice[Byte]) found: Bool {
             start: Int = bytes.get_count() - needle.get_count()
-            found = start >= 0 and Memory.equal_bytes(bytes.slice(Range.of(start, bytes.get_count())), needle) and Unicode.is_grapheme_boundary(bytes, start)
+            found = start >= 0 and Memory.equal_bytes(
+                bytes.slice(Range.of(start, bytes.get_count())),
+                needle
+            ) and Unicode.is_grapheme_boundary(bytes, start)
         }
 
         /// Replaces up to `limit` matches of `needle`, from the start and
         /// not overlapping, with `replacement`; how many it replaced. The
         /// result is built apart, then spliced in once, so each match's
         /// offset stays good; an empty `needle` replaces nothing.
-        replace_matches: function (self, needle: UnsafeSlice[Byte], replacement: UnsafeSlice[Byte], limit: Int) count: Int {
+        replace_matches: function (
+            self,
+            needle: UnsafeSlice[Byte],
+            replacement: UnsafeSlice[Byte],
+            limit: Int
+        ) count: Int {
             count = 0
+
             if needle.get_count() == 0 {
                 return
             }
+
             bytes: UnsafeSlice[Byte] = self.byte_slice()
             result: String.new("")
             from: Int = 0
+
             loop if count < limit {
                 at: Int = self.find_match(needle, from) else {
                     break
                 }
+
                 result.append_raw(bytes.slice(Range.of(from, at)))
                 result.append_raw(replacement)
                 from = at + needle.get_count()
                 count += 1
             }
+
             if count == 0 {
                 return
             }
+
             result.append_raw(bytes.slice(Range.of(from, bytes.get_count())))
             self.splice(Range.of(0, bytes.get_count()), result.byte_slice())
         }
@@ -1162,6 +1281,7 @@ String: structure {
         leading_white_space: function (self: readonly String) at: Int {
             bytes: UnsafeSlice[Byte] = self.byte_slice()
             at = 0
+
             loop if at < bytes.get_count() and white_space_at(bytes, at) {
                 at = Unicode.next_grapheme_boundary(bytes, at)
             }
@@ -1171,18 +1291,20 @@ String: structure {
         trailing_white_space: function (self: readonly String) at: Int {
             bytes: UnsafeSlice[Byte] = self.byte_slice()
             at = bytes.get_count()
+
             loop if at > 0 {
                 start: Int = Unicode.previous_grapheme_boundary(bytes, at)
+
                 if not white_space_at(bytes, start) {
                     return
                 }
+
                 at = start
             }
         }
 
         byte_slice: function (self: readonly String) slice: UnsafeSlice[Byte] {
             match self.layout {
-
                 .Inline -> inline: readonly StringInline {
                     slice = inline.get_slice()
                 }
@@ -1195,7 +1317,7 @@ String: structure {
 
         append_raw: function (self, bytes: UnsafeSlice[Byte]) nothing {
             match self.layout {
-                .Inline -> inline: ref StringInline { 
+                .Inline -> inline: ref StringInline {
                     inline.add(bytes) else -> buffer: StringHeap {
                         self.layout = .Heap(buffer)
                         return
@@ -1209,7 +1331,8 @@ String: structure {
         }
 
         /// Where the text is.
-        address: function (self: readonly String) @bit_native => @ptr_to_address(ref self.byte_slice().base() as ref unknown)
+        address: function (self: readonly String) @bit_native =>
+            @ptr_to_address(ref self.byte_slice().base() as ref unknown)
 
         /// Puts `bytes`, then a zero byte, at `end`, at or past the end of the
         /// text, which stays as long as it was. Fails when they do not fit.
@@ -1227,7 +1350,11 @@ String: structure {
 
         /// The first `end` bytes, which may lie past the end of the text, then
         /// `bytes`, in new memory with room for more, from the same allocator.
-        grown_with: function (self: readonly String, end: Int, bytes: UnsafeSlice[Byte]) grown: String {
+        grown_with: function (
+            self: readonly String,
+            end: Int,
+            bytes: UnsafeSlice[Byte]
+        ) grown: String {
             allocator: Heap.Allocator = match self.layout {
                 .Inline => Heap.get_default_allocator()
                 .Heap -> heap: readonly StringHeap => heap.get_allocator()
@@ -1273,8 +1400,10 @@ String: structure {
             run: Int = 0
 
             loop if at < rest.get_count() {
-
-                _scalar: Uint32, length: Int = Unicode.decode(rest, at) else -> bad: Int, _kind: Unicode.Utf8ErrorKind {
+                _scalar: Uint32, length: Int = Unicode.decode(
+                    rest,
+                    at
+                ) else -> bad: Int, _kind: Unicode.Utf8ErrorKind {
                     // The valid run before it, then one U+FFFD for the
                     // bad bytes; the next decode starts after them.
                     self.append_raw(rest.slice(Range.of(run, at)))
@@ -1322,13 +1451,16 @@ String: structure {
         /// literal that is not UTF-8 equals only its own bytes.
         equal_literal: function (text: UnsafeSlice[Byte], literal: UnsafeSlice[Byte]) equal: Bool {
             equal = true
+
             if Memory.equal_bytes(text, literal) {
                 return
             }
+
             equal = false
             Unicode.validate(literal) else {
                 return
             }
+
             equal = Unicode.canonically_equal(text, literal)
         }
     }
@@ -1393,7 +1525,8 @@ private {
         }
 
         check_unchanged: function (self: readonly StringAppender) nothing {
-            if @builtin.Build.runtime_checks and (self.text.count() != self.start or self.text.address() != self.address) {
+            if @builtin.Build.runtime_checks
+                    and (self.text.count() != self.start or self.text.address() != self.address) {
                 @check_failed("A string changed while a format was being added to it.")
             }
         }
@@ -1406,7 +1539,6 @@ StringLayout: either {
 }
 
 StringInline: structure {
-
     /// The text, then a zero byte, so a `CString` can point at it.
     buffer: @array(Uint8, 23)
     count: Uint8
@@ -1425,11 +1557,9 @@ StringInline: structure {
     }
 
     add: function (self, text: UnsafeSlice[Byte]) nothing else buffer: StringHeap {
-
         count: Int = text.get_count()
 
         if SIZE < self.count as Int + count {
-
             // Spill to the heap: the bytes so far, then the new ones.
             room: Int = (self.count as Int + count) * 2
             buffer = StringHeap.with_room(room, Heap.get_default_allocator())
@@ -1487,7 +1617,6 @@ StringInline: structure {
 /// Text too long to be kept inline: memory of its own, with the text and then a
 /// zero byte, so a `CString` can point at it.
 StringHeap: structure {
-
     private {
         memory: Memory.Memory[Byte]
 
@@ -1505,7 +1634,6 @@ StringHeap: structure {
         /// Makes room for `bytes` bytes of text, and then some when it has to
         /// grow, so that adding to a text again and again moves it seldom.
         make_room: function (self, bytes: Int) nothing {
-
             if bytes > self.capacity() {
                 self.memory.resize(bytes.max(self.capacity() * 2) + 1)
             }
@@ -1531,7 +1659,6 @@ StringHeap: structure {
 
     /// Makes room for `bytes` bytes of text, exactly when it has to grow.
     reserve: function (self, bytes: Int) nothing {
-
         if bytes > self.capacity() {
             self.memory.resize(bytes + 1)
         }
@@ -1556,7 +1683,8 @@ StringHeap: structure {
         whole.get(end + bytes.get_count()) = 0
     }
 
-    get_allocator: function (self: readonly StringHeap) Heap.Allocator => self.memory.get_allocator()
+    get_allocator: function (self: readonly StringHeap) Heap.Allocator =>
+        self.memory.get_allocator()
 
     /// Replaces the bytes `range` covers with `piece`, which must not view
     /// this text.
@@ -1565,6 +1693,7 @@ StringHeap: structure {
         self.make_room(total)
         whole: UnsafeSlice[Byte] = self.memory.get_slice()
         tail: UnsafeSlice[Byte] = whole.slice(Range.of(range.max(), self.length))
+
         tail.move_to(whole, range.min() + piece.get_count())
         piece.copy_to(whole, range.min())
         self.length = total

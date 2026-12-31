@@ -1,9 +1,7 @@
-
 /// The C library's heap: `calloc`, `realloc` and `free`. It needs a C
 /// library (`--libc`), and shares its heap with C code. Aligns to at most
 /// two pointers, C's `max_align_t`.
 CAllocator: structure {
-
     ALLOCATOR_TABLE: ref AllocatorTable[CAllocator] => ref c_table
 
     /// This allocator as an `Allocator`. It keeps no state, so the handle
@@ -50,9 +48,9 @@ CAllocator: structure {
 
         allocation = UnsafeSlice[T].new(
             self.allocate_raw(
-                array_size(@size_of(T), count), 
+                array_size(@size_of(T), count),
                 @align_of(T)
-            ) as ref T, 
+            ) as ref T,
             count
         )
     }
@@ -61,7 +59,11 @@ CAllocator: structure {
     /// `new_count` elements, keeping the first of them; new elements are
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
-    unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+    unsafe_reallocate[T]: function (
+        self,
+        memory: UnsafeSlice[T],
+        new_count: Int
+    ) allocation: UnsafeSlice[T] {
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             say_type(@type_name(T), array_size(@size_of(T), new_count))
         }
@@ -96,11 +98,14 @@ CAllocator: structure {
     allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
         check_request(size, alignment)
         within_c_alignment(alignment)
+
         if size == 0 {
             allocation = empty_allocation(alignment)
             return
         }
+
         allocation = C.calloc(0x1, size as @bit_native)
+
         if @ptr_to_address(allocation) == 0x0 {
             @panic("Out of memory.")
         }
@@ -117,14 +122,22 @@ CAllocator: structure {
     /// `memory` (`old_size` bytes at `alignment` from this allocator)
     /// resized to `new_size`, keeping its bytes up to the smaller size and
     /// zeroing the rest; panics when the request is bad or out of memory.
-    reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+    reallocate_raw: function (
+        self,
+        memory: ref unknown,
+        old_size: Int,
+        new_size: Int,
+        alignment: Int
+    ) allocation: ref unknown {
         check_request(old_size, alignment)
         check_request(new_size, alignment)
         within_c_alignment(alignment)
+
         if old_size == 0 {
             allocation = self.allocate_raw(new_size, alignment)
             return
         }
+
         if new_size == 0 {
             self.free_raw(memory, old_size, alignment)
             allocation = empty_allocation(alignment)
@@ -137,6 +150,7 @@ CAllocator: structure {
         }
 
         allocation = C.realloc(memory, new_size as @bit_native)
+
         if @ptr_to_address(allocation) == 0x0 {
             @panic("Out of memory.")
         }
@@ -151,7 +165,11 @@ CAllocator: structure {
 
         // `realloc` leaves what it adds unset.
         if new_size > old_size {
-            @memset(@ptr_add(allocation, old_size as @bit_native), 0x0, (new_size - old_size) as @bit_native)
+            @memset(
+                @ptr_add(allocation, old_size as @bit_native),
+                0x0,
+                (new_size - old_size) as @bit_native
+            )
         }
     }
 
@@ -160,9 +178,11 @@ CAllocator: structure {
     free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
         check_request(size, alignment)
         within_c_alignment(alignment)
+
         if size == 0 {
             return
         }
+
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_plain_given(c_place, "C allocator", size, size)
 
@@ -176,7 +196,6 @@ CAllocator: structure {
 }
 
 private {
-
     /// The allocator `ALLOCATOR` is built over: stateless, so one global
     /// instance serves every handle.
     c_allocator_instance: CAllocator = CAllocator {}
@@ -193,5 +212,4 @@ private {
         reallocate = ref CAllocator.reallocate_raw
         free = ref CAllocator.free_raw
     }
-
 }

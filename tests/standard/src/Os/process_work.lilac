@@ -13,7 +13,9 @@ spin: function (nanos: Int) nothing {
 }
 
 Spinner: structure {
-    run: function (self) nothing { spin(50000000) }
+    run: function (self) nothing {
+        spin(50000000)
+    }
 }
 
 test "work goes on while a thread works, and hardly while all sleep" {

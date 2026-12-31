@@ -10,13 +10,29 @@
 /// Asks the kernel for system call `number` with up to six arguments, 0 for
 /// the ones it has no use for. The answer is the kernel's raw result
 /// (`is_error`).
-system_call: function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native => lilac_system_call(number, a, b, c, d, e, f)
+system_call: function (
+    number: @bit_native,
+    a: @bit_native,
+    b: @bit_native,
+    c: @bit_native,
+    d: @bit_native,
+    e: @bit_native,
+    f: @bit_native
+) result: @bit_native => lilac_system_call(number, a, b, c, d, e, f)
 
 private {
     // The arguments arrive where C puts them and leave where the kernel
     // wants them. The kernel keeps every other register.
     if @builtin.Target.os == .Linux and @builtin.Target.arch == .X86_64 {
-        lilac_system_call: assembly function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native {
+        lilac_system_call: assembly function (
+            number: @bit_native,
+            a: @bit_native,
+            b: @bit_native,
+            c: @bit_native,
+            d: @bit_native,
+            e: @bit_native,
+            f: @bit_native
+        ) result: @bit_native {
             "movq %rdi, %rax"
             "movq %rsi, %rdi"
             "movq %rdx, %rsi"
@@ -28,7 +44,15 @@ private {
             "retq"
         }
     } else if @builtin.Target.os == .Linux and @builtin.Target.arch == .Aarch64 {
-        lilac_system_call: assembly function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native {
+        lilac_system_call: assembly function (
+            number: @bit_native,
+            a: @bit_native,
+            b: @bit_native,
+            c: @bit_native,
+            d: @bit_native,
+            e: @bit_native,
+            f: @bit_native
+        ) result: @bit_native {
             "mov x8, x0"
             "mov x0, x1"
             "mov x1, x2"
@@ -40,8 +64,18 @@ private {
             "ret"
         }
     } else {
-        lilac_system_call: function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native {
-            @compile_error("Standard.Os.Linux needs Linux on x86-64 or 64-bit Arm; pick another system's code with `@builtin.Target.os`")
+        lilac_system_call: function (
+            number: @bit_native,
+            a: @bit_native,
+            b: @bit_native,
+            c: @bit_native,
+            d: @bit_native,
+            e: @bit_native,
+            f: @bit_native
+        ) result: @bit_native {
+            @compile_error(
+                "Standard.Os.Linux needs Linux on x86-64 or 64-bit Arm; pick another system's code with `@builtin.Target.os`"
+            )
         }
     }
 }
@@ -56,12 +90,15 @@ call_number: function (x86: @bit_native, arm: @bit_native) number: @bit_native {
             number = arm
         }
     } else {
-        @compile_error("Standard.Os.Linux makes system calls only on x86-64 and 64-bit Arm; build with `--libc`")
+        @compile_error(
+            "Standard.Os.Linux makes system calls only on x86-64 and 64-bit Arm; build with `--libc`"
+        )
     }
 }
 
 /// Whether a system call's `result` is an error: `-4095` to `-1`.
-is_error: function (result: @bit_native) Bool => @i_greater_than_u_native(result, @i_negate_native(0x1000))
+is_error: function (result: @bit_native) Bool =>
+    @i_greater_than_u_native(result, @i_negate_native(0x1000))
 
 /// The `errno` of a failed call's `result` (the `E*` constants).
 errno_of: function (result: @bit_native) @bit32 => @truncate(@i_negate_native(result))

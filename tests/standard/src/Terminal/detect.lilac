@@ -23,6 +23,7 @@ test "a terminal shows colors by TERM and COLORTERM" {
     expect_support(terminal("xterm"), .Basic, true)
     expect_support(terminal("xterm-256color"), .Palette, true)
     facts: DetectFacts = terminal("xterm-256color")
+
     facts.color_term = .Some("truecolor")
     expect_support(facts, .Rgb, true)
     facts.color_term = .Some("24bit")

@@ -18,15 +18,18 @@ Box: structure {
 
     twice: function (x: @bit32) @bit32 => @i_add_32(x, x)
     next: function (x: @bit32) @bit32 => @i_add_32(x, 0x1)
+
     make: function () box: Box {
         box = Box { value = LIMIT }
     }
 
     stepped: function (self) @bit32 => STEP(self.value)
+
     shadowed: function (self) result: @bit32 {
         LIMIT: @bit32 = 0x5
         result = LIMIT
     }
+
     through_ref: function (self) result: @bit32 {
         f: ref function (@bit32) @bit32 = ref twice
         result = f(0x4)
@@ -60,7 +63,9 @@ program: function () nothing {
     small: Sized[@bit8] = Sized[@bit8] { item = 0x1 }
     wide: Sized[@bit32] = Sized[@bit32] { item = 0x1 }
     print($"{wide.get_size()} {small.get_size()} {Sized[@bit16].size()}\n")
-    print($"{show(box.shadowed())} {show(LIMIT)} {show(@i_add_32(box.through_ref(), 0x3))} {show(Outer.inner())}\n")
+    print(
+        $"{show(box.shadowed())} {show(LIMIT)} {show(@i_add_32(box.through_ref(), 0x3))} {show(Outer.inner())}\n"
+    )
 }
 
 test "member_scope" {

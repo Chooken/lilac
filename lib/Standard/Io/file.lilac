@@ -23,7 +23,6 @@ SeekFrom: alias Os.SeekFrom
 ///     file.write_line($"{count} items") else -> e: Error { ... }
 ///     file.close() else -> e: Error { ... }
 File: structure {
-
     private {
         handle: Os.Handle
         /// Whether dropping it closes `handle`.
@@ -40,6 +39,7 @@ File: structure {
             error = open_error
             fail
         }
+
         file = opened
     }
 
@@ -49,13 +49,13 @@ File: structure {
             error = open_error
             fail
         }
+
         file = opened
     }
 
     /// Opens the file at `path` as `mode` says. A path longer than
     /// `MAX_PATH_BYTES`, or holding a zero byte, is `.InvalidInput`.
     open_with: function (path: Format, mode: OpenMode) file: File else error: Error {
-
         buffer: PathBuffer.empty()
         buffer.format(path) else -> path_error: Error {
             error = path_error
@@ -85,11 +85,12 @@ File: structure {
     /// Reads up to `into`'s count of bytes into it: how many, 0 at the end
     /// of the file. A read a signal cut short (`.Interrupted`) is retried.
     read: function (self, into: UnsafeSlice[Byte]) count: Int else error: Error {
-
         loop {
-
-            got: @bit_native = Os.read(self.handle, ref into.base() as ref unknown, into.get_count() as @bit_native).get() else -> read_error: Error {
-
+            got: @bit_native = Os.read(
+                self.handle,
+                ref into.base() as ref unknown,
+                into.get_count() as @bit_native
+            ).get() else -> read_error: Error {
                 match read_error {
                     .Interrupted {
                         continue
@@ -133,10 +134,15 @@ File: structure {
     /// Moves the position to `offset` bytes from `from`: the new position,
     /// from the start.
     seek: function (self, offset: Int64, from: SeekFrom) position: Uint64 else error: Error {
-        moved: @bit64 = Os.seek(self.handle, offset as @bit64, from).get() else -> seek_error: Error {
+        moved: @bit64 = Os.seek(
+            self.handle,
+            offset as @bit64,
+            from
+        ).get() else -> seek_error: Error {
             error = seek_error
             fail
         }
+
         position = moved as Uint64
     }
 
@@ -146,6 +152,7 @@ File: structure {
             error = size_error
             fail
         }
+
         size = bytes as Uint64
     }
 
@@ -164,7 +171,6 @@ File: structure {
     /// closes too, but drops the error. A `File` that does not own its
     /// handle (a standard stream) is only given up.
     close: function (self: File) nothing else error: Error {
-
         handle: Os.Handle = self.handle
         owned: Bool = self.owned
         // Closed here, so the drop must not close it again.
@@ -188,23 +194,26 @@ File: structure {
     }
 
     private {
-
         /// The table's `write`: all of `bytes` to a console, as many as the
         /// system takes to anything else.
         write_raw: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
-
             if @builtin.Target.os == .Windows {
                 if Os.is_terminal(self.handle) {
                     write_to_console(self.handle, bytes) else -> error: Error {
                         result = .Error(error)
                         return
                     }
+
                     result = .Ok(bytes.get_count())
                     return
                 }
             }
 
-            written: @bit_native = Os.write(self.handle, ref bytes.base() as ref unknown, bytes.get_count() as @bit_native).get() else -> error: Error {
+            written: @bit_native = Os.write(
+                self.handle,
+                ref bytes.base() as ref unknown,
+                bytes.get_count() as @bit_native
+            ).get() else -> error: Error {
                 result = .Error(error)
                 return
             }
@@ -214,10 +223,15 @@ File: structure {
 
         /// The reader table's `read`: one system call.
         read_raw: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
-            got: @bit_native = Os.read(self.handle, ref into.base() as ref unknown, into.get_count() as @bit_native).get() else -> error: Error {
+            got: @bit_native = Os.read(
+                self.handle,
+                ref into.base() as ref unknown,
+                into.get_count() as @bit_native
+            ).get() else -> error: Error {
                 result = .Error(error)
                 return
             }
+
             result = .Ok(got as Int)
         }
 
@@ -230,7 +244,6 @@ File: structure {
 MAX_PATH_BYTES: Int => 0x1000
 
 private {
-
     /// A path formatted on the stack, so opening allocates nothing.
     /// `overflowed` once it is longer than `MAX_PATH_BYTES`.
     PathBuffer: structure {
@@ -247,7 +260,6 @@ private {
         /// Formats `path` into the buffer: `.InvalidInput` when it is too
         /// long, or holds a zero byte, where the system would end it.
         format: function (self, path: Format) nothing else error: Error {
-
             out: Formatter.over[PathBuffer](ref self, ref PathBuffer.push)
             out.write(path)
 
@@ -257,23 +269,26 @@ private {
             }
 
             text: UnsafeSlice[Byte] = self.text()
-            index: Int = 0
 
+            index: Int = 0
             loop if index < text.get_count() {
                 if text.get(index) == 0 {
                     error = .InvalidInput
                     fail
                 }
+
                 index += 1
             }
         }
 
         /// The path formatted so far.
-        text: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, self.used)
+        text: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+            self.used
+        )
 
         /// The formatter's sink: appends `bytes`, unless they do not fit.
         push: function (self, bytes: UnsafeSlice[Byte]) nothing {
-
             if self.overflowed {
                 return
             }
@@ -283,7 +298,10 @@ private {
                 return
             }
 
-            whole: UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
+            whole: UnsafeSlice[Byte].new(
+                ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+                @array_len(self.bytes)
+            )
             bytes.copy_to(whole, self.used)
             self.used += bytes.get_count()
         }
@@ -297,15 +315,15 @@ private {
     }
 
     /// `File`'s functions, behind every `reader()`.
-    file_reader_table: ReaderTable[File] {
-        read = ref File.read_raw
-    }
+    file_reader_table: ReaderTable[File] { read = ref File.read_raw }
 
     /// Writes `bytes` to a console as UTF-16. A bad sequence shows as
     /// U+FFFD, and so does one the bytes end inside: behind a
     /// `BufferedWriter` a write is whole pieces of text, so that is rare.
-    write_to_console: function (handle: Os.Handle, bytes: UnsafeSlice[Byte]) nothing else error: Error {
-
+    write_to_console: function (
+        handle: Os.Handle,
+        bytes: UnsafeSlice[Byte]
+    ) nothing else error: Error {
         units: ConsoleUnits.over(handle)
 
         units.add_utf8(bytes) else -> add_error: Error {
@@ -337,21 +355,23 @@ private {
         }
 
         /// All the units, used or not.
-        whole: function (self) UnsafeSlice[Uint16] => UnsafeSlice[Uint16].new(ref @array_at(ref self.units, 0x0), CONSOLE_UNITS)
+        whole: function (self) UnsafeSlice[Uint16] =>
+            UnsafeSlice[Uint16].new(ref @array_at(ref self.units, 0x0), CONSOLE_UNITS)
 
         /// Adds the scalars of `bytes`; each bad sequence is one U+FFFD,
         /// as `String.add_bytes_lossy` repairs it.
         add_utf8: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Error {
-
             at: Int = 0
-
             loop if at < bytes.get_count() {
-
-                scalar: Uint32, length: Int = Unicode.decode(bytes, at) else -> bad: Int, _: Unicode.Utf8ErrorKind {
+                scalar: Uint32, length: Int = Unicode.decode(
+                    bytes,
+                    at
+                ) else -> bad: Int, _: Unicode.Utf8ErrorKind {
                     self.add(Scalar.REPLACEMENT.value()) else -> add_error: Error {
                         error = add_error
                         fail
                     }
+
                     at += bad
                     continue
                 }
@@ -360,13 +380,13 @@ private {
                     error = add_error
                     fail
                 }
+
                 at += length
             }
         }
 
         /// Adds one scalar: one unit, or a surrogate pair above U+FFFF.
         add: function (self, scalar: Uint32) nothing else error: Error {
-
             // Room for a pair, so one never splits across two writes.
             if self.used + 2 > CONSOLE_UNITS {
                 self.finish() else -> finish_error: Error {
@@ -382,16 +402,18 @@ private {
         /// Writes the units added so far, until the console has taken
         /// them all. They are gone even when the write fails.
         finish: function (self) nothing else error: Error {
-
             used: Int = self.used
             self.used = 0
+
             done: Int = 0
-
             loop if done < used {
-
                 rest: UnsafeSlice[Uint16] = self.whole().slice(Range.of(done, used))
 
-                written: @bit_native = Os.write_console(self.handle, ref rest.base() as ref unknown as ref @bit16, rest.get_count() as @bit_native).get() else -> write_error: Error {
+                written: @bit_native = Os.write_console(
+                    self.handle,
+                    ref rest.base() as ref unknown as ref @bit16,
+                    rest.get_count() as @bit_native
+                ).get() else -> write_error: Error {
                     error = write_error
                     fail
                 }

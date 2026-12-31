@@ -1,10 +1,12 @@
 // Processes and threads (`exit_group(2)`, `clone(2)`, ...).
 
 /// Ends the calling thread.
-exit: function (status: @bit32) @bit_native => system_call(call_number(60, 93), @extend_sign(status), 0x0, 0x0, 0x0, 0x0, 0x0)
+exit: function (status: @bit32) @bit_native =>
+    system_call(call_number(60, 93), @extend_sign(status), 0x0, 0x0, 0x0, 0x0, 0x0)
 
 /// Ends every thread of the process.
-exit_group: function (status: @bit32) @bit_native => system_call(call_number(231, 94), @extend_sign(status), 0x0, 0x0, 0x0, 0x0, 0x0)
+exit_group: function (status: @bit32) @bit_native =>
+    system_call(call_number(231, 94), @extend_sign(status), 0x0, 0x0, 0x0, 0x0, 0x0)
 
 getpid: function () @bit_native => system_call(call_number(39, 172), 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
 
@@ -12,38 +14,129 @@ getppid: function () @bit_native => system_call(call_number(110, 173), 0x0, 0x0,
 
 gettid: function () @bit_native => system_call(call_number(186, 178), 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
 
-kill: function (pid: @bit32, sig: @bit32) @bit_native => system_call(call_number(62, 129), @extend_sign(pid), @extend_sign(sig), 0x0, 0x0, 0x0, 0x0)
+kill: function (pid: @bit32, sig: @bit32) @bit_native =>
+    system_call(call_number(62, 129), @extend_sign(pid), @extend_sign(sig), 0x0, 0x0, 0x0, 0x0)
 
 /// Sends the thread `tid` a signal with a `siginfo_t` of the caller's making.
-rt_tgsigqueueinfo: function (tgid: @bit32, tid: @bit32, sig: @bit32, uinfo: ref unknown) @bit_native => system_call(call_number(297, 240), @extend_sign(tgid), @extend_sign(tid), @extend_sign(sig), @ptr_to_address(uinfo), 0x0, 0x0)
-prctl: function (option: @bit32, argument: @bit_native) @bit_native => system_call(call_number(157, 167), @extend_zero(option), argument, 0x0, 0x0, 0x0, 0x0)
-/// Reads another process's memory, or this one's: what isn't there is an error, not a crash.
-process_vm_readv: function (pid: @bit32, local_iov: ref unknown, liovcnt: @bit_native, remote_iov: ref unknown, riovcnt: @bit_native) @bit_native => system_call(call_number(310, 270), @extend_sign(pid), @ptr_to_address(local_iov), liovcnt, @ptr_to_address(remote_iov), riovcnt, 0x0)
-tgkill: function (tgid: @bit32, tid: @bit32, sig: @bit32) @bit_native => system_call(call_number(234, 131), @extend_sign(tgid), @extend_sign(tid), @extend_sign(sig), 0x0, 0x0, 0x0)
+rt_tgsigqueueinfo: function (
+    tgid: @bit32,
+    tid: @bit32,
+    sig: @bit32,
+    uinfo: ref unknown
+) @bit_native => system_call(
+    call_number(297, 240),
+    @extend_sign(tgid),
+    @extend_sign(tid),
+    @extend_sign(sig),
+    @ptr_to_address(uinfo),
+    0x0,
+    0x0
+)
+prctl: function (option: @bit32, argument: @bit_native) @bit_native =>
+    system_call(call_number(157, 167), @extend_zero(option), argument, 0x0, 0x0, 0x0, 0x0)
 
-wait4: function (pid: @bit32, wstatus: ref unknown, options: @bit32, rusage: ref unknown) @bit_native => system_call(call_number(61, 260), @extend_sign(pid), @ptr_to_address(wstatus), @extend_zero(options), @ptr_to_address(rusage), 0x0, 0x0)
+/// Reads another process's memory, or this one's: what isn't there is an error, not a crash.
+process_vm_readv: function (
+    pid: @bit32,
+    local_iov: ref unknown,
+    liovcnt: @bit_native,
+    remote_iov: ref unknown,
+    riovcnt: @bit_native
+) @bit_native => system_call(
+    call_number(310, 270),
+    @extend_sign(pid),
+    @ptr_to_address(local_iov),
+    liovcnt,
+    @ptr_to_address(remote_iov),
+    riovcnt,
+    0x0
+)
+tgkill: function (tgid: @bit32, tid: @bit32, sig: @bit32) @bit_native => system_call(
+    call_number(234, 131),
+    @extend_sign(tgid),
+    @extend_sign(tid),
+    @extend_sign(sig),
+    0x0,
+    0x0,
+    0x0
+)
+
+wait4: function (
+    pid: @bit32,
+    wstatus: ref unknown,
+    options: @bit32,
+    rusage: ref unknown
+) @bit_native => system_call(
+    call_number(61, 260),
+    @extend_sign(pid),
+    @ptr_to_address(wstatus),
+    @extend_zero(options),
+    @ptr_to_address(rusage),
+    0x0,
+    0x0
+)
 
 /// `argv` and `envp` are null-terminated arrays of NUL-terminated strings.
-execve: function (pathname: ref @bit8, argv: ref unknown, envp: ref unknown) @bit_native => system_call(call_number(59, 221), @ptr_to_address(ref pathname as ref unknown), @ptr_to_address(argv), @ptr_to_address(envp), 0x0, 0x0, 0x0)
+execve: function (pathname: ref @bit8, argv: ref unknown, envp: ref unknown) @bit_native =>
+    system_call(
+        call_number(59, 221),
+        @ptr_to_address(ref pathname as ref unknown),
+        @ptr_to_address(argv),
+        @ptr_to_address(envp),
+        0x0,
+        0x0,
+        0x0
+    )
 
 /// The raw `clone`, in x86-64's argument order (64-bit Arm swaps `tls` and
 /// `child_tid`; this does it for you). A child on a new `stack` resumes
 /// here on that stack with no frame to return to, so starting a thread
 /// needs `clone_thread`; with a null `stack` this is a `fork`.
-clone: function (flags: @bit_native, stack: ref unknown, parent_tid: ref unknown, child_tid: ref unknown, tls: @bit_native) result: @bit_native {
+clone: function (
+    flags: @bit_native,
+    stack: ref unknown,
+    parent_tid: ref unknown,
+    child_tid: ref unknown,
+    tls: @bit_native
+) result: @bit_native {
     match @builtin.Target.arch {
         .Aarch64 => {
-            result = system_call(call_number(56, 220), flags, @ptr_to_address(stack), @ptr_to_address(parent_tid), tls, @ptr_to_address(child_tid), 0x0)
+            result = system_call(
+                call_number(56, 220),
+                flags,
+                @ptr_to_address(stack),
+                @ptr_to_address(parent_tid),
+                tls,
+                @ptr_to_address(child_tid),
+                0x0
+            )
         }
     } else {
-        result = system_call(call_number(56, 220), flags, @ptr_to_address(stack), @ptr_to_address(parent_tid), @ptr_to_address(child_tid), tls, 0x0)
+        result = system_call(
+            call_number(56, 220),
+            flags,
+            @ptr_to_address(stack),
+            @ptr_to_address(parent_tid),
+            @ptr_to_address(child_tid),
+            tls,
+            0x0
+        )
     }
 }
 
-set_tid_address: function (tidptr: ref unknown) @bit_native => system_call(call_number(218, 96), @ptr_to_address(tidptr), 0x0, 0x0, 0x0, 0x0, 0x0)
+set_tid_address: function (tidptr: ref unknown) @bit_native =>
+    system_call(call_number(218, 96), @ptr_to_address(tidptr), 0x0, 0x0, 0x0, 0x0, 0x0)
 
 /// Writes the number of the processor that this thread is on to `cpu`. `node` may be null.
-getcpu: function (cpu: ref @bit32, node: ref unknown) @bit_native => system_call(call_number(309, 168), @ptr_to_address(ref cpu as ref unknown), @ptr_to_address(node), 0x0, 0x0, 0x0, 0x0)
+getcpu: function (cpu: ref @bit32, node: ref unknown) @bit_native => system_call(
+    call_number(309, 168),
+    @ptr_to_address(ref cpu as ref unknown),
+    @ptr_to_address(node),
+    0x0,
+    0x0,
+    0x0,
+    0x0
+)
 
 /// How the system shares a processor out to a thread.
 sched_attr: structure {
@@ -58,26 +151,97 @@ sched_attr: structure {
 }
 
 /// Of thread `pid` (0: the caller). `size` is that of `attr`, and `flags` is 0.
-sched_getattr: function (pid: @bit32, attr: ref sched_attr, size: @bit32, flags: @bit32) @bit_native => system_call(call_number(315, 275), @extend_sign(pid), @ptr_to_address(ref attr as ref unknown), @extend_zero(size), @extend_zero(flags), 0x0, 0x0)
+sched_getattr: function (
+    pid: @bit32,
+    attr: ref sched_attr,
+    size: @bit32,
+    flags: @bit32
+) @bit_native => system_call(
+    call_number(315, 275),
+    @extend_sign(pid),
+    @ptr_to_address(ref attr as ref unknown),
+    @extend_zero(size),
+    @extend_zero(flags),
+    0x0,
+    0x0
+)
 
 /// For an ordinary thread `sched_runtime` is how long its turns are, in nanoseconds from 100,000 on. Before
 /// Linux 6.12 that says nothing.
-sched_setattr: function (pid: @bit32, attr: ref sched_attr, flags: @bit32) @bit_native => system_call(call_number(314, 274), @extend_sign(pid), @ptr_to_address(ref attr as ref unknown), @extend_zero(flags), 0x0, 0x0, 0x0)
+sched_setattr: function (pid: @bit32, attr: ref sched_attr, flags: @bit32) @bit_native =>
+    system_call(
+        call_number(314, 274),
+        @extend_sign(pid),
+        @ptr_to_address(ref attr as ref unknown),
+        @extend_zero(flags),
+        0x0,
+        0x0,
+        0x0
+    )
 
-sched_yield: function () @bit_native => system_call(call_number(24, 124), 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+sched_yield: function () @bit_native =>
+    system_call(call_number(24, 124), 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
 
 /// Fills `mask` with the processors thread `pid` (0: the caller) may run
 /// on, one bit each, and returns the number of bytes it wrote.
-sched_getaffinity: function (pid: @bit32, cpusetsize: @bit_native, mask: ref unknown) @bit_native => system_call(call_number(204, 123), @extend_sign(pid), cpusetsize, @ptr_to_address(mask), 0x0, 0x0, 0x0)
+sched_getaffinity: function (pid: @bit32, cpusetsize: @bit_native, mask: ref unknown) @bit_native =>
+    system_call(
+        call_number(204, 123),
+        @extend_sign(pid),
+        cpusetsize,
+        @ptr_to_address(mask),
+        0x0,
+        0x0,
+        0x0
+    )
 
 /// `sigsetsize` is 8.
-rt_sigaction: function (signum: @bit32, act: ref unknown, oldact: ref unknown, sigsetsize: @bit_native) @bit_native => system_call(call_number(13, 134), @extend_sign(signum), @ptr_to_address(act), @ptr_to_address(oldact), sigsetsize, 0x0, 0x0)
+rt_sigaction: function (
+    signum: @bit32,
+    act: ref unknown,
+    oldact: ref unknown,
+    sigsetsize: @bit_native
+) @bit_native => system_call(
+    call_number(13, 134),
+    @extend_sign(signum),
+    @ptr_to_address(act),
+    @ptr_to_address(oldact),
+    sigsetsize,
+    0x0,
+    0x0
+)
 
-rt_sigprocmask: function (how: @bit32, set: ref unknown, oldset: ref unknown, sigsetsize: @bit_native) @bit_native => system_call(call_number(14, 135), @extend_sign(how), @ptr_to_address(set), @ptr_to_address(oldset), sigsetsize, 0x0, 0x0)
+rt_sigprocmask: function (
+    how: @bit32,
+    set: ref unknown,
+    oldset: ref unknown,
+    sigsetsize: @bit_native
+) @bit_native => system_call(
+    call_number(14, 135),
+    @extend_sign(how),
+    @ptr_to_address(set),
+    @ptr_to_address(oldset),
+    sigsetsize,
+    0x0,
+    0x0
+)
 
 /// Takes a signal of `set` that waits, or waits for one until `timeout` (a
 /// `Timespec`): which it was. `info` may be null, and `sigsetsize` is 8.
-rt_sigtimedwait: function (set: ref unknown, info: ref unknown, timeout: ref unknown, sigsetsize: @bit_native) @bit_native => system_call(call_number(128, 137), @ptr_to_address(set), @ptr_to_address(info), @ptr_to_address(timeout), sigsetsize, 0x0, 0x0)
+rt_sigtimedwait: function (
+    set: ref unknown,
+    info: ref unknown,
+    timeout: ref unknown,
+    sigsetsize: @bit_native
+) @bit_native => system_call(
+    call_number(128, 137),
+    @ptr_to_address(set),
+    @ptr_to_address(info),
+    @ptr_to_address(timeout),
+    sigsetsize,
+    0x0,
+    0x0
+)
 
 /// Sets the thread pointer on x86-64 (`ARCH_SET_FS`: the `%fs` base).
 /// 64-bit Arm sets `tpidr_el0` from user code instead, so has no such call.

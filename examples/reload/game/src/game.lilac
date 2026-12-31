@@ -25,7 +25,13 @@ State: structure {
 /// A new game's state, allocated with the host's allocator, so it outlives
 /// this version of the code.
 create: export function () state: ref State {
-    state = ref Heap.get_default_allocator().unsafe_create[State](State { frames = 0, x = 2, y = 2, dx = 1, dy = 1 })
+    state = ref Heap.get_default_allocator().unsafe_create[State](State {
+        frames = 0
+        x = 2
+        y = 2
+        dx = 1
+        dy = 1
+    })
 }
 
 /// Frees the state `create` made.
@@ -40,12 +46,15 @@ frame: export function (state: ref State, canvas: ref Canvas) nothing {
     bottom: Int = canvas.get_height() - 3
     state.x += state.dx
     state.y += state.dy
+
     if state.x <= 1 or state.x >= right {
         state.dx = -state.dx
     }
+
     if state.y <= 2 or state.y >= bottom {
         state.dy = -state.dy
     }
+
     canvas.box(0, 0, canvas.get_width(), canvas.get_height() - 1)
     canvas.write(2, 1, GREETING)
     canvas.write(state.x, state.y, "O")

@@ -1,4 +1,3 @@
-
 Opt: either {
     Some: @bit32
     None
@@ -7,8 +6,11 @@ Opt: either {
 program: function () code: @bit32 {
     code = 0x0
     a: Opt = Opt.Some(0x4)
+
     match a {
-        Opt.Some -> v: @bit32 { code = v }
+        Opt.Some -> v: @bit32 {
+            code = v
+        }
         Opt.None => Transcript.fail_with(0x1)
     }
 }

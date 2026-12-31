@@ -33,7 +33,6 @@ using Standard.Saving
 /// changed when it gets the next input.
 for_any[T]: function (body: scoped function (value: T) nothing) nothing {
     run: InputRun = InputRun.start()
-
     loop if run.next() {
         value: T = run.made().try_any[T]() else -> why: LoadError {
             run.made().refuse($"{why}")
@@ -41,7 +40,9 @@ for_any[T]: function (body: scoped function (value: T) nothing) nothing {
         }
 
         if run.is_shown() {
-            write_error($"with this made-up input:\n    input: {TypeName.of(@type_name(T))} = {code_of[T](value)}\n")
+            write_error(
+                $"with this made-up input:\n    input: {TypeName.of(@type_name(T))} = {code_of[T](value)}\n"
+            )
         }
 
         run.begin_body()
@@ -66,7 +67,6 @@ for_any[T]: function (body: scoped function (value: T) nothing) nothing {
 /// shown of a failure is what `from` gave, in order.
 for_any_from: function (body: scoped function (from: ref MadeUp) nothing) nothing {
     run: InputRun = InputRun.start()
-
     loop if run.next() {
         if run.is_shown() {
             write_error("with these made-up values:\n")
@@ -152,8 +152,8 @@ private {
             test = new()
             test.is_told = true
             words: List[String] = asked_inputs().words()
-            index: Int = 0
 
+            index: Int = 0
             loop if index < words.get_count() {
                 test.ask(ref words.get(index))
                 index += 1
@@ -180,8 +180,8 @@ private {
 
                 if input.remove_prefix("=") {
                     choices: List[String] = input.split(",")
-                    index: Int = 0
 
+                    index: Int = 0
                     // The last one is empty.
                     loop if index < choices.get_count() - 1 {
                         choice: Uint64 = Uint64.parse(choices.get(index)) else {
@@ -233,17 +233,24 @@ private {
     asked_inputs: function () text: String {
         text = ""
         room: List[Byte] = List[Byte].new()
-        size: Int = 32768
 
+        size: Int = 32768
         loop if room.get_count() < size {
             room.add(0)
         }
 
-        found: Optional[@bit_native] = Os.environment_variable("LILAC_TEST_INPUTS", (ref room.get(0)) as ref unknown as ref @bit8, size as @bit_native)
+        found: Optional[@bit_native] = Os.environment_variable(
+            "LILAC_TEST_INPUTS",
+            (ref room.get(0)) as ref unknown as ref @bit8,
+            size as @bit_native
+        )
 
         if found.get() -> length: @bit_native {
             if (length as Int) <= size {
-                text = String.from_bytes_lossy(room.get_unsafe_slice().slice(Range.of(0, length as Int)))
+                text = String.from_bytes_lossy(room.get_unsafe_slice().slice(Range.of(
+                    0,
+                    length as Int
+                )))
             }
         }
     }
@@ -275,7 +282,9 @@ private {
             run.call = run.test().calls
             run.test().calls += 1
 
-            if run.test().mode == .Search and not run.test().is_searching and run.call == run.test().target.call {
+            if run.test().mode == .Search
+                    and not run.test().is_searching
+                    and run.call == run.test().target.call {
                 run.test().is_searching = true
                 search_smaller(ref run.test())
 
@@ -284,7 +293,8 @@ private {
             }
         }
 
-        test: function (self: readonly InputRun) ref TestSession => @address_to_ptr(self.session) as ref TestSession
+        test: function (self: readonly InputRun) ref TestSession =>
+            @address_to_ptr(self.session) as ref TestSession
 
         made: function (self: readonly InputRun) ref MadeUp => ref self.test().made
 
@@ -322,8 +332,12 @@ private {
             self.tell("")
 
             if (self.tried - self.refused) * 20 < self.tried {
-                reason: String = if test.made.refusal.get() -> why: String then why else "none is said"
-                @panic($"{self.refused} of {self.tried} made-up inputs were refused, so this test tried next to nothing. The last reason: {reason}")
+                reason: String =
+                    if test.made.refusal.get() -> why: String then why
+                    else "none is said"
+                @panic(
+                    $"{self.refused} of {self.tried} made-up inputs were refused, so this test tried next to nothing. The last reason: {reason}"
+                )
             }
         }
 

@@ -1,14 +1,14 @@
-isalnum: extern function(c: CInt) result: CInt
-isalpha: extern function(c: CInt) result: CInt
-isblank: extern function(c: CInt) result: CInt
-iscntrl: extern function(c: CInt) result: CInt
-isdigit: extern function(c: CInt) result: CInt
-isgraph: extern function(c: CInt) result: CInt
-islower: extern function(c: CInt) result: CInt
-isprint: extern function(c: CInt) result: CInt
-ispunct: extern function(c: CInt) result: CInt
-isspace: extern function(c: CInt) result: CInt
-isupper: extern function(c: CInt) result: CInt
-isxdigit: extern function(c: CInt) result: CInt
-tolower: extern function(c: CInt) result: CInt
-toupper: extern function(c: CInt) result: CInt
+isalnum: extern function (c: CInt) result: CInt
+isalpha: extern function (c: CInt) result: CInt
+isblank: extern function (c: CInt) result: CInt
+iscntrl: extern function (c: CInt) result: CInt
+isdigit: extern function (c: CInt) result: CInt
+isgraph: extern function (c: CInt) result: CInt
+islower: extern function (c: CInt) result: CInt
+isprint: extern function (c: CInt) result: CInt
+ispunct: extern function (c: CInt) result: CInt
+isspace: extern function (c: CInt) result: CInt
+isupper: extern function (c: CInt) result: CInt
+isxdigit: extern function (c: CInt) result: CInt
+tolower: extern function (c: CInt) result: CInt
+toupper: extern function (c: CInt) result: CInt

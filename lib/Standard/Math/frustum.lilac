@@ -40,11 +40,11 @@ Frustum: structure {
             self: readonly Frustum,
             center: Vector3,
             half_size: Vector3,
-            radius: Float32,
+            radius: Float32
         ) reaches: Bool {
             reaches = true
-            index: Int = 0
 
+            index: Int = 0
             loop if index < 6 {
                 plane: Plane = self.planes.read(index)
                 reach: Float32 = Vector3.dot(plane.normal.abs(), half_size) + radius
@@ -69,7 +69,7 @@ private {
         plane_of(rows.w + rows.y),
         plane_of(rows.w - rows.y),
         plane_of(rows.z),
-        plane_of(rows.w - rows.z),
+        plane_of(rows.w - rows.z)
     }
 
     /// The plane where `numbers`, times a place and 1, is 0.

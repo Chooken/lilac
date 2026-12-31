@@ -19,6 +19,7 @@ program: function () nothing {
         print("|")
         leaf: Leaf = box.into_inner()
     }
+
     print("|")
     print("\n")
 }

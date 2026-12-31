@@ -25,6 +25,7 @@ add: function (counter: ref @bit32, times: @bit32) nothing {
     if times == 0x0 {
         return
     }
+
     @atomic_add_32(ref counter, 0x1)
     Os.yield_thread()
     add(ref counter, @i_sub_32(times, 0x1))
@@ -43,32 +44,40 @@ program: function () nothing {
     threads: @array(Os.Thread, 4) = @array(Os.Thread, 4) {}
     running: ref @array(Os.Thread, 4) = ref threads
     index: @bit_native = 0x0
+
     loop {
         if index == 0x4 {
             break
         }
+
         job: ref Work = ref @array_at(ref at, index)
         job.counter = ref counter
         thread: Os.Thread = Os.spawn(ref work, ref job as ref unknown).get() else {
             Transcript.fail_with(0x1)
             return
         }
+
         stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
+
     check(Os.thread_count() == 0x4, 0x5)
     index = 0x0
+
     loop {
         if index == 0x4 {
             break
         }
+
         match Os.join(@array_at(ref running, index)) {
             .Some => Transcript.fail_with(0x2)
         }
+
         check(@array_at(ref at, index).slot == 0x1, 0x3)
         index = @i_add_native(index, 0x1)
     }
+
     check(@atomic_load_32(ref counter) == 0x190, 0x4)
     check(Os.thread_count() == 0x0, 0x6)
     print("joined\n")

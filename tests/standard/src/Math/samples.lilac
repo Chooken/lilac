@@ -38,7 +38,12 @@ any_matrix3: function (from: ref MadeUp) Matrix3 =>
     Matrix3.new(any_vector3(ref from), any_vector3(ref from), any_vector3(ref from))
 
 any_matrix4: function (from: ref MadeUp) Matrix4 =>
-    Matrix4.new(any_vector4(ref from), any_vector4(ref from), any_vector4(ref from), any_vector4(ref from))
+    Matrix4.new(
+        any_vector4(ref from),
+        any_vector4(ref from),
+        any_vector4(ref from),
+        any_vector4(ref from)
+    )
 
 any_turn: function (from: ref MadeUp) Quaternion =>
     Quaternion.from_axis_angle(any_vector3(ref from), any_number(ref from, -6.0, 6.0))
@@ -46,13 +51,17 @@ any_turn: function (from: ref MadeUp) Quaternion =>
 any_transform2d: function (from: ref MadeUp) Transform2D => Transform2D.new(
     any_vector2(ref from),
     any_number(ref from, -3.0, 3.0),
-    Vector2.new(any_number(ref from, 0.5, 2.0), any_number(ref from, -2.0, -0.5)),
+    Vector2.new(any_number(ref from, 0.5, 2.0), any_number(ref from, -2.0, -0.5))
 )
 
 any_transform3d: function (from: ref MadeUp) Transform3D => Transform3D.new(
     any_vector3(ref from),
     any_turn(ref from),
-    Vector3.new(any_number(ref from, 0.5, 2.0), any_number(ref from, 0.5, 2.0), any_number(ref from, 0.5, 2.0)),
+    Vector3.new(
+        any_number(ref from, 0.5, 2.0),
+        any_number(ref from, 0.5, 2.0),
+        any_number(ref from, 0.5, 2.0)
+    )
 )
 
 /// Fails unless `found` is within `most` of `wanted`.

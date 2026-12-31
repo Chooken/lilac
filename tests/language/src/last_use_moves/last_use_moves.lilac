@@ -35,9 +35,11 @@ pass: function (leaf: Leaf) out: Leaf {
 
 branch: function (flag: @bit8) nothing {
     e: Leaf = Leaf { c = 'e' }
+
     if flag {
         keep(e)
     }
+
     print("|")
 }
 
@@ -47,14 +49,18 @@ program: function () nothing {
         keep(a)
         print("|")
     }
+
     print("\n")
+
     {
         b: Leaf = Leaf { c = 'b' }
         keep(b)
         keep(b)
         print("|")
     }
+
     print("\n")
+
     {
         c: Leaf = Leaf { c = 'c' }
         r: ref Leaf = ref c
@@ -62,18 +68,23 @@ program: function () nothing {
         print($"{r.c as Scalar}")
         print("|")
     }
+
     print("\n")
+
     {
         d: Leaf = Leaf { c = 'd' }
         i: @bit32 = 0x0
+
         loop {
             if @i_less_than_u_32(i, 0x2) {
                 keep(d)
                 i = @i_add_32(i, 0x1)
             } else break
         }
+
         print("|")
     }
+
     print("\n")
     branch(0x1)
     print("\n")
@@ -84,13 +95,16 @@ program: function () nothing {
         g = pass(g)
         print("|")
     }
+
     print("\n")
+
     {
         h: Leaf = Leaf { c = 'h' }
         by: @bit32 = 0x1
         h += by
         print("|")
     }
+
     print("\n")
 }
 

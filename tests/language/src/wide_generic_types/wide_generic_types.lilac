@@ -5,9 +5,7 @@
 // backreference (`IR_SPEC.md`, "Symbol names"), so they grow linearly, and
 // the program builds in well under a second.
 
-
-Empty: structure {
-}
+Empty: structure {}
 
 P[A, B, C, D]: structure {
     a: A
@@ -23,6 +21,7 @@ f1[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f2[P[T, T, T, T]](y)
 }
 
@@ -33,6 +32,7 @@ f2[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f3[P[T, T, T, T]](y)
 }
 
@@ -43,6 +43,7 @@ f3[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f4[P[T, T, T, T]](y)
 }
 
@@ -53,6 +54,7 @@ f4[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f5[P[T, T, T, T]](y)
 }
 
@@ -63,6 +65,7 @@ f5[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f6[P[T, T, T, T]](y)
 }
 
@@ -73,6 +76,7 @@ f6[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f7[P[T, T, T, T]](y)
 }
 
@@ -83,6 +87,7 @@ f7[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f8[P[T, T, T, T]](y)
 }
 
@@ -93,6 +98,7 @@ f8[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f9[P[T, T, T, T]](y)
 }
 
@@ -103,6 +109,7 @@ f9[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f10[P[T, T, T, T]](y)
 }
 
@@ -113,6 +120,7 @@ f10[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f11[P[T, T, T, T]](y)
 }
 
@@ -123,6 +131,7 @@ f11[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f12[P[T, T, T, T]](y)
 }
 
@@ -133,6 +142,7 @@ f12[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f13[P[T, T, T, T]](y)
 }
 
@@ -143,6 +153,7 @@ f13[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f14[P[T, T, T, T]](y)
 }
 
@@ -153,6 +164,7 @@ f14[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f15[P[T, T, T, T]](y)
 }
 
@@ -163,6 +175,7 @@ f15[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f16[P[T, T, T, T]](y)
 }
 
@@ -173,6 +186,7 @@ f16[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f17[P[T, T, T, T]](y)
 }
 
@@ -183,6 +197,7 @@ f17[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f18[P[T, T, T, T]](y)
 }
 
@@ -193,6 +208,7 @@ f18[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f19[P[T, T, T, T]](y)
 }
 
@@ -203,6 +219,7 @@ f19[T]: function (x: T) nothing {
         c = x
         d = x
     }
+
     f20[P[T, T, T, T]](y)
 }
 

@@ -29,7 +29,9 @@ program: function () code: @bit32 {
     last = ref a
     local: unsafe ref Counter = ref b
     code = @i_add_32(last.count, local.count)
-    if @size_of(pair) != @i_mul_native(@size_of(Holder), 0x2) or @array_at(ref pair, 0x1).counter.count != 0x11 {
+
+    if @size_of(pair) != @i_mul_native(@size_of(Holder), 0x2)
+            or @array_at(ref pair, 0x1).counter.count != 0x11 {
         code = 0x0
     }
 }

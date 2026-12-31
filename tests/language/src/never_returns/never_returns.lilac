@@ -10,6 +10,7 @@ stop: function (why: String) never {
     if why == "" {
         @panic("stopped")
     }
+
     @panic($"stopped: {why}")
 }
 
@@ -28,6 +29,7 @@ checked: function (value: Int) half: Int {
     if value < 0 {
         stop_now()
     }
+
     half = value / 2
 }
 
@@ -37,6 +39,7 @@ parse: function (text: String) value: Int {
     number: Int = Int.parse(text) else {
         stop($"{text} is no number")
     }
+
     value = number
 }
 

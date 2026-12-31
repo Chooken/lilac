@@ -70,7 +70,6 @@ Job: structure {
         } else Locks.new()
 
         step: Int = 0
-
         loop if step < STEPS {
             self.do_something(ref random, ref fuse, locks)
             step += 1
@@ -81,7 +80,12 @@ Job: structure {
         }
     }
 
-    do_something: function (self, random: ref Random, fuse: ref Fuse, locks: Shared[Locks]) nothing {
+    do_something: function (
+        self,
+        random: ref Random,
+        fuse: ref Fuse,
+        locks: Shared[Locks]
+    ) nothing {
         self.texts.add($"a text too long to be kept in place, number {self.total}")
 
         match random.int_in(Range.of(0, 14)) {
@@ -114,7 +118,9 @@ Job: structure {
                 self.total += 1
             }
             5 => {
-                locks.read().once.run(() { fuse.step() })
+                locks.read().once.run(() {
+                    fuse.step()
+                })
             }
             6 => {
                 guard: Sync.ReadGuard[Int] = settings.read()
@@ -155,8 +161,8 @@ Job: structure {
         numbers: Sync.Sender[Int], input: Sync.Receiver[Int] = Sync.Channel[Int].bounded(2)
         output: Sync.Sender[Int], sums: Sync.Receiver[Int] = Sync.Channel[Int].new()
         workers: ThreadGroup[Adder] = ThreadGroup[Adder].new()
-        index: Int = 0
 
+        index: Int = 0
         loop if index < 3 {
             workers.start(Adder { input = input, output = output, fuse = Fuse { left = -1 } })
             index += 1
@@ -192,8 +198,8 @@ Job: structure {
         numbers: List[Int] = filled(500, 2)
         sum: Sync.AtomicInt.new(0)
         workers: ScopedThreadGroup[Reader] = ScopedThreadGroup[Reader].new()
-        index: Int = 0
 
+        index: Int = 0
         loop if index < 3 {
             workers.start(Reader { numbers = ref numbers, sum = ref sum })
             index += 1
@@ -209,13 +215,16 @@ Job: structure {
         numbers: List[Int] = filled(200, 1)
         limit: Int = if fuse.left == 0 then 117 else -1
 
-        parallel(ref numbers).for_each_with_index_on(pool, (number, index) {
-            if index == limit {
-                @panic("on purpose, in the pool")
-            }
+        parallel(ref numbers).for_each_with_index_on(
+            pool,
+            (number, index) {
+                if index == limit {
+                    @panic("on purpose, in the pool")
+                }
 
-            number += 1
-        })
+                number += 1
+            }
+        )
 
         fuse.step()
         self.total += numbers.read(0)
@@ -273,7 +282,6 @@ Reader: scoped structure {
 
     run: function (self) nothing {
         index: Int = 0
-
         loop if index < self.numbers.get_count() {
             self.sum.get_then_add(self.numbers.read(index))
             index += 1
@@ -314,8 +322,8 @@ Results: structure {
 
 run_jobs: function (in_own_memory: Bool) results: Results {
     results = Results { on_purpose = 0, by_lock = 0 }
-    seed: Int = 0
 
+    seed: Int = 0
     loop if seed < JOBS {
         threads: List[ContainedThread[Job]] = List[ContainedThread[Job]].new()
         locks: Shared[Locks] = Locks.new()

@@ -10,9 +10,7 @@ using Standard.Heap as Heap
 using Standard.Sync as Sync
 
 private {
-
     OwnMemory: structure {
-
         allocator: Heap.GeneralAllocator
 
         /// The one its starter worked in, 0 for the program's. It goes first.
@@ -40,7 +38,6 @@ private {
         ref own_memories as ref unknown as ref OwnMemories
 
     OwnMemories: structure {
-
         first: @bit_native
 
         add: function (self, address: @bit_native) nothing {
@@ -51,7 +48,6 @@ private {
         /// Gives back all of `address`, used or not, and what was made by threads
         /// that worked in it.
         free: function (self, address: @bit_native) nothing {
-
             loop if self.find_inside(address) -> inside: @bit_native {
                 self.free(inside)
             }
@@ -64,11 +60,9 @@ private {
             self: readonly OwnMemories,
             outer: @bit_native
         ) inside: @bit_native else nothing {
-
             inside = self.first
 
             loop if inside != 0x0 {
-
                 if memory_at(inside).outer == outer {
                     return
                 }
@@ -81,15 +75,12 @@ private {
 
         /// Gives back those that are left and of which nothing is used.
         free_unused: function (self) nothing {
-
             address: @bit_native = self.first
-
             loop if address != 0x0 {
                 memory: ref OwnMemory = ref memory_at(address)
                 next: @bit_native = memory.next
 
                 if memory.is_left and memory.allocator.is_unused() {
-
                     outer: @bit_native = memory.outer
 
                     loop if self.find_inside(address) -> inside: @bit_native {
@@ -105,14 +96,12 @@ private {
 
         /// Takes `address` off the list, and its allocator out.
         take_out: function (self, address: @bit_native) allocator: Heap.GeneralAllocator {
-
             next: @bit_native = memory_at(address).next
 
             if self.first == address {
                 self.first = next
             } else {
                 before: @bit_native = self.first
-
                 loop if memory_at(before).next != address {
                     before = memory_at(before).next
                 }
@@ -128,7 +117,6 @@ private {
 
     /// New memory for a contained thread that this one starts.
     make_memory: function () address: @bit_native {
-
         allocator: Heap.GeneralAllocator = Heap.GeneralAllocator.new()
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
@@ -153,7 +141,6 @@ private {
     /// The threads in `address` (0 for none) are done: after a panic all of it
     /// goes, else each part when nothing uses it.
     leave_memory: function (address: @bit_native, has_panicked: Bool) nothing {
-
         own_memories_lock.lock_briefly()
 
         if address != 0x0 {

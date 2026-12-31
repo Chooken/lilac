@@ -81,6 +81,7 @@ program: function () nothing {
     counter_sink.feed(0x4)
     counter_sink.report("counter")
     doubler_sink.report("doubler")
+
     match step {
         .Next -> next: ref function (x: @bit32) @bit32 => print_line($"step {next(0x5)}")
     } else {

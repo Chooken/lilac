@@ -25,6 +25,7 @@ program: function () nothing {
         c: Shared = @move(a)
         print("|")
     }
+
     print("\n")
 }
 

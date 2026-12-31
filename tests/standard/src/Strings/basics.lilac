@@ -4,10 +4,9 @@ using Standard.Testing
 using Standard.Heap
 
 test "Inlined Strings" {
-
-    inline_1: String =  $"012345678901234567890"
-    inline_2: String =  $"0123456789012345678901"
-    heap_1: String =    $"01234567890123456789012"
+    inline_1: String = $"012345678901234567890"
+    inline_2: String = $"0123456789012345678901"
+    heap_1: String = $"01234567890123456789012"
 
     expect(inline_1.is_inlined())
     expect(inline_2.is_inlined())
@@ -15,15 +14,13 @@ test "Inlined Strings" {
 }
 
 test "String Equality" {
-
-    heap_1: String =    $"012345678901234567890123"
-    heap_2: String =    $"012345678901234567890123"
+    heap_1: String = $"012345678901234567890123"
+    heap_2: String = $"012345678901234567890123"
 
     expect_equal[String](heap_1, heap_2)
 }
 
 test "String use in Map" {
-
     map: Map[String, Int].new()
 
     map.add($"Hello", 5)
@@ -36,9 +33,8 @@ test "String use in Map" {
 }
 
 test "Copied heap Strings are independent" {
-
-    original: String =  $"012345678901234567890123"
-    copy: String =      original
+    original: String = $"012345678901234567890123"
+    copy: String = original
 
     copy.add("456")
 
@@ -47,7 +43,6 @@ test "Copied heap Strings are independent" {
 }
 
 test "String new_using keeps its allocator" {
-
     arena: ArenaAllocator = ArenaAllocator.new()
     allocator: Allocator = arena.allocator()
 

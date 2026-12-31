@@ -34,7 +34,8 @@ private {
         }
 
         times: function (self: readonly Row, column: Vector3) Float64 =>
-            self.x * column.x as Float64 + self.y * column.y as Float64 + self.z * column.z as Float64
+            self.x * column.x as Float64 + self.y * column.y as Float64
+            + self.z * column.z as Float64
     }
 
     /// The determinants of what two columns have in each two of their rows.
@@ -62,12 +63,13 @@ private {
 
         /// A row of the inverse: the determinants of `column` and these two, each
         /// without one row, their signs in turn, times `scale`.
-        row_without: function (self: readonly Minors, column: Vector4, scale: Float64) Vector4 => Vector4 {
-            x = weighed(column.y, self.zw, column.z, self.yw, column.w, self.yz, scale)
-            y = weighed(column.x, self.zw, column.z, self.xw, column.w, self.xz, -scale)
-            z = weighed(column.x, self.yw, column.y, self.xw, column.w, self.xy, scale)
-            w = weighed(column.x, self.yz, column.y, self.xz, column.z, self.xy, -scale)
-        }
+        row_without: function (self: readonly Minors, column: Vector4, scale: Float64) Vector4 =>
+            Vector4 {
+                x = weighed(column.y, self.zw, column.z, self.yw, column.w, self.yz, scale)
+                y = weighed(column.x, self.zw, column.z, self.xw, column.w, self.xz, -scale)
+                z = weighed(column.x, self.yw, column.y, self.xw, column.w, self.xy, scale)
+                w = weighed(column.x, self.yz, column.y, self.xz, column.z, self.xy, -scale)
+            }
 
         weighed: function (
             a: Float32,
@@ -76,9 +78,11 @@ private {
             second: Float64,
             c: Float32,
             third: Float64,
-            scale: Float64,
+            scale: Float64
         ) Float32 =>
-            ((a as Float64 * first - b as Float64 * second + c as Float64 * third) * scale) as Float32
+            (
+                (a as Float64 * first - b as Float64 * second + c as Float64 * third) * scale
+            ) as Float32
     }
 
     /// `a * b - c * d`, whose products 64 bits hold exactly.
@@ -115,11 +119,12 @@ private {
     /// and `Z`.
     seen_from: function (eye: Vector3, axes: Matrix3) seen: Matrix4 {
         seen = axes.transposed().to_matrix4()
+
         seen.w = Vector4.new(
             -Vector3.dot(axes.x, eye),
             -Vector3.dot(axes.y, eye),
             -Vector3.dot(axes.z, eye),
-            1.0,
+            1.0
         )
     }
 
@@ -129,14 +134,14 @@ private {
         aspect: Float32,
         depth_scale: Float32,
         depth_start: Float32,
-        forward: Float32,
+        forward: Float32
     ) seen: Matrix4 {
         zoom: Float32 = 1.0 / Float32.tan(height_angle / 2.0)
         seen = Matrix4 {
-            x = Vector4 { x = zoom / aspect y = 0.0 z = 0.0 w = 0.0 }
-            y = Vector4 { x = 0.0 y = zoom z = 0.0 w = 0.0 }
-            z = Vector4 { x = 0.0 y = 0.0 z = depth_scale w = forward }
-            w = Vector4 { x = 0.0 y = 0.0 z = depth_start w = 0.0 }
+            x = Vector4 { x = zoom / aspect, y = 0.0, z = 0.0, w = 0.0 }
+            y = Vector4 { x = 0.0, y = zoom, z = 0.0, w = 0.0 }
+            z = Vector4 { x = 0.0, y = 0.0, z = depth_scale, w = forward }
+            w = Vector4 { x = 0.0, y = 0.0, z = depth_start, w = 0.0 }
         }
     }
 
@@ -144,14 +149,14 @@ private {
         bottom_left: Vector2,
         top_right: Vector2,
         depth_scale: Float32,
-        depth_start: Float32,
+        depth_start: Float32
     ) seen: Matrix4 {
         size: Vector2 = top_right - bottom_left
         middle: Vector2 = -(top_right + bottom_left) / size
         seen = Matrix4 {
-            x = Vector4 { x = 2.0 / size.x y = 0.0 z = 0.0 w = 0.0 }
-            y = Vector4 { x = 0.0 y = 2.0 / size.y z = 0.0 w = 0.0 }
-            z = Vector4 { x = 0.0 y = 0.0 z = depth_scale w = 0.0 }
+            x = Vector4 { x = 2.0 / size.x, y = 0.0, z = 0.0, w = 0.0 }
+            y = Vector4 { x = 0.0, y = 2.0 / size.y, z = 0.0, w = 0.0 }
+            z = Vector4 { x = 0.0, y = 0.0, z = depth_scale, w = 0.0 }
             w = middle.with_z(depth_start).with_w(1.0)
         }
     }

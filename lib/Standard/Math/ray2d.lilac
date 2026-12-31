@@ -16,7 +16,7 @@ Ray2D: structure {
 
     /// The one from `origin` along `direction`, which may have any length but 0.
     new: function (origin: Vector2, direction: Vector2) Ray2D =>
-        Ray2D { origin = origin direction = direction.normalized() }
+        Ray2D { origin = origin, direction = direction.normalized() }
 
     /// The place `distance` along it.
     at: function (self: Ray2D, distance: Float32) Vector2 => self.origin + self.direction * distance

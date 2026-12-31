@@ -25,9 +25,9 @@ Ordering: either {
     /// The opposite order: `.Less` and `.Greater` swapped, `.Equal` unchanged.
     reverse: function (self: Ordering) Ordering =>
         match self {
-            .Less => .Greater
-            .Greater => .Less
-        } else .Equal
+        .Less => .Greater
+        .Greater => .Less
+    } else .Equal
 
     /// `self` unless it is `.Equal`, in which case `other` (lexicographic chaining).
     and_then: function (self: Ordering, other: Ordering) Ordering =>

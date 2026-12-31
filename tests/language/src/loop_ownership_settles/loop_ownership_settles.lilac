@@ -29,26 +29,35 @@ keep: function (leaf: Leaf) nothing {
 nested_fields: function () nothing {
     pair: Pair = Pair { left = Leaf { c = 'a' }, right = Leaf { c = 'b' } }
     i: @bit32 = 0x0
+
     loop {
         i = @i_add_32(i, 0x1)
+
         if i == 0x4 {
             break
         }
+
         j: @bit32 = 0x0
+
         loop {
             j = @i_add_32(j, 0x1)
+
             if j == 0x3 {
                 break
             }
+
             if j == i {
                 pair.left = Leaf { c = 'n' }
                 keep(pair.left)
                 continue
             }
+
             pair.right = Leaf { c = 'm' }
         }
+
         print("|")
     }
+
     print(";")
 }
 
@@ -58,24 +67,31 @@ nested_fields: function () nothing {
 break_paths: function () nothing {
     leaf: Leaf = Leaf { c = 'x' }
     i: @bit32 = 0x0
+
     loop {
         i = @i_add_32(i, 0x1)
+
         loop {
             if i == 0x2 {
                 keep(leaf)
                 break
             }
+
             if i == 0x3 {
                 break
             }
+
             leaf = Leaf { c = @i_add_32('0', i) }
             break
         }
+
         if i == 0x3 {
             break
         }
+
         leaf = Leaf { c = 'y' }
     }
+
     print(";")
 }
 
@@ -86,34 +102,46 @@ break_paths: function () nothing {
 three_levels: function () nothing {
     pair: Pair = Pair { left = Leaf { c = 'p' }, right = Leaf { c = 'r' } }
     i: @bit32 = 0x0
+
     loop {
         i = @i_add_32(i, 0x1)
         j: @bit32 = 0x0
+
         loop {
             j = @i_add_32(j, 0x1)
+
             if j == 0x2 {
                 break
             }
+
             pair.left = Leaf { c = 's' }
             k: @bit32 = 0x0
+
             loop {
                 k = @i_add_32(k, 0x1)
+
                 if k == 0x2 {
                     break
                 }
+
                 if i == 0x2 {
                     continue
                 }
+
                 keep(pair.left)
                 break
             }
         }
+
         print("|")
+
         if i == 0x3 {
             break
         }
+
         pair.left = Leaf { c = 'q' }
     }
+
     print(";")
 }
 

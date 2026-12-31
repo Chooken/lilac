@@ -39,7 +39,6 @@ Helper: structure {
 Forgetful: structure {
     run: function (self) nothing {
         inner: ContainedThread[Failing] = ContainedThread[Failing].start(Failing {})
-
         loop if not inner.is_finished() {
             sleep(1)
         }
@@ -60,7 +59,6 @@ Interrupted: structure {
     run: function (self) nothing {
         inner: ContainedThread[Hungry] =
             ContainedThread[Hungry].unsafe_start_in_own_memory(Hungry { numbers = List[Int].new() })
-
         loop if not inner.is_finished() {
             sleep(1)
         }
@@ -81,7 +79,6 @@ Interrupted: structure {
 
 run_all: function (count: Int) nothing {
     index: Int = 0
-
     loop if index < count {
         expect_panic[Hungry](Hungry { numbers = List[Int].new() })
         expect_panic[Forgetful](Forgetful {})

@@ -64,6 +64,7 @@ key_up_number: Uint32 = @tag(EventType.KEY_UP)
 
 name: function (event: EventType) code: Int {
     code = 0
+
     match event {
         .FIRST => code = 1
         .QUIT => code = 2
@@ -125,10 +126,12 @@ test "testing and building" {
     expect(@is_tag(Packet, 0x9))
     expect(not @is_tag(Packet, 0x1))
     number: Uint32 = 0x8000
+
     expect(@from_tag(EventType, number) == EventType.USER)
     expect(@from_tag(Signed, -128) == Signed.LOW)
     expect(@from_tag(Raw, 0xFFFF) == Raw.TOP)
     signed: Signed = Signed.HIGH
+
     expect_equal[Int8](@tag(signed), 127)
     expect_equal[Int8](@tag(ref signed), 127)
 }
@@ -137,13 +140,16 @@ test "payloads" {
     data: Packet = .Data(0x2A)
     expect(@tag(data) == 0x2)
     expect(@tag(Packet.At(Point { x = 0x1, y = 0x2 })) == 0x3)
+
     match data {
         .Data -> value: @bit32 => expect(value == 0x2A)
     } else {
         expect(false)
     }
+
     expect(byte_at(ref packet_global, 0x0) == 0x3)
     expect(byte_at(ref packet_global, 0x4) == 0x5)
+
     match packet_global {
         .At -> point: Point => expect(point.y == 0x6)
     } else {

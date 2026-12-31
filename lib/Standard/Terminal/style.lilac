@@ -36,7 +36,8 @@ Color: either {
     Rgb: Rgb
 
     /// The 24-bit color of `red`, `green` and `blue`, each 0 to 255.
-    rgb: function (red: Uint8, green: Uint8, blue: Uint8) Color => .Rgb(Rgb { red = red, green = green, blue = blue })
+    rgb: function (red: Uint8, green: Uint8, blue: Uint8) Color =>
+        .Rgb(Rgb { red = red, green = green, blue = blue })
 }
 
 /// A 24-bit color: how much red, green and blue, each 0 to 255.
@@ -67,17 +68,45 @@ Style: structure {
     is_strikethrough: Bool
 
     /// No color and no attribute: text as the terminal shows it.
-    new: function () Style => Style { foreground = .Default, background = .Default, is_bold = false, is_dim = false, is_italic = false, is_underline = false, is_inverse = false, is_strikethrough = false }
+    new: function () Style => Style {
+        foreground = .Default
+        background = .Default
+        is_bold = false
+        is_dim = false
+        is_italic = false
+        is_underline = false
+        is_inverse = false
+        is_strikethrough = false
+    }
 
     /// This style with its text in `color`.
-    color: function (self: Style, color: Color) Style => Style { foreground = color, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+    color: function (self: Style, color: Color) Style => Style {
+        foreground = color
+        background = self.background
+        is_bold = self.is_bold
+        is_dim = self.is_dim
+        is_italic = self.is_italic
+        is_underline = self.is_underline
+        is_inverse = self.is_inverse
+        is_strikethrough = self.is_strikethrough
+    }
 
     /// This style with `background` behind its text.
-    on: function (self: Style, background: Color) Style => Style { foreground = self.foreground, background = background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+    on: function (self: Style, background: Color) Style => Style {
+        foreground = self.foreground
+        background = background
+        is_bold = self.is_bold
+        is_dim = self.is_dim
+        is_italic = self.is_italic
+        is_underline = self.is_underline
+        is_inverse = self.is_inverse
+        is_strikethrough = self.is_strikethrough
+    }
 
     /// This style with its text in the 24-bit color of `red`, `green`
     /// and `blue`.
-    rgb: function (self: Style, red: Uint8, green: Uint8, blue: Uint8) Style => self.color(Color.rgb(red, green, blue))
+    rgb: function (self: Style, red: Uint8, green: Uint8, blue: Uint8) Style =>
+        self.color(Color.rgb(red, green, blue))
 
     // One method per named color, for the text.
     black: function (self: Style) Style => self.color(.Black)
@@ -98,18 +127,79 @@ Style: structure {
     bright_white: function (self: Style) Style => self.color(.BrightWhite)
 
     // One method per attribute.
-    bold: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = true, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
-    dim: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = true, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
-    italic: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = true, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
-    underline: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = true, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
-    inverse: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = true, is_strikethrough = self.is_strikethrough }
-    strikethrough: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = true }
+    bold: function (self: Style) Style => Style {
+        foreground = self.foreground
+        background = self.background
+        is_bold = true
+        is_dim = self.is_dim
+        is_italic = self.is_italic
+        is_underline = self.is_underline
+        is_inverse = self.is_inverse
+        is_strikethrough = self.is_strikethrough
+    }
+    dim: function (self: Style) Style => Style {
+        foreground = self.foreground
+        background = self.background
+        is_bold = self.is_bold
+        is_dim = true
+        is_italic = self.is_italic
+        is_underline = self.is_underline
+        is_inverse = self.is_inverse
+        is_strikethrough = self.is_strikethrough
+    }
+    italic: function (self: Style) Style => Style {
+        foreground = self.foreground
+        background = self.background
+        is_bold = self.is_bold
+        is_dim = self.is_dim
+        is_italic = true
+        is_underline = self.is_underline
+        is_inverse = self.is_inverse
+        is_strikethrough = self.is_strikethrough
+    }
+    underline: function (self: Style) Style => Style {
+        foreground = self.foreground
+        background = self.background
+        is_bold = self.is_bold
+        is_dim = self.is_dim
+        is_italic = self.is_italic
+        is_underline = true
+        is_inverse = self.is_inverse
+        is_strikethrough = self.is_strikethrough
+    }
+    inverse: function (self: Style) Style => Style {
+        foreground = self.foreground
+        background = self.background
+        is_bold = self.is_bold
+        is_dim = self.is_dim
+        is_italic = self.is_italic
+        is_underline = self.is_underline
+        is_inverse = true
+        is_strikethrough = self.is_strikethrough
+    }
+    strikethrough: function (self: Style) Style => Style {
+        foreground = self.foreground
+        background = self.background
+        is_bold = self.is_bold
+        is_dim = self.is_dim
+        is_italic = self.is_italic
+        is_underline = self.is_underline
+        is_inverse = self.is_inverse
+        is_strikethrough = true
+    }
 
     /// `text` in this style.
     paint: function (self: Style, text: Format) Styled => Styled { style = self, text = text }
 
     /// Whether it changes nothing: no color and no attribute.
-    is_plain: function (self: readonly Style) Bool => self.foreground == .Default and self.background == .Default and not self.is_bold and not self.is_dim and not self.is_italic and not self.is_underline and not self.is_inverse and not self.is_strikethrough
+    is_plain: function (self: readonly Style) Bool => self.foreground == .Default
+        and self.background == .Default
+        and not self.is_bold
+        and not self.is_dim
+        and not self.is_italic
+        and not self.is_underline
+        and not self.is_inverse
+        and not self.is_strikethrough
 }
 
 /// Text in a style. Written to a terminal it is the style's escape
@@ -194,13 +284,13 @@ inverse: function (text: Format) Styled => Style.new().inverse().paint(text)
 strikethrough: function (text: Format) Styled => Style.new().strikethrough().paint(text)
 
 private {
-
     /// Writes `text` in `style`: the style's sequence, the text with the
     /// style (added to the one around it) as the formatter's style, then
     /// a reset and the style around it again. Plain where the destination
     /// shows no color.
     write_styled: function (out: ref Formatter, style: readonly Style, text: Format) nothing {
         depth: ColorDepth = out.terminal_support().colors
+
         if depth == .None or style.is_plain() {
             out.write(text)
             return
@@ -208,6 +298,7 @@ private {
 
         around: ref unknown = out.style
         current: Style = style
+
         if @ptr_to_address(around) != 0x0 {
             current = added(around as ref Style, style)
         }
@@ -218,6 +309,7 @@ private {
         inner.style = (ref current) as ref unknown
         inner.write(text)
         out.write_bytes("\x1B[0m")
+
         if @ptr_to_address(around) != 0x0 {
             write_sequence(ref out, around as ref Style, depth)
         }
@@ -238,18 +330,42 @@ private {
 
     /// Writes `style` as one SGR sequence (`ESC [ 1;31m`), its colors at
     /// `depth`. A plain style writes nothing.
-    write_sequence: function (out: ref Formatter, style: readonly Style, depth: ColorDepth) nothing {
+    write_sequence: function (
+        out: ref Formatter,
+        style: readonly Style,
+        depth: ColorDepth
+    ) nothing {
         if style.is_plain() {
             return
         }
+
         parameters: SgrParameters { out = ref out, count = 0 }
         out.write_bytes("\x1B[")
-        if style.is_bold { parameters.add(1) }
-        if style.is_dim { parameters.add(2) }
-        if style.is_italic { parameters.add(3) }
-        if style.is_underline { parameters.add(4) }
-        if style.is_inverse { parameters.add(7) }
-        if style.is_strikethrough { parameters.add(9) }
+
+        if style.is_bold {
+            parameters.add(1)
+        }
+
+        if style.is_dim {
+            parameters.add(2)
+        }
+
+        if style.is_italic {
+            parameters.add(3)
+        }
+
+        if style.is_underline {
+            parameters.add(4)
+        }
+
+        if style.is_inverse {
+            parameters.add(7)
+        }
+
+        if style.is_strikethrough {
+            parameters.add(9)
+        }
+
         write_color(ref parameters, style.foreground, depth, false)
         write_color(ref parameters, style.background, depth, true)
         out.write_bytes("m")
@@ -257,7 +373,12 @@ private {
 
     /// Writes `color`'s parameters, as a foreground or, when `background`,
     /// a background, downgraded to what `depth` shows.
-    write_color: function (parameters: ref SgrParameters, color: Color, depth: ColorDepth, background: Bool) nothing {
+    write_color: function (
+        parameters: ref SgrParameters,
+        color: Color,
+        depth: ColorDepth,
+        background: Bool
+    ) nothing {
         match color {
             .Default {
                 return
@@ -267,6 +388,7 @@ private {
                     write_basic(ref parameters, palette_to_basic(index), background)
                     return
                 }
+
                 parameters.add(if background then 48 else 38)
                 parameters.add(5)
                 parameters.add(index as Int)
@@ -286,9 +408,11 @@ private {
                 } else {
                     write_basic(ref parameters, nearest_basic(rgb), background)
                 }
+
                 return
             }
         }
+
         write_basic(ref parameters, basic_index(color), background)
     }
 
@@ -297,6 +421,7 @@ private {
     /// `107`.
     write_basic: function (parameters: ref SgrParameters, index: Int, background: Bool) nothing {
         base: Int = if background then 40 else 30
+
         if index < 8 {
             parameters.add(base + index)
         } else {
@@ -333,6 +458,7 @@ private {
             if self.count > 0 {
                 self.out.write_bytes(";")
             }
+
             self.out.write(value)
             self.count += 1
         }

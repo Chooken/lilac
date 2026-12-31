@@ -32,9 +32,11 @@ whole_again: function () nothing {
 
 maybe_keep: function (give: Bool) nothing {
     pair: Pair = Pair { left = Leaf { c = 'l' }, right = Leaf { c = 'r' } }
+
     if give {
         keep(pair.left)
     }
+
     print("|")
 }
 

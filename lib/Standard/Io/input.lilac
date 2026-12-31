@@ -12,7 +12,6 @@ using Standard.Os as Os
 ///     line: String = String.new("")
 ///     standard_input().read_line(ref line) else -> e: Optional[Error] { ... }
 StandardInput: structure {
-
     /// Reads the next line and appends it to `into`, as
     /// `BufferedReader.read_line` does: without its newline, `.None` at
     /// the end of the input, `.Some(.InvalidData)` for a line that is not
@@ -34,7 +33,8 @@ StandardInput: structure {
 
     /// A reader over standard input, through the same buffer as
     /// `read_line`, so the two can take turns.
-    reader: function (self) Reader => Reader.over[StandardInputTarget](ref standard_input_target, ref input_table)
+    reader: function (self) Reader =>
+        Reader.over[StandardInputTarget](ref standard_input_target, ref input_table)
 
     /// Whether bytes are read in and waiting, so `read_raw` hands them
     /// out without waiting for input.
@@ -53,10 +53,12 @@ StandardInput: structure {
         flush_standard()
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
         input: ref StandardInputState = ref set_up_input(ref guard.value())
+
         if input.buffer.start < input.buffer.end {
             result = input.read(into)
             return
         }
+
         result = input.source.read_with(into, true)
     }
 }
@@ -65,22 +67,22 @@ StandardInput: structure {
 standard_input: function () StandardInput => StandardInput {}
 
 private {
-
     /// Standard input once it is used: where the bytes come from and the
     /// buffer over it.
     StandardInputState: structure {
         source: InputSource
         buffer: ReadBuffer
 
-        read: function (self, into: UnsafeSlice[Byte]) Result[Int, Error] => self.buffer.read(self.source.reader(), into)
+        read: function (self, into: UnsafeSlice[Byte]) Result[Int, Error] =>
+            self.buffer.read(self.source.reader(), into)
     }
 
     /// `None` until the first read sets it up (`set_up_input`).
-    standard_in: Sync.Mutex[Optional[StandardInputState]] = Sync.Mutex[Optional[StandardInputState]].new(.None)
+    standard_in: Sync.Mutex[Optional[StandardInputState]] =
+        Sync.Mutex[Optional[StandardInputState]].new(.None)
 
     /// The state behind a locked `state`, set up on first use.
     set_up_input: function (state: ref Optional[StandardInputState]) input: ref StandardInputState {
-
         if state.is_none() {
             source: InputSource.new()
             state = .Some(StandardInputState {
@@ -95,12 +97,15 @@ private {
     /// A line from standard input into `into`, under the lock, after
     /// flushing standard output.
     read_input_line: function (into: ref String, lossy: Bool) nothing else error: Optional[Error] {
-
         flush_standard()
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
         input: ref StandardInputState = ref set_up_input(ref guard.value())
 
-        input.buffer.read_line(input.source.reader(), ref into, lossy) else -> line_error: Optional[Error] {
+        input.buffer.read_line(
+            input.source.reader(),
+            ref into,
+            lossy
+        ) else -> line_error: Optional[Error] {
             error = line_error
             fail
         }
@@ -114,16 +119,17 @@ private {
 
     /// `StandardInput.reader()`'s `read`: from the buffer, under the
     /// lock, after flushing standard output.
-    input_read: function (_target: ref StandardInputTarget, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+    input_read: function (
+        _target: ref StandardInputTarget,
+        into: UnsafeSlice[Byte]
+    ) result: Result[Int, Error] {
         flush_standard()
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
         result = set_up_input(ref guard.value()).read(into)
     }
 
     /// `StandardInput.reader()`'s functions.
-    input_table: ReaderTable[StandardInputTarget] {
-        read = ref input_read
-    }
+    input_table: ReaderTable[StandardInputTarget] { read = ref input_read }
 
     /// How many UTF-16 units a console read takes at once.
     CONSOLE_READ_UNITS: Int => 0x200
@@ -131,7 +137,6 @@ private {
     /// Where standard input's bytes come from: the stream as it is, or, for
     /// a Windows console, its UTF-16 converted to UTF-8.
     InputSource: structure {
-
         handle: Os.Handle
         /// A Windows console: read with `Os.read_console`.
         console: Bool
@@ -165,17 +170,22 @@ private {
 
         /// The table's `read`: one system call, or converted console
         /// input.
-        read: function (self, into: UnsafeSlice[Byte]) Result[Int, Error] => self.read_with(into, false)
+        read: function (self, into: UnsafeSlice[Byte]) Result[Int, Error] =>
+            self.read_with(into, false)
 
         /// `read`; when `raw`, a console's Ctrl+Z is a byte, not the end
         /// of the input.
         read_with: function (self, into: UnsafeSlice[Byte], raw: Bool) result: Result[Int, Error] {
-
             if not self.console {
-                got: @bit_native = Os.read(self.handle, ref into.base() as ref unknown, into.get_count() as @bit_native).get() else -> error: Error {
+                got: @bit_native = Os.read(
+                    self.handle,
+                    ref into.base() as ref unknown,
+                    into.get_count() as @bit_native
+                ).get() else -> error: Error {
                     result = .Error(error)
                     return
                 }
+
                 result = .Ok(got as Int)
                 return
             }
@@ -185,6 +195,7 @@ private {
                     result = .Error(error)
                     return
                 }
+
                 if not more {
                     result = .Ok(0)
                     return
@@ -198,7 +209,10 @@ private {
         }
 
         /// The whole pending buffer.
-        pending_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte, @array_len(self.pending))
+        pending_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte,
+            @array_len(self.pending)
+        )
 
         /// Reads units from the console and converts them into the
         /// pending bytes, which may come out empty (a read of only a high
@@ -206,9 +220,12 @@ private {
         /// or Ctrl+Z (`0x1A`) at the start of a line, as C reads it,
         /// unless `raw`.
         read_console: function (self, raw: Bool) more: Bool else error: Error {
-
             units: @array(@bit16, 0x200) {}
-            got: @bit_native = Os.read_console(self.handle, ref @array_at(ref units, 0x0), CONSOLE_READ_UNITS as @bit_native).get() else -> read_error: Error {
+            got: @bit_native = Os.read_console(
+                self.handle,
+                ref @array_at(ref units, 0x0),
+                CONSOLE_READ_UNITS as @bit_native
+            ).get() else -> read_error: Error {
                 error = read_error
                 fail
             }
@@ -217,20 +234,24 @@ private {
             self.end = 0
 
             count: Int = got as Int
+
             if count == 0 {
                 if self.high != 0 {
                     self.high = 0
                     self.add(Scalar.REPLACEMENT)
                 }
+
                 more = self.end > 0
                 return
             }
 
-            whole: UnsafeSlice[Uint16].new(ref @array_at(ref units, 0x0) as ref unknown as ref Uint16, count)
+            whole: UnsafeSlice[Uint16].new(
+                ref @array_at(ref units, 0x0) as ref unknown as ref Uint16,
+                count
+            )
+
             index: Int = 0
-
             loop if index < count {
-
                 unit: Uint16 = whole.get(index)
                 index += 1
 
@@ -275,12 +296,13 @@ private {
 
         /// Appends `scalar` to the pending bytes as UTF-8.
         add: function (self, scalar: Scalar) nothing {
-            self.end += Unicode.encode(scalar, self.pending_view().slice(Range.of(self.end, @array_len(self.pending))))
+            self.end += Unicode.encode(
+                scalar,
+                self.pending_view().slice(Range.of(self.end, @array_len(self.pending)))
+            )
         }
     }
 
     /// `InputSource`'s functions, for `Reader`.
-    input_source_table: ReaderTable[InputSource] {
-        read = ref InputSource.read
-    }
+    input_source_table: ReaderTable[InputSource] { read = ref InputSource.read }
 }

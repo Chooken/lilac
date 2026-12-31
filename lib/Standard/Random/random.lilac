@@ -19,7 +19,6 @@ using Standard.Sync as Sync
 /// A copy of a generator gives the same numbers as the one it was copied
 /// from, so hand one to a function by `ref`.
 Random: structure {
-
     private {
         state: @bit64
 
@@ -31,6 +30,7 @@ Random: structure {
             // some numbers are drawn again.
             loop {
                 high: Uint64, low: Uint64 = self.next().widening_multiply(bound)
+
                 if low >= bound or low >= bound.wrapping_negate() % bound {
                     value = high
                     return
@@ -46,7 +46,9 @@ Random: structure {
         /// than `to`.
         between: function (self, from: Int, to: Int) value: Int {
             distance: Uint64 = to.wrapping_subtract(from).to_uint_wrapping() as Uint64
-            offset: Uint64 = if distance == Uint64.MAX then self.next() else self.below(distance + 1)
+            offset: Uint64 =
+                if distance == Uint64.MAX then self.next()
+                else self.below(distance + 1)
             value = from.wrapping_add(offset.to_int_wrapping())
         }
     }
@@ -78,6 +80,7 @@ Random: structure {
         if range.from == range.to {
             @panic("a random number from an empty range")
         }
+
         value = self.between(range.min(), range.max() - 1)
     }
 
@@ -125,14 +128,17 @@ Random: structure {
     /// Puts the elements of `list` in a random order.
     shuffle[T]: function (self, list: ref List[T]) nothing {
         items: UnsafeSlice[T] = list.get_unsafe_slice()
+
         last: Int = list.get_count() - 1
         loop if last > 0 {
             other: Int = self.between(0, last)
+
             if other != last {
                 held: T = @read(ref items.get(last))
                 @write(ref items.get(last), @read(ref items.get(other)))
                 @write(ref items.get(other), held)
             }
+
             last -= 1
         }
     }
@@ -143,6 +149,7 @@ Random: structure {
         if list.get_count() == 0 {
             fail
         }
+
         item = ref list.read(self.between(0, list.get_count() - 1))
     }
 
@@ -151,9 +158,11 @@ Random: structure {
     int: function (from: Int, to: Int) value: Int {
         guard: Sync.MutexGuard[Optional[Random]] = program_random.lock()
         generator: ref Optional[Random] = ref guard.value()
+
         if generator.is_none() {
             generator = .Some(Random.new())
         }
+
         value = match generator {
             .Some -> random: ref Random => random.between(Int.min(from, to), Int.max(from, to))
         } else 0

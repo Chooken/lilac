@@ -13,20 +13,23 @@ Handle: structure {
     }
 }
 
-take: function (handle: Handle) nothing {
-}
+take: function (handle: Handle) nothing {}
 
 program: function () nothing {
     handle: Handle = Handle { id = 'a' }
     round: @bit32 = 0x0
+
     loop {
         take(handle)
         round = @i_add_32(round, 0x1)
+
         if round == 0x3 {
             break
         }
+
         handle = Handle { id = @i_add_32('a', round) }
     }
+
     print("\n")
 }
 

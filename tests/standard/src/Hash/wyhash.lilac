@@ -6,13 +6,15 @@ using Standard.Testing
 
 ALPHABET: @byte_buffer => "abcdefghijklmnopqrstuvwxyz"
 MIXED: @byte_buffer => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-DIGITS: @byte_buffer => "12345678901234567890123456789012345678901234567890123456789012345678901234567890"
+DIGITS: @byte_buffer =>
+    "12345678901234567890123456789012345678901234567890123456789012345678901234567890"
 
 /// Expects `input` to hash to `expected` with `seed`: whole, and fed to
 /// a hasher cut at every pair of places.
 expect_hash: function (seed: @bit64, input: UnsafeSlice[Byte], expected: @bit64) nothing {
     expect_equal[Uint64](Wyhash.hash(seed, input) as Uint64, expected as Uint64)
     count: Int = input.get_count()
+
     first: Int = 0
     loop if first <= count {
         second: Int = first
@@ -21,12 +23,15 @@ expect_hash: function (seed: @bit64, input: UnsafeSlice[Byte], expected: @bit64)
             hasher.update(input.slice(Range.of(0, first)))
             hasher.update(input.slice(Range.of(first, second)))
             hasher.update(input.slice(Range.of(second, count)))
+
             if hasher.final() != expected {
                 expect_with(false, $"{count} bytes cut at {first} and {second} hash differently")
                 return
             }
+
             second += 1
         }
+
         first += 1
     }
 }
@@ -44,10 +49,12 @@ test "Wyhash matches the reference vectors" {
 test "Wyhash takes inputs of every length" {
     long: String = String.repeat("0123456789", 30)
     bytes: UnsafeSlice[Byte] = long.bytes().unsafe_slice()
+
     length: Int = 0
     loop if length <= 300 {
         piece: UnsafeSlice[Byte] = bytes.slice(Range.of(0, length))
         hasher: Wyhash = Wyhash.new(0x9)
+
         at: Int = 0
         // Seven bytes at a time, an odd size against the 48-byte rounds.
         loop if at < length {
@@ -55,10 +62,13 @@ test "Wyhash takes inputs of every length" {
             hasher.update(piece.slice(Range.of(at, end)))
             at = end
         }
+
         if hasher.final() != Wyhash.hash(0x9, piece) {
             expect_with(false, $"{length} bytes hash differently in pieces")
         }
+
         length += 1
     }
+
     expect(Wyhash.hash(0x0, "abc") != Wyhash.hash(0x1, "abc"))
 }

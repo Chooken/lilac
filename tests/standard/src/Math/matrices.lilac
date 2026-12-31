@@ -16,10 +16,17 @@ test "the one on the right happens first" {
     expect((turn * stretch * Vector2.X).approximately_equals(Vector2.new(0.0, 3.0), 0.0, 0.000001))
     expect((stretch * turn * Vector2.X).approximately_equals(Vector2.new(0.0, 1.0), 0.0, 0.000001))
     shear: Matrix2 = slant * larger
-    expect_text($"{shear} {shear.transposed()} {shear * 2.0} {shear + shear - shear}", "[(2, 0) (2, 4)] [(2, 2) (0, 4)] [(4, 0) (4, 8)] [(2, 0) (2, 4)]")
+    expect_text(
+        $"{shear} {shear.transposed()} {shear * 2.0} {shear + shear - shear}",
+        "[(2, 0) (2, 4)] [(2, 2) (0, 4)] [(4, 0) (4, 8)] [(2, 0) (2, 4)]"
+    )
 
-    moved: Matrix4 = Matrix4.translation(Vector3.new(1.0, 2.0, 3.0)) * Matrix4.scale(Vector3.ONE * 2.0)
-    expect_text($"{moved.transform_point(Vector3.ONE)} {moved.transform_direction(Vector3.ONE)}", "(3, 4, 5) (2, 2, 2)")
+    moved: Matrix4 =
+        Matrix4.translation(Vector3.new(1.0, 2.0, 3.0)) * Matrix4.scale(Vector3.ONE * 2.0)
+    expect_text(
+        $"{moved.transform_point(Vector3.ONE)} {moved.transform_direction(Vector3.ONE)}",
+        "(3, 4, 5) (2, 2, 2)"
+    )
 
     moved *= moved
     expect_text($"{moved.transform_point(Vector3.ONE)}", "(7, 10, 13)")
@@ -45,7 +52,11 @@ test "a product is each column's product" {
         expect_near(moved.x, exact_dot4(rows.x, v), 0.01)
         expect_near(moved.w, exact_dot4(rows.w, v), 0.01)
         expect_equal((a * b).z, a * b.z)
-        expect((a * b).transposed().approximately_equals(b.transposed() * a.transposed(), 0.00001, 0.01))
+        expect((a * b).transposed().approximately_equals(
+            b.transposed() * a.transposed(),
+            0.00001,
+            0.01
+        ))
     })
 }
 
@@ -56,9 +67,17 @@ test "an inverse undoes" {
         three: Matrix3 = any_matrix3(ref from) + Matrix3.IDENTITY * 400.0
         four: Matrix4 = any_matrix4(ref from) + Matrix4.IDENTITY * 600.0
 
-        undoing2: Matrix2 = two.inverse() else { @panic("no inverse") }
-        undoing3: Matrix3 = three.inverse() else { @panic("no inverse") }
-        undoing4: Matrix4 = four.inverse() else { @panic("no inverse") }
+        undoing2: Matrix2 = two.inverse() else {
+            @panic("no inverse")
+        }
+
+        undoing3: Matrix3 = three.inverse() else {
+            @panic("no inverse")
+        }
+
+        undoing4: Matrix4 = four.inverse() else {
+            @panic("no inverse")
+        }
 
         expect((two * undoing2).approximately_equals(Matrix2.IDENTITY, 0.0, 0.000002))
         expect((undoing3 * three).approximately_equals(Matrix3.IDENTITY, 0.0, 0.000002))
@@ -68,12 +87,20 @@ test "an inverse undoes" {
         // Every way to work out a determinant is the same.
         whole: Float32 = four.determinant()
         expect(whole.approximately_equals(four.transposed().determinant(), 0.000001, 0.0))
-        expect(three.to_matrix4().determinant().approximately_equals(three.determinant(), 0.000001, 0.0))
+        expect(three.to_matrix4().determinant().approximately_equals(
+            three.determinant(),
+            0.000001,
+            0.0
+        ))
     })
 }
 
 test "what flattens has no inverse" {
-    three: Matrix3 = Matrix3.new(Vector3.new(1.0, 2.0, 3.0), Vector3.new(4.0, 5.0, 6.0), Vector3.new(7.0, 8.0, 9.0))
+    three: Matrix3 = Matrix3.new(
+        Vector3.new(1.0, 2.0, 3.0),
+        Vector3.new(4.0, 5.0, 6.0),
+        Vector3.new(7.0, 8.0, 9.0)
+    )
     expect_equal(three.determinant(), 0.0)
     expect(is_flat(three))
     expect(not is_flat(Matrix3.IDENTITY))
@@ -86,15 +113,25 @@ test "what flattens has no inverse" {
         @panic($"{undoing}")
     }
 
-    eighth: Matrix3 = Matrix3.scale(Vector3.new(2.0, 4.0, 8.0)).inverse() else { @panic("no inverse") }
-    expect_text($"{eighth} {Matrix3.scale(Vector3.new(2.0, 4.0, -8.0)).determinant()}", "[(0.5, 0, 0) (0, 0.25, 0) (0, 0, 0.125)] -64")
+    eighth: Matrix3 = Matrix3.scale(Vector3.new(2.0, 4.0, 8.0)).inverse() else {
+        @panic("no inverse")
+    }
+
+    expect_text(
+        $"{eighth} {Matrix3.scale(Vector3.new(2.0, 4.0, -8.0)).determinant()}",
+        "[(0.5, 0, 0) (0, 0.25, 0) (0, 0, 0.125)] -64"
+    )
 }
 
 test "a camera looks at its target" {
     eye: Vector3 = Vector3.new(3.0, 4.0, 0.0)
     right: Matrix4 = Matrix4.look_at_right_handed(eye, Vector3.ZERO, Vector3.Y)
     left: Matrix4 = Matrix4.look_at_left_handed(eye, Vector3.ZERO, Vector3.Y)
-    expect(right.transform_point(Vector3.ZERO).approximately_equals(Vector3.Z * -5.0, 0.0, 0.000001))
+    expect(right.transform_point(Vector3.ZERO).approximately_equals(
+        Vector3.Z * -5.0,
+        0.0,
+        0.000001
+    ))
     expect(left.transform_point(Vector3.ZERO).approximately_equals(Vector3.Z * 5.0, 0.0, 0.000001))
     expect(right.transform_point(eye).length() < 0.000001)
 
@@ -112,15 +149,27 @@ test "a camera looks at its target" {
 
 test "a lens puts things on the screen" {
     lens: Matrix4 = Matrix4.perspective_right_handed(Float32.PI / 2.0, 2.0, 1.0, 100.0)
-    expect(seen_at(lens, Vector3.new(0.0, 0.0, -1.0)).approximately_equals(Vector3.ZERO, 0.0, 0.000001))
-    expect(seen_at(lens, Vector3.new(200.0, 100.0, -100.0)).approximately_equals(Vector3.ONE, 0.0, 0.000001))
+    expect(seen_at(lens, Vector3.new(0.0, 0.0, -1.0)).approximately_equals(
+        Vector3.ZERO,
+        0.0,
+        0.000001
+    ))
+    expect(seen_at(lens, Vector3.new(200.0, 100.0, -100.0)).approximately_equals(
+        Vector3.ONE,
+        0.0,
+        0.000001
+    ))
 
     if lens.project_point(Vector3.Z) -> place: Vector3 {
         @panic($"behind the camera, yet at {place}")
     }
 
     left: Matrix4 = Matrix4.perspective_left_handed(Float32.PI / 2.0, 2.0, 1.0, 100.0)
-    expect(seen_at(left, Vector3.new(200.0, -100.0, 100.0)).approximately_equals(Vector3.new(1.0, -1.0, 1.0), 0.0, 0.000001))
+    expect(seen_at(left, Vector3.new(200.0, -100.0, 100.0)).approximately_equals(
+        Vector3.new(1.0, -1.0, 1.0),
+        0.0,
+        0.000001
+    ))
 
     reversed: Matrix4 = Matrix4.perspective_left_handed(Float32.PI / 2.0, 2.0, 100.0, 1.0)
     expect_near(seen_at(reversed, Vector3.Z).z, 1.0, 0.000001)
@@ -129,12 +178,30 @@ test "a lens puts things on the screen" {
 
 test "a flat lens takes corners to corners" {
     // `y` down, as pixels have it.
-    lens: Matrix4 = Matrix4.orthographic_left_handed(Vector2.new(0.0, 600.0), Vector2.new(800.0, 0.0), 0.0, 10.0)
-    expect(seen_at(lens, Vector3.ZERO).approximately_equals(Vector3.new(-1.0, 1.0, 0.0), 0.0, 0.000001))
-    expect(seen_at(lens, Vector3.new(800.0, 600.0, 10.0)).approximately_equals(Vector3.new(1.0, -1.0, 1.0), 0.0, 0.000001))
+    lens: Matrix4 = Matrix4.orthographic_left_handed(
+        Vector2.new(0.0, 600.0),
+        Vector2.new(800.0, 0.0),
+        0.0,
+        10.0
+    )
+
+    expect(seen_at(lens, Vector3.ZERO).approximately_equals(
+        Vector3.new(-1.0, 1.0, 0.0),
+        0.0,
+        0.000001
+    ))
+    expect(seen_at(lens, Vector3.new(800.0, 600.0, 10.0)).approximately_equals(
+        Vector3.new(1.0, -1.0, 1.0),
+        0.0,
+        0.000001
+    ))
 
     right: Matrix4 = Matrix4.orthographic_right_handed(-Vector2.ONE, Vector2.ONE, 2.0, 4.0)
-    expect(seen_at(right, Vector3.new(0.5, 0.5, -3.0)).approximately_equals(Vector3.ONE * 0.5, 0.0, 0.000001))
+    expect(seen_at(right, Vector3.new(0.5, 0.5, -3.0)).approximately_equals(
+        Vector3.ONE * 0.5,
+        0.0,
+        0.000001
+    ))
 }
 
 private {
@@ -151,6 +218,8 @@ private {
     }
 
     seen_at: function (lens: readonly Matrix4, point: Vector3) place: Vector3 {
-        place = lens.project_point(point) else { @panic("behind the camera") }
+        place = lens.project_point(point) else {
+            @panic("behind the camera")
+        }
     }
 }

@@ -1,5 +1,4 @@
 Bool: structure {
-
     private {
         data: @bit8
     }

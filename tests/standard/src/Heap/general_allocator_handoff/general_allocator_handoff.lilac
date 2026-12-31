@@ -26,17 +26,25 @@ FreeJob: structure {
 
 test "blocks freed on another thread come back" {
     heap: GeneralAllocator = GeneralAllocator.new()
+
     if true {
         sender: Sync.Sender[Uint], receiver: Sync.Receiver[Uint] = Sync.Channel[Uint].bounded(256)
-        thread: Thread[FreeJob] = Thread[FreeJob].start(FreeJob { allocator = heap.allocator(), blocks = receiver, freed = 0 })
+        thread: Thread[FreeJob] = Thread[FreeJob].start(FreeJob {
+            allocator = heap.allocator()
+            blocks = receiver
+            freed = 0
+        })
+
         i: Int = 0
         loop if i < COUNT {
             sender.send(@ptr_to_address(heap.allocate_raw(SIZE, 8)) as Uint)
             i += 1
         }
+
         sender.close()
         expect_equal[Int](thread.join().freed, COUNT)
     }
+
     expect_equal[Int](heap.get_used(), 0)
     // 12.8 million bytes went through, never much alive at once.
     expect_with(heap.get_capacity() < 1000000, $"{heap.get_capacity()} bytes mapped")

@@ -6,7 +6,6 @@
 /// reads through the string on every access, panicking once the string
 /// has shrunk below it. Walk it with `loop if view.next() -> b { … }`.
 StringByteView: scoped structure {
-
     private {
         string: readonly String
         front: Int
@@ -16,9 +15,13 @@ StringByteView: scoped structure {
         /// string no longer reaches it.
         bytes: function (self: readonly StringByteView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
+
             if self.back > whole.get_count() {
-                @check_failed($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
+                @check_failed(
+                    $"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left."
+                )
             }
+
             slice = whole.slice(Range.of(0, self.back))
         }
     }
@@ -40,7 +43,6 @@ StringByteView: scoped structure {
 
     /// Byte `index` of the view; panics unless `0 <= index < count`.
     get: function (self: readonly StringByteView, index: Int) value: Byte {
-
         if index < 0 or index >= self.get_count() {
             @check_failed($"Tried to get byte {index} when the view only has {self.get_count()}.")
         }
@@ -51,7 +53,6 @@ StringByteView: scoped structure {
     /// The view of this view's bytes `range` covers; panics unless it lies
     /// inside this one. The bytes need not be whole scalars.
     view: function (self: readonly StringByteView, range: Range) view: StringByteView {
-
         if range.min() < 0 or range.max() > self.get_count() {
             @check_failed($"Tried to view {range} when the view only has {self.get_count()} bytes.")
         }
@@ -66,7 +67,6 @@ StringByteView: scoped structure {
     /// The first byte, which the view then leaves behind; fails when the
     /// view is empty.
     next: function (self) value: Byte else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -78,7 +78,6 @@ StringByteView: scoped structure {
     /// The last byte, which the view then leaves behind; fails when the
     /// view is empty.
     next_back: function (self) value: Byte else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -89,7 +88,6 @@ StringByteView: scoped structure {
 
     /// The first byte; fails when the view is empty.
     first: function (self: readonly StringByteView) value: Byte else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -99,7 +97,6 @@ StringByteView: scoped structure {
 
     /// The last byte; fails when the view is empty.
     last: function (self: readonly StringByteView) value: Byte else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -123,9 +120,7 @@ StringByteView: scoped structure {
         out.write_bytes("[")
 
         index: Int = 0
-
         loop if index < self.get_count() {
-
             if index != 0 {
                 out.write_bytes(", ")
             }
@@ -144,7 +139,6 @@ StringByteView: scoped structure {
 /// once an edit leaves it outside the text or inside a scalar. Walk it
 /// with `loop if view.next() -> s { … }`.
 StringScalarView: scoped structure {
-
     private {
         string: readonly String
         /// Byte offsets, each at the start of a scalar or the end.
@@ -155,9 +149,13 @@ StringScalarView: scoped structure {
         /// string no longer reaches it.
         bytes: function (self: readonly StringScalarView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
+
             if self.back > whole.get_count() {
-                @check_failed($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
+                @check_failed(
+                    $"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left."
+                )
             }
+
             slice = whole.slice(Range.of(0, self.back))
         }
 
@@ -165,12 +163,21 @@ StringScalarView: scoped structure {
         /// panics when `at` no longer starts one, so an edit that moved
         /// the scalars never reads a broken one.
         scalar_at: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Scalar, length: Int {
-            value: Uint32, count: Int = Unicode.decode(bytes, at) else -> _length: Int, _kind: Unicode.Utf8ErrorKind {
-                @check_failed($"The string changed while a view read it: byte {at} no longer starts a scalar.")
+            value: Uint32, count: Int = Unicode.decode(
+                bytes,
+                at
+            ) else -> _length: Int, _kind: Unicode.Utf8ErrorKind {
+                @check_failed(
+                    $"The string changed while a view read it: byte {at} no longer starts a scalar."
+                )
             }
+
             found: Scalar.from(value) else {
-                @check_failed($"The string changed while a view read it: byte {at} no longer starts a scalar.")
+                @check_failed(
+                    $"The string changed while a view read it: byte {at} no longer starts a scalar."
+                )
             }
+
             scalar = found
             length = count
         }
@@ -181,14 +188,24 @@ StringScalarView: scoped structure {
         /// Where the last scalar starts: `back` stepped back over at most
         /// three continuation bytes, never past `front`. One that does not
         /// end at `back` panics.
-        start_before: function (self: readonly StringScalarView, bytes: UnsafeSlice[Byte]) start: Int {
+        start_before: function (
+            self: readonly StringScalarView,
+            bytes: UnsafeSlice[Byte]
+        ) start: Int {
             start = self.back - 1
-            loop if start > self.front and self.back - start < 4 and is_continuation(bytes.get(start)) {
+
+            loop if start > self.front
+                    and self.back - start < 4
+                    and is_continuation(bytes.get(start)) {
                 start -= 1
             }
+
             _scalar: Scalar, length: Int = scalar_at(bytes, start)
+
             if start + length != self.back {
-                @check_failed($"The string changed while a view read it: byte {self.back} no longer ends a scalar.")
+                @check_failed(
+                    $"The string changed while a view read it: byte {self.back} no longer ends a scalar."
+                )
             }
         }
     }
@@ -206,11 +223,13 @@ StringScalarView: scoped structure {
     get_count: function (self: readonly StringScalarView) count: Int {
         bytes: UnsafeSlice[Byte] = self.bytes()
         count = 0
+
         at: Int = self.front
         loop if at < self.back {
             if not is_continuation(bytes.get(at)) {
                 count += 1
             }
+
             at += 1
         }
     }
@@ -221,7 +240,6 @@ StringScalarView: scoped structure {
     /// The first scalar, which the view then leaves behind; fails when the
     /// view is empty.
     next: function (self) value: Scalar else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -243,7 +261,6 @@ StringScalarView: scoped structure {
     /// The last scalar, which the view then leaves behind; fails when the
     /// view is empty.
     next_back: function (self) value: Scalar else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -257,7 +274,6 @@ StringScalarView: scoped structure {
 
     /// The first scalar; fails when the view is empty.
     first: function (self: readonly StringScalarView) value: Scalar else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -268,7 +284,6 @@ StringScalarView: scoped structure {
 
     /// The last scalar; fails when the view is empty.
     last: function (self: readonly StringScalarView) value: Scalar else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -294,7 +309,6 @@ StringScalarView: scoped structure {
 /// every step, panicking once an edit leaves it outside the text or
 /// inside a scalar. Walk it with `loop if view.next() -> c { … }`.
 StringCharacterView: scoped structure {
-
     private {
         string: readonly String
         /// Byte offsets, each at the start of a character or the end.
@@ -305,15 +319,25 @@ StringCharacterView: scoped structure {
         /// string no longer reaches it or its ends fall inside a scalar.
         bytes: function (self: readonly StringCharacterView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
+
             if self.back > whole.get_count() {
-                @check_failed($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
+                @check_failed(
+                    $"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left."
+                )
             }
+
             if self.front < self.back and is_continuation(whole.get(self.front)) {
-                @check_failed($"The string changed while a view read it: byte {self.front} no longer starts a scalar.")
+                @check_failed(
+                    $"The string changed while a view read it: byte {self.front} no longer starts a scalar."
+                )
             }
+
             if self.back < whole.get_count() and is_continuation(whole.get(self.back)) {
-                @check_failed($"The string changed while a view read it: byte {self.back} no longer ends a scalar.")
+                @check_failed(
+                    $"The string changed while a view read it: byte {self.back} no longer ends a scalar."
+                )
             }
+
             slice = whole.slice(Range.of(0, self.back))
         }
 
@@ -321,7 +345,10 @@ StringCharacterView: scoped structure {
         is_continuation: function (byte: Byte) Bool => byte >= 0x80 and byte < 0xC0
 
         /// Where the last character starts, never before `front`.
-        start_before: function (self: readonly StringCharacterView, bytes: UnsafeSlice[Byte]) start: Int {
+        start_before: function (
+            self: readonly StringCharacterView,
+            bytes: UnsafeSlice[Byte]
+        ) start: Int {
             start = Unicode.previous_grapheme_boundary(bytes, self.back).max(self.front)
         }
 
@@ -351,7 +378,6 @@ StringCharacterView: scoped structure {
     /// The first character, which the view then leaves behind; fails when
     /// the view is empty.
     next: function (self) value: Character else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -365,7 +391,6 @@ StringCharacterView: scoped structure {
     /// The last character, which the view then leaves behind; fails when
     /// the view is empty.
     next_back: function (self) value: Character else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -378,7 +403,6 @@ StringCharacterView: scoped structure {
 
     /// The first character; fails when the view is empty.
     first: function (self: readonly StringCharacterView) value: Character else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -389,7 +413,6 @@ StringCharacterView: scoped structure {
 
     /// The last character; fails when the view is empty.
     last: function (self: readonly StringCharacterView) value: Character else nothing {
-
         if self.front >= self.back {
             fail
         }
@@ -419,7 +442,6 @@ StringCharacterView: scoped structure {
 ///         units.add(unit)
 ///     }
 StringUtf16View: scoped structure {
-
     private {
         scalars: StringScalarView
 
@@ -434,10 +456,9 @@ StringUtf16View: scoped structure {
 
     /// How many units are left. It walks them.
     get_count: function (self: readonly StringUtf16View) count: Int {
-
         count = if self.low == 0 then 0 else 1
-        rest: StringScalarView = self.scalars
 
+        rest: StringScalarView = self.scalars
         loop if rest.next() -> scalar: Scalar {
             count += Unicode.utf16_length(scalar)
         }
@@ -446,7 +467,6 @@ StringUtf16View: scoped structure {
     /// The first unit, which the view then leaves behind; fails when none are
     /// left.
     next: function (self) unit: Uint16 else nothing {
-
         if self.low != 0 {
             unit = self.low
             self.low = 0
@@ -456,7 +476,10 @@ StringUtf16View: scoped structure {
         scalar: Scalar = self.scalars.next() else fail
 
         units: @array(Uint16, 2) {}
-        length: Int = Unicode.encode_utf16(scalar, UnsafeSlice[Uint16].new(ref @array_at(ref units, 0x0), 2))
+        length: Int = Unicode.encode_utf16(
+            scalar,
+            UnsafeSlice[Uint16].new(ref @array_at(ref units, 0x0), 2)
+        )
         unit = @array_at(ref units, 0x0)
 
         if length == 2 {

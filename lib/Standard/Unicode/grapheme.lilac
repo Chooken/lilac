@@ -12,7 +12,6 @@
 /// `START` and give it every scalar in order (`step`); it works a chunk
 /// at a time, so it counts characters of text it never holds whole.
 GraphemeState: structure {
-
     private {
         /// The previous scalar's property byte; `NONE` before the first.
         previous: @bit8
@@ -28,10 +27,13 @@ GraphemeState: structure {
         /// `step` for a scalar whose property byte is `property`.
         step_property: function (self, property: @bit8) starts: @bit8 {
             starts = 0x1
+
             if self.previous != NONE {
                 decision: @bit8 = pairwise(self.previous, property)
+
                 if decision == UNDECIDED {
                     decision = BREAK
+
                     if self.conjunct == 0x1 and conjunct_of(property) == CONSONANT {
                         // GB9c: Linker Extend* × Consonant.
                         decision = JOIN
@@ -43,14 +45,17 @@ GraphemeState: structure {
                         decision = JOIN
                     }
                 }
+
                 starts = decision == BREAK
             }
+
             self.advance(property)
         }
 
         /// Moves past a scalar whose property byte is `property`.
         advance: function (self, property: @bit8) nothing {
             kind: @bit8 = class_of(property)
+
             if is_pictographic(property) {
                 self.emoji = 0x1
             } else if self.emoji == 0x1 and kind == EXTEND {
@@ -60,17 +65,22 @@ GraphemeState: structure {
             } else {
                 self.emoji = 0x0
             }
+
             conjunct: @bit8 = conjunct_of(property)
+
             if conjunct == LINKER or (self.conjunct == 0x1 and conjunct == CONJUNCT_EXTEND) {
                 self.conjunct = 0x1
             } else {
                 self.conjunct = 0x0
             }
-            if kind == REGIONAL and not (class_of(self.previous) == REGIONAL and self.regional == 0x1) {
+
+            if kind == REGIONAL
+                    and not (class_of(self.previous) == REGIONAL and self.regional == 0x1) {
                 self.regional = 0x1
             } else {
                 self.regional = 0x0
             }
+
             self.previous = property
         }
 
@@ -94,7 +104,8 @@ GraphemeState: structure {
 
     /// Whether `scalar`, the next scalar of the text, starts a character
     /// (the first one always does); then moves past it.
-    step: function (self, scalar: Scalar) Bool => self.step_property(grapheme_property(scalar.value()))
+    step: function (self, scalar: Scalar) Bool =>
+        self.step_property(grapheme_property(scalar.value()))
 }
 
 /// Whether a character boundary falls at byte `at` of `bytes`, which must
@@ -102,7 +113,6 @@ GraphemeState: structure {
 /// are boundaries. It looks back as far as the rules need: a run of
 /// regional indicators, an emoji sequence or an Indic conjunct.
 is_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) boundary: Bool {
-
     boundary = true
 
     if at == 0 or at == bytes.get_count() {
@@ -127,7 +137,10 @@ is_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) boundary: Boo
     if conjunct_of(after) == CONSONANT and ends_linker(bytes, start) {
         // GB9c.
         boundary = false
-    } else if is_pictographic(after) and class_of(before) == ZWJ and ends_pictographic(bytes, start) {
+    } else if is_pictographic(after) and class_of(before) == ZWJ and ends_pictographic(
+        bytes,
+        start
+    ) {
         // GB11.
         boundary = false
     } else if class_of(before) == REGIONAL and class_of(after) == REGIONAL {
@@ -149,10 +162,13 @@ next_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) end: Int {
 /// it is 0.
 previous_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) start: Int {
     start = at
+
     if start == 0 {
         return
     }
+
     start = scalar_start(bytes, start)
+
     loop if not is_grapheme_boundary(bytes, start) {
         start = scalar_start(bytes, start)
     }
@@ -164,7 +180,6 @@ previous_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) start: 
 /// fewer than `count` only at the end. Text that is ASCII without a CR
 /// goes a word at a time, since each such byte is one character.
 skip_graphemes: function (bytes: UnsafeSlice[Byte], from: Int, count: Int) at: Int, skipped: Int {
-
     state: GraphemeState = GraphemeState.START
     total: Int = bytes.get_count()
     at = from
@@ -174,8 +189,11 @@ skip_graphemes: function (bytes: UnsafeSlice[Byte], from: Int, count: Int) at: I
     simple: @bit8 = 0x1
 
     loop if at < total {
-
-        if simple == 0x1 and count - skipped >= WORD and at + WORD <= total and word_aligned(bytes, at) and word_is_simple(bytes, at) {
+        if simple == 0x1
+                and count - skipped >= WORD
+                and at + WORD <= total
+                and word_aligned(bytes, at)
+                and word_is_simple(bytes, at) {
             skipped += WORD
             at += WORD
             state.advance_ascii(bytes.get(at - 1))
@@ -188,6 +206,7 @@ skip_graphemes: function (bytes: UnsafeSlice[Byte], from: Int, count: Int) at: I
             if skipped == count {
                 return
             }
+
             skipped += 1
         }
 
@@ -244,7 +263,8 @@ private {
 
     is_pictographic: function (property: @bit8) @bit8 => @bit_and_8(property, 0x10) != 0x0
 
-    conjunct_of: function (property: @bit8) @bit8 => @bit_and_8(@bit_shift_right_u_8(property, 0x5), 0x3)
+    conjunct_of: function (property: @bit8) @bit8 =>
+        @bit_and_8(@bit_shift_right_u_8(property, 0x5), 0x3)
 
     is_control: function (kind: @bit8) @bit8 => kind == CR or kind == LF or kind == CONTROL
 
@@ -255,13 +275,16 @@ private {
         a: @bit8 = class_of(before)
         b: @bit8 = class_of(after)
         decision = UNDECIDED
+
         if a == CR and b == LF {
             // GB3.
             decision = JOIN
         } else if is_control(a) or is_control(b) {
             // GB4, GB5.
             decision = BREAK
-        } else if a == HANGUL_L and (b == HANGUL_L or b == HANGUL_V or b == HANGUL_LV or b == HANGUL_LVT) {
+        } else if a == HANGUL_L and (
+            b == HANGUL_L or b == HANGUL_V or b == HANGUL_LV or b == HANGUL_LVT
+        ) {
             // GB6.
             decision = JOIN
         } else if (a == HANGUL_LV or a == HANGUL_V) and (b == HANGUL_V or b == HANGUL_T) {
@@ -285,6 +308,7 @@ private {
     /// Where the scalar ending at byte `at` (above 0) starts.
     scalar_start: function (bytes: UnsafeSlice[Byte], at: Int) start: Int {
         start = at - 1
+
         loop if start > 0 and bytes.get(start) >= 0x80 and bytes.get(start) < 0xC0 {
             start -= 1
         }
@@ -294,16 +318,20 @@ private {
     /// Linker Extend* (InCB), GB9c's left side.
     ends_linker: function (bytes: UnsafeSlice[Byte], start: Int) found: @bit8 {
         at: Int = start
+
         loop {
             conjunct: @bit8 = conjunct_of(property_at(bytes, at))
+
             if conjunct == LINKER {
                 found = 0x1
                 return
             }
+
             if conjunct != CONJUNCT_EXTEND or at == 0 {
                 found = 0x0
                 return
             }
+
             at = scalar_start(bytes, at)
         }
     }
@@ -312,17 +340,21 @@ private {
     /// ExtPict Extend*, GB11's left side.
     ends_pictographic: function (bytes: UnsafeSlice[Byte], start: Int) found: @bit8 {
         at: Int = start
+
         loop {
             if at == 0 {
                 found = 0x0
                 return
             }
+
             at = scalar_start(bytes, at)
             property: @bit8 = property_at(bytes, at)
+
             if is_pictographic(property) {
                 found = 0x1
                 return
             }
+
             if class_of(property) != EXTEND {
                 found = 0x0
                 return
@@ -334,12 +366,15 @@ private {
     /// starting at `start`, it included.
     regionals_ending: function (bytes: UnsafeSlice[Byte], start: Int) count: Int {
         count = 0
+
         at: Int = start
         loop if class_of(property_at(bytes, at)) == REGIONAL {
             count += 1
+
             if at == 0 {
                 return
             }
+
             at = scalar_start(bytes, at)
         }
     }
@@ -349,7 +384,10 @@ private {
     word_is_simple: function (bytes: UnsafeSlice[Byte], at: Int) simple: @bit8 {
         word: @bit_native = ref bytes.get(at) as ref unknown as ref @bit_native
         crs: @bit_native = @bit_xor_native(word, @i_mul_native(LOW_BITS, 0xD))
-        zero: @bit_native = @bit_and_native(@bit_and_native(@i_sub_native(crs, LOW_BITS), @bit_not_native(crs)), HIGH_BITS)
+        zero: @bit_native = @bit_and_native(
+            @bit_and_native(@i_sub_native(crs, LOW_BITS), @bit_not_native(crs)),
+            HIGH_BITS
+        )
         simple = @bit_or_native(@bit_and_native(word, HIGH_BITS), zero) == 0x0
     }
 }

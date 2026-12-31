@@ -22,8 +22,7 @@ Outer: structure {
     }
 }
 
-take: function (v: Inner) nothing {
-}
+take: function (v: Inner) nothing {}
 
 early: function () nothing {
     k: Inner = Inner { c = 'r' }
@@ -38,6 +37,7 @@ program: function () nothing {
         early()
         print("|")
     }
+
     print("\n")
 }
 

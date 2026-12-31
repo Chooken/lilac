@@ -31,33 +31,88 @@ Control: structure {
         if self.empty or not out.terminal_support().control {
             return
         }
+
         out.write_bytes("\x1B")
+
         if self.csi {
             out.write_bytes("[")
+
             if self.private_mode {
                 out.write_bytes("?")
             }
+
             if self.count > 0 as Int {
                 out.write(self.first)
             }
+
             if self.count > 1 as Int {
                 out.write_bytes(";")
                 out.write(self.second)
             }
         }
+
         final: @bit8 = self.final
         out.write_bytes(@byte_buffer_from(ref final, 0x1))
     }
 
     private {
-        sequence: function (final: @bit32) Control => Control { csi = true, private_mode = false, count = 0, first = 0, second = 0, final = @truncate(final), empty = false }
-        one: function (value: Int, final: @bit32) Control => Control { csi = true, private_mode = false, count = 1, first = value, second = 0, final = @truncate(final), empty = false }
-        two: function (first: Int, second: Int, final: @bit32) Control => Control { csi = true, private_mode = false, count = 2, first = first, second = second, final = @truncate(final), empty = false }
-        mode: function (value: Int, final: @bit32) Control => Control { csi = true, private_mode = true, count = 1, first = value, second = 0, final = @truncate(final), empty = false }
-        escape: function (final: @bit32) Control => Control { csi = false, private_mode = false, count = 0, first = 0, second = 0, final = @truncate(final), empty = false }
+        sequence: function (final: @bit32) Control => Control {
+            csi = true
+            private_mode = false
+            count = 0
+            first = 0
+            second = 0
+            final = @truncate(final)
+            empty = false
+        }
+        one: function (value: Int, final: @bit32) Control => Control {
+            csi = true
+            private_mode = false
+            count = 1
+            first = value
+            second = 0
+            final = @truncate(final)
+            empty = false
+        }
+        two: function (first: Int, second: Int, final: @bit32) Control => Control {
+            csi = true
+            private_mode = false
+            count = 2
+            first = first
+            second = second
+            final = @truncate(final)
+            empty = false
+        }
+        mode: function (value: Int, final: @bit32) Control => Control {
+            csi = true
+            private_mode = true
+            count = 1
+            first = value
+            second = 0
+            final = @truncate(final)
+            empty = false
+        }
+        escape: function (final: @bit32) Control => Control {
+            csi = false
+            private_mode = false
+            count = 0
+            first = 0
+            second = 0
+            final = @truncate(final)
+            empty = false
+        }
+
         /// A move by `n`: nothing when `n` is 0, since `ESC [ 0A` moves
         /// one line on some terminals.
-        move: function (n: Int, final: @bit32) Control => Control { csi = true, private_mode = false, count = 1, first = n, second = 0, final = @truncate(final), empty = n <= 0 as Int }
+        move: function (n: Int, final: @bit32) Control => Control {
+            csi = true
+            private_mode = false
+            count = 1
+            first = n
+            second = 0
+            final = @truncate(final)
+            empty = n <= 0 as Int
+        }
     }
 }
 
@@ -66,14 +121,19 @@ Control: structure {
 Cursor: structure {
     /// To `row` and `column`.
     to: function (row: Int, column: Int) Control => Control.two(row, column, 'H')
+
     /// `n` rows up, stopping at the top.
     up: function (n: Int) Control => Control.move(n, 'A')
+
     /// `n` rows down, stopping at the bottom.
     down: function (n: Int) Control => Control.move(n, 'B')
+
     /// `n` columns right, stopping at the edge.
     right: function (n: Int) Control => Control.move(n, 'C')
+
     /// `n` columns left, stopping at the edge.
     left: function (n: Int) Control => Control.move(n, 'D')
+
     /// To `column` of its row.
     to_column: function (column: Int) Control => Control.one(column, 'G')
 

@@ -47,7 +47,10 @@ exercise: function (allocator: Allocator, base: @bit32) nothing {
     shrunk: UnsafeSlice[@bit8] = allocator.unsafe_reallocate[@bit8](grown, 1)
     regrown: UnsafeSlice[@bit8] = allocator.unsafe_reallocate[@bit8](shrunk, 0x40)
     check(@load_u8(ref regrown.base(), 0x0) == 0x2A, @i_add_32(base, 0x5))
-    check(@load_u8(ref regrown.base(), 0x1F) == 0x0 and @load_u8(ref regrown.base(), 0x20) == 0x0, @i_add_32(base, 0x6))
+    check(
+        @load_u8(ref regrown.base(), 0x1F) == 0x0 and @load_u8(ref regrown.base(), 0x20) == 0x0,
+        @i_add_32(base, 0x6)
+    )
     allocator.unsafe_deallocate[@bit8](regrown)
 
     // A zero size is an aligned address that takes nothing.
@@ -64,6 +67,7 @@ exercise: function (allocator: Allocator, base: @bit32) nothing {
     check(counted.value == 0x7, @i_add_32(base, 0x9))
     allocator.unsafe_destroy[Counted](ref counted)
     check(drops == before + 1, @i_add_32(base, 0xA))
+
     kept: ref Counted = ref allocator.unsafe_create[Counted](Counted { value = 0x8 })
     moved: Counted = @read(ref kept)
     allocator.unsafe_free[Counted](ref kept)

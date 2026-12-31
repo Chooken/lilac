@@ -39,7 +39,6 @@ using Standard.Os as Os
 /// Dropping it joins it. A panic that nobody asked about is then written to
 /// standard error, as one that ends the program is.
 ContainedThread[T]: structure {
-
     private {
         /// The addresses of its `JobBlock` and its `Containment`.
         block: @bit_native
@@ -92,7 +91,6 @@ ContainedThread[T]: structure {
         job: T,
         options: ThreadOptions
     ) thread: ContainedThread[T] else why: Os.Error {
-
         leave_memory(0x0, false)
         memory: @bit_native = make_memory()
 
@@ -106,7 +104,6 @@ ContainedThread[T]: structure {
     /// Waits for the thread and those it started, and hands its job back; fails,
     /// saying what happened, when one of them panicked.
     join: function (self: ContainedThread[T]) job: T else panic: PanicReport {
-
         @discard(self)
         has_job: Bool = join_job(self.block)
 
@@ -130,7 +127,6 @@ ContainedThread[T]: structure {
     is_finished: function (self: readonly ContainedThread[T]) Bool => has_finished(self.block)
 
     @on_drop: function (self) nothing {
-
         has_job: Bool = join_job(self.block)
         leave_memory(self.memory, not has_job)
 
@@ -148,7 +144,6 @@ ContainedThread[T]: structure {
 /// The panic that ended a [ContainedThread]. As a format it is what a panic that
 /// ends the program writes.
 PanicReport: structure {
-
     /// The name of the thread that panicked, which may be one that the contained
     /// thread started.
     thread: ThreadName
@@ -161,7 +156,6 @@ PanicReport: structure {
     trace: String
 
     @format: function (self: readonly PanicReport, out: ref Formatter) nothing {
-
         if self.thread.is_empty() {
             out.write("panic: ")
         } else {
@@ -172,10 +166,8 @@ PanicReport: structure {
     }
 
     private {
-
         /// What the panic of `containment` wrote, which is then free.
         take: function (containment: @bit_native) report: PanicReport {
-
             address: @bit_native = containment_at(containment).report
 
             if address == 0x0 {
@@ -197,7 +189,10 @@ PanicReport: structure {
             hold(address, ref leave_report, .Work)
             written: ref ReportText = ref report_at(address)
             message: UnsafeSlice[Byte] = written.text().slice(Range.of(0, written.message_size))
-            trace: UnsafeSlice[Byte] = written.text().slice(Range.of(written.message_size, written.size))
+            trace: UnsafeSlice[Byte] = written.text().slice(Range.of(
+                written.message_size,
+                written.size
+            ))
 
             // What is said of a panic in a panic's own message ends its line.
             if message.get_count() > 0 and message.get(message.get_count() - 1) == 10 {
@@ -217,7 +212,6 @@ PanicReport: structure {
 }
 
 private {
-
     /// Starts a contained thread that works in `memory`, made for it, or for 0 in
     /// what this thread works in.
     start_contained[T]: function (
@@ -225,9 +219,10 @@ private {
         options: ThreadOptions,
         memory: @bit_native
     ) thread: ContainedThread[T] else why: Os.Error {
-
         if @is_scoped(T) {
-            @compile_error("a `ContainedThread` may outlive what its job borrows, so its job cannot be a scoped structure")
+            @compile_error(
+                "a `ContainedThread` may outlive what its job borrows, so its job cannot be a scoped structure"
+            )
         }
 
         allocator: Heap.Allocator = Heap.get_default_allocator()

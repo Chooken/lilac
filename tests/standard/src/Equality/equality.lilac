@@ -46,7 +46,7 @@ long: function (tail: String) text: String {
     text.add(tail)
 }
 
-name: function (tail: String, number: Int) Name => Name { text = long(tail) number = number }
+name: function (tail: String, number: Int) Name => Name { text = long(tail), number = number }
 
 deep: function (tail: String, note: Int) value: Deep {
     value = Deep {
@@ -55,8 +55,9 @@ deep: function (tail: String, note: Int) value: Deep {
         other = .Some(name(tail, 3))
         pairs = @array(Number, 3) {}
     }
-    @array_at(ref value.pairs, 0) = Number { value = 4 note = note }
-    @array_at(ref value.pairs, 2) = Number { value = 5 note = note + 1 }
+
+    @array_at(ref value.pairs, 0) = Number { value = 4, note = note }
+    @array_at(ref value.pairs, 2) = Number { value = 5, note = note + 1 }
 }
 
 test "a structure with text in it compares the text" {
@@ -71,9 +72,11 @@ test "every depth counts: a field, a payload, an element" {
     Testing.expect(deep("x", 0) == deep("x", 9))
     Testing.expect(deep("x", 0) != deep("y", 0))
     changed: Deep = deep("x", 0)
+
     @array_at(ref changed.pairs, 2).value = 6
     Testing.expect(changed != deep("x", 0))
     emptied: Deep = deep("x", 0)
+
     emptied.other = .None
     Testing.expect(emptied != deep("x", 0))
     Testing.expect(@array_at(ref changed.pairs, 0) == @array_at(ref emptied.pairs, 0))
@@ -89,8 +92,12 @@ test "an either compares its variant, then the payload it holds" {
     Testing.expect(a != b and b == .Count(1) and b != .Count(2))
     Testing.expect(b != .Nothing)
     none: Choice = .Nothing
+
     Testing.expect(none == .Nothing)
-    Testing.expect((.Pair(Raw { value = 1 note = 2 }) as Choice) == .Pair(Raw { value = 1 note = 3 }))
+    Testing.expect((.Pair(Raw { value = 1, note = 2 }) as Choice) == .Pair(Raw {
+        value = 1
+        note = 3
+    }))
 }
 
 test "an optional, a result and a list compare what they hold" {
@@ -143,6 +150,7 @@ test "`@compares_bits` says which types hold no `@eql`" {
 Player: structure {
     name: String
     team: Int
+
     hash: function (self: readonly Player) result: @bit64 {
         result = Hash.mix(Hash.hash_of[String](self.name), Hash.hash_of[Int](self.team))
     }
@@ -157,13 +165,13 @@ Tagged: structure {
 
 test "a map finds a key by what `==` says" {
     scores: Map[Player, Int] = Map[Player, Int].new()
-    scores.add(Player { name = long("x") team = 1 }, 10)
-    Testing.expect(scores.contains(Player { name = long("x") team = 1 }))
-    Testing.expect(not scores.contains(Player { name = long("x") team = 2 }))
+    scores.add(Player { name = long("x"), team = 1 }, 10)
+    Testing.expect(scores.contains(Player { name = long("x"), team = 1 }))
+    Testing.expect(not scores.contains(Player { name = long("x"), team = 2 }))
 
     tags: Map[Tagged, Int] = Map[Tagged, Int].new()
-    tags.add(Tagged { id = 1 note = 1 }, 10)
-    Testing.expect(tags.contains(Tagged { id = 1 note = 2 }))
+    tags.add(Tagged { id = 1, note = 1 }, 10)
+    Testing.expect(tags.contains(Tagged { id = 1, note = 2 }))
 
     key: List[String] = List[String].new()
     key.add(long("x"))

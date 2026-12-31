@@ -7,14 +7,17 @@ using Transcript
 
 File: structure {
     id: Int
-    @on_drop: function (self) nothing { print($"-{self.id} ") }
+
+    @on_drop: function (self) nothing {
+        print($"-{self.id} ")
+    }
 }
 
 Bag[T]: structure {
     data: Memory[T]
     count: Int
 
-    new: function () Bag[T] => Bag[T] { data = Memory[T].empty() count = 0 }
+    new: function () Bag[T] => Bag[T] { data = Memory[T].empty(), count = 0 }
 
     add: function (self, value: T) nothing {
         self.data.resize(self.count + 1)
@@ -22,11 +25,12 @@ Bag[T]: structure {
         self.count += 1
     }
 
-    get: function (self, index: Int) value: ref T { value = ref self.data.get(index) }
+    get: function (self, index: Int) value: ref T {
+        value = ref self.data.get(index)
+    }
 
     @on_drop: function (self) nothing {
         index: Int = 0
-
         loop if index < self.count {
             @drop(ref self.data.get(index))
             index += 1
@@ -36,8 +40,8 @@ Bag[T]: structure {
     if @is_copyable(T) {
         @on_copy: function (self) copy: Bag[T] {
             copy = Bag[T].new()
-            index: Int = 0
 
+            index: Int = 0
             loop if index < self.count {
                 copy.add(self.data.get(index))
                 index += 1
@@ -47,20 +51,38 @@ Bag[T]: structure {
 }
 
 // Each asks of itself. The first copies, since nothing says no.
-Tree: structure { value: Int children: Bag[Tree] }
-Forest: structure { trees: Bag[Forest] file: File }
-Left: structure { rights: Bag[Right] }
-Right: structure { lefts: Bag[Left] file: File }
+Tree: structure {
+    value: Int
+    children: Bag[Tree]
+}
+
+Forest: structure {
+    trees: Bag[Forest]
+    file: File
+}
+
+Left: structure {
+    rights: Bag[Right]
+}
+
+Right: structure {
+    lefts: Bag[Left]
+    file: File
+}
 
 // A type with neither, whatever it holds.
 Slot[T]: either {
     Empty
     Full: T
 
-    @on_drop: function (self) nothing { print("slot ") }
+    @on_drop: function (self) nothing {
+        print("slot ")
+    }
 
     if @is_copyable(T) {
-        @on_copy: function (self) copy: Slot[T] { copy = .Empty }
+        @on_copy: function (self) copy: Slot[T] {
+            copy = .Empty
+        }
     }
 }
 
@@ -94,6 +116,7 @@ program: function () nothing {
     print($"{copies[Bag[Int]]()}{copies[Bag[File]]()}{copies[Bag[Bag[File]]]()}\n")
     print($"{copies[Tree]()}{copies[Forest]()}{copies[Left]()}{copies[Right]()}\n")
     print($"{copies[Slot[Int]]()}{copies[Slot[File]]()}\n")
+
     {
         numbers: Bag[Int] = .new()
         numbers.add(1)
@@ -101,6 +124,7 @@ program: function () nothing {
         numbers.add(2)
         print($"{numbers.count} {others.count}\n")
     }
+
     {
         files: Bag[File] = .new()
         files.add(File { id = 1 })
@@ -108,7 +132,9 @@ program: function () nothing {
         moved: Bag[File] = files
         print($"{moved.get(1).id} ")
     }
+
     print("\n")
+
     {
         tree: Tree { value = 1, children = .new() }
         tree.children.add(Tree { value = 2, children = .new() })
@@ -116,15 +142,19 @@ program: function () nothing {
         tree.children.get(0).value = 3
         print($"{copy.children.get(0).value}\n")
     }
+
     {
         empty: Slot[File] = .Empty
         moved: Slot[File] = empty
     }
+
     shown: Shown[Sized] { value = Sized { n = 4 } }
     print($"\n{shown}\n")
 }
 
 test "conditional_hooks" {
     program()
-    Transcript.expect_printed("copies moves moves \ncopies moves moves moves \ncopies moves \n2 1\n2 -1 -2 \n2\nslot \nsize 4\n")
+    Transcript.expect_printed(
+        "copies moves moves \ncopies moves moves moves \ncopies moves \n2 1\n2 -1 -2 \n2\nslot \nsize 4\n"
+    )
 }

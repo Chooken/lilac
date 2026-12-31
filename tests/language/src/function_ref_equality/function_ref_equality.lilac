@@ -14,6 +14,7 @@ same: function (value: @bit32) result: @bit32 {
 
 bit: function (yes: @bit8) out: @bit8 {
     out = 0x0
+
     if yes == 0x1 {
         out = 0x1
     }
@@ -24,7 +25,9 @@ program: function () nothing {
     b: ref function (@bit32) @bit32 = ref same
     erased: ref unknown = a as ref unknown
     back: ref function (@bit32) @bit32 = erased as ref function (@bit32) @bit32
-    print_line($"{bit(a == ref one)} {bit(a == b)} {bit(back == a)} {bit(back != a)} {bit(back(0x1) == b(0x1))}")
+    print_line(
+        $"{bit(a == ref one)} {bit(a == b)} {bit(back == a)} {bit(back != a)} {bit(back(0x1) == b(0x1))}"
+    )
 }
 
 test "function_ref_equality" {

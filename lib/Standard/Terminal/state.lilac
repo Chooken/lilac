@@ -16,13 +16,17 @@ restore: function () nothing {
     if not changed.get_then_swap(false) {
         return
     }
+
     leave_paste()
+
     if cursor_hidden.get_then_swap(false) {
         Io.print(Cursor.SHOW)
     }
+
     if alternate.get_then_swap(false) {
         Io.print(Screen.LEAVE_ALTERNATE)
     }
+
     Io.print(RESET)
     restore_input()
 }
@@ -78,6 +82,7 @@ private {
     /// the first time.
     note_change: function () nothing {
         changed.set(true)
+
         if not registered.get_then_swap(true) {
             Io.at_exit(ref restore)
         }

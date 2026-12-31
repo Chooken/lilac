@@ -25,13 +25,17 @@ bit: function (value: @bit8) shown: Int32 {
 program: function () nothing {
     a: @bit32 = runtime
     b: @bit32 = 0x4
-    print_line($"{bit(a != b)} {bit(a != a)} {bit(not (a == b))} {bit(not @i_less_than_u_32(b, a))}")
+    print_line(
+        $"{bit(a != b)} {bit(a != a)} {bit(not (a == b))} {bit(not @i_less_than_u_32(b, a))}"
+    )
+
     p: Point = Point { x = a, y = b }
     q: Point = Point { x = a, y = a }
     print_line($"{bit(p != q)} {bit(p != p)}")
     s: Shape = .Circle(a)
     print_line($"{bit(s != .Circle(b))} {bit(s != .Circle(a))} {bit(s != .Empty)}")
     two: @bit8 = @truncate(runtime)
+
     two = @i_sub_8(two, 0x1)
     print_line($"{bit(not two)} {bit(not not two)} {bit(not two == 0x0)} {bit(not (two != 0x0))}")
 }

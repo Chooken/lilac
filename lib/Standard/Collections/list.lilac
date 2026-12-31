@@ -7,7 +7,6 @@ using Standard.Heap as Heap
 /// the same allocator. A list of values that only move, such as files, only
 /// moves too. Every index is checked, and one out of range panics.
 List[T]: structure {
-
     private {
         data: Memory[T]
         count: Int
@@ -15,7 +14,6 @@ List[T]: structure {
         /// Panics unless `0 <= index < count`.
         /// Panics for an `index` that has no element.
         fail_index: function (self: readonly List[T], index: Int) never {
-
             if index < 0 {
                 @check_failed($"Tried to get index {index} indexes must be non negative.")
             }
@@ -59,7 +57,7 @@ List[T]: structure {
     /// How many elements fit before the list next grows.
     get_capacity: function (self: readonly List[T]) capacity: Int {
         capacity = self.data.get_count()
-    } 
+    }
 
     /// Element `index`, in place, to read or write; panics unless
     /// `0 <= index < count`. The reference lasts until the list next
@@ -88,7 +86,6 @@ List[T]: structure {
     /// To read the elements of a readonly collection, use `view().for_each`.
     for_each: function (self, work: scoped function (ref T) nothing) nothing {
         index: Int = 0
-
         loop if index < self.count {
             work(ref self.get(index))
             index += 1
@@ -114,6 +111,7 @@ List[T]: structure {
         if self.count == 0 {
             fail
         }
+
         value = ref self.data.get(0)
     }
 
@@ -123,12 +121,14 @@ List[T]: structure {
         if self.count == 0 {
             fail
         }
+
         value = ref self.data.get(self.count - 1)
     }
 
     /// Whether both lists hold equal elements (by `==`) in the same order.
     @eql: function (lhs: readonly List[T], rhs: readonly List[T]) equal: Bool {
         equal = lhs.count == rhs.count
+
         index: Int = 0
         loop if equal and index < lhs.count {
             equal = lhs.data.read(index) == rhs.data.read(index)
@@ -146,6 +146,7 @@ List[T]: structure {
     /// A hash of every element, for a list that is a `Map`'s key.
     hash: function (self: readonly List[T]) result: @bit64 {
         result = 0
+
         index: Int = 0
         loop if index < self.count {
             result = Hash.mix(result, Hash.hash_of[T](self.data.read(index)))
@@ -156,6 +157,7 @@ List[T]: structure {
     /// Whether an element equals `item` (by `==`).
     contains: function (self: readonly List[T], item: readonly T) found: Bool {
         found = false
+
         if self.index_of(item) -> _index: Int {
             found = true
         }
@@ -165,23 +167,26 @@ List[T]: structure {
     /// when none does.
     index_of: function (self: readonly List[T], item: readonly T) index: Int else nothing {
         index = 0
+
         loop if index < self.count {
             if self.data.read(index) == item {
                 return
             }
+
             index += 1
         }
+
         fail
     }
 
     /// The raw run of the elements, `count` of them, unchecked: it dangles
     /// once the list next grows, shrinks or shifts its elements.
-    get_unsafe_slice: function (self: readonly List[T]) UnsafeSlice[T] => self.data.slice(Range.of(0, self.count))
+    get_unsafe_slice: function (self: readonly List[T]) UnsafeSlice[T] =>
+        self.data.slice(Range.of(0, self.count))
 
     /// Adds `value` (moved in) at the end, growing the list when it is
     /// full.
     add: function (self, value: T) nothing {
-
         if self.count >= self.get_capacity() {
             self.grow()
         }
@@ -195,7 +200,6 @@ List[T]: structure {
     /// `@on_copy`), growing the list when they do not fit. `slice` must
     /// not view this list's own elements, whose memory growing may move.
     add_slice: function (self, slice: UnsafeSlice[T]) nothing {
-
         if self.get_capacity() - self.count < slice.get_count() {
             self.reserve((self.count + slice.get_count()).max(self.get_capacity() * 2))
         }
@@ -213,7 +217,6 @@ List[T]: structure {
     /// `T`'s `@on_copy`), growing the list as they go. `view` may view
     /// this list: it reads through it, so growing moves nothing it holds.
     add_view: function (self, view: MemoryView[T]) nothing {
-
         if self.get_capacity() - self.count < view.get_count() {
             // Twice what there was at least, as [add_slice] does: many small ones would else copy all each time.
             self.reserve((self.count + view.get_count()).max(self.get_capacity() * 2))
@@ -236,7 +239,6 @@ List[T]: structure {
     /// there on up by one; `index` may be `count`, which adds it at the
     /// end. Panics unless `0 <= index <= count`.
     insert: function (self, index: Int, value: T) nothing {
-
         if index > self.count {
             @check_failed($"Tried to insert index {index} when the list only has {self.count}")
         }
@@ -262,7 +264,6 @@ List[T]: structure {
     /// The last element, moved out of the list; fails when it is empty.
     /// `loop if list.pop() -> item: T { … }` empties a list from its end.
     pop: function (self) value: T else nothing {
-
         if self.count == 0 {
             fail
         }
@@ -279,7 +280,6 @@ List[T]: structure {
     /// Drops the element at `index` and shifts the ones after it down by
     /// one. Panics unless `0 <= index < count`.
     remove: function (self, index: Int) nothing {
-
         if index >= self.count {
             @check_failed($"Tried to remove index {index} when the list only has {self.count}")
         }
@@ -304,7 +304,6 @@ List[T]: structure {
     /// down to close the gap. Panics unless the range lies inside
     /// `0..count`.
     remove_range: function (self, range: Range) nothing {
-
         if range.max() > self.count {
             @check_failed($"Tried to remove {range} when the list only has {self.count}")
         }
@@ -333,7 +332,6 @@ List[T]: structure {
     /// it once. `slice` must not view this list's own elements. Panics
     /// unless `0 <= range.min()` and `range.max() <= count`.
     replace_range: function (self, range: Range, slice: UnsafeSlice[T]) nothing {
-
         if range.max() > self.count {
             @check_failed($"Tried to replace {range} when the list only has {self.count}")
         }
@@ -361,7 +359,11 @@ List[T]: structure {
         }
 
         if total < self.count {
-            @memset(ref self.data.get(total) as ref unknown, 0x0, @size_of(T) * (self.count - total))
+            @memset(
+                ref self.data.get(total) as ref unknown,
+                0x0,
+                @size_of(T) * (self.count - total)
+            )
         }
 
         self.count = total
@@ -376,6 +378,7 @@ List[T]: structure {
     /// Turns the elements around: the last becomes the first.
     reverse: function (self) nothing {
         low: Int = 0
+
         high: Int = self.count - 1
         loop if low < high {
             held: T = @read(ref self.data.get(low))
@@ -399,8 +402,10 @@ List[T]: structure {
     /// ```
     /// people.sort_by((a, b) => a.age < b.age)
     /// ```
-    sort_by: function (self, is_before: scoped function (a: readonly T, b: readonly T) Bool) nothing {
-
+    sort_by: function (
+        self,
+        is_before: scoped function (a: readonly T, b: readonly T) Bool
+    ) nothing {
         elements: UnsafeSlice[T] = self.get_unsafe_slice()
         sort_runs(elements, ref is_before)
 
@@ -415,7 +420,6 @@ List[T]: structure {
     }
 
     private {
-
         /// The order `sort` sorts by.
         is_less: function (a: readonly T, b: readonly T) Bool => a < b
 
@@ -427,7 +431,6 @@ List[T]: structure {
             }
 
             index: Int = range.min()
-
             loop if index < range.max() {
                 @drop(ref self.data.get(index))
                 index += 1
@@ -447,7 +450,6 @@ List[T]: structure {
     /// Grows the capacity to at least `capacity` elements; a smaller one
     /// changes nothing. The elements may move.
     reserve: function (self, capacity: Int) nothing {
-
         if capacity <= self.get_capacity() {
             return
         }
@@ -464,7 +466,6 @@ List[T]: structure {
         /// A list of copies of the elements, over the same allocator, with
         /// room for exactly them.
         @on_copy: function (self) copy: List[T] {
-
             copy = List[T] {
                 data = Memory[T].empty_like(self.data)
                 count = 0
@@ -479,7 +480,6 @@ List[T]: structure {
     }
 
     @on_drop: function (self) nothing {
-
         self.drop_elements(Range.of(0, self.count))
     }
 
@@ -497,8 +497,8 @@ List[T]: structure {
         }
 
         to.begin_list(self.count)
-        items: MemoryView[T] = self.view()
 
+        items: MemoryView[T] = self.view()
         loop if items.next() -> item: readonly T {
             to.value[T](item)
         }

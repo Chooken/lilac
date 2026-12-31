@@ -225,7 +225,7 @@ private {
         count: PlainFloat = exponent as PlainFloat
         whole: Dd.two_sum(count * LN_2_HIGH42, shift.hi)
         parts = FastLog {
-            whole = Dd { hi = whole.hi, lo = whole.lo + (count * LN_2_LOW42 + shift.lo) },
+            whole = Dd { hi = whole.hi, lo = whole.lo + (count * LN_2_LOW42 + shift.lo) }
             z = Dd.fast_two_sum(z.hi, z.lo + low * scale * near)
         }
     }
@@ -321,7 +321,7 @@ private {
         if size < 40.0 {
             inverse: Dd = fast_scaled(
                 fast_over(Dd { hi = 1.0, lo = 0.0 }, grown.v),
-                    -grown.k - 1
+                -grown.k - 1
             )
             d = fast_plus(d, if adds then inverse else inverse.neg())
         }
@@ -508,7 +508,8 @@ private {
         left: Int64 = (@i_sub_64(top, @bit_shift_left_64(step, 0x38)) as Uint64).to_int64_wrapping()
         near: PlainFloat = left.to_float64_rounded()
         missed: PlainFloat = left.wrapping_subtract(near.to_int64_truncated()).to_float64_rounded()
-        below: PlainFloat = missed + ((low as Uint64).to_float64_rounded() as PlainFloat) * 5.421010862427522e-20
+        below: PlainFloat =
+            missed + ((low as Uint64).to_float64_rounded() as PlainFloat) * 5.421010862427522e-20
         turns: Dd.two_sum(near, below)
 
         // `2 π / 2^64`.
@@ -539,7 +540,8 @@ private {
         head: PlainFloat = fast_head(t)
         square: PlainFloat = t * t
         sine_rest: PlainFloat = t * square * fast_sin_rest(square) + angle.rest.lo
-        cosine_rest: PlainFloat = square * (square * fast_cos_rest(square) - 0.5) - t * angle.rest.lo
+        cosine_rest: PlainFloat =
+            square * (square * fast_cos_rest(square) - 0.5) - t * angle.rest.lo
 
         // It is below any `s` but 0.
         sum: Dd.fast_two_sum(s, c * head)
@@ -605,7 +607,7 @@ private {
 
         product: Dd = fast_product(near, PI.hi)
         angle = FastAngle {
-            step = step,
+            step = step
             rest = Dd.fast_two_sum(product.hi, product.lo + near * PI.lo)
         }
     }
@@ -832,7 +834,8 @@ private {
         if size < 0.015625 {
             product: Dd = fast_product(size, TWO_OVER_SQRT_PI.hi)
             square: PlainFloat = size * size
-            rest: PlainFloat = size * TWO_OVER_SQRT_PI.lo + product.hi * square * fast_erf_rest(square)
+            rest: PlainFloat =
+                size * TWO_OVER_SQRT_PI.lo + product.hi * square * fast_erf_rest(square)
             d = Dd.fast_two_sum(product.hi, product.lo + rest)
         } else if size < 6.0 {
             row: readonly @array(@fbit64, 13) = ref fast_erf_row(fast_place(size, 0x3F9))

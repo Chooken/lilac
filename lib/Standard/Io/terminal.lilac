@@ -51,17 +51,21 @@ DetectFacts: structure {
 ///   colors.
 detect_support: function (facts: DetectFacts) support: TerminalSupport {
     forced: Bool = is_on(facts.clicolor_force) or is_on(facts.force_color)
-    control: Bool = facts.terminal and (not facts.windows or facts.virtual_terminal) and not is_value(facts.term, "dumb")
+    control: Bool = facts.terminal and (
+        not facts.windows or facts.virtual_terminal
+    ) and not is_value(facts.term, "dumb")
 
     if not forced {
         if not control {
             support = TerminalSupport.PLAIN
             return
         }
+
         if is_value(facts.no_color, "") or facts.no_color.is_none() {
             support = TerminalSupport { colors = color_depth(ref facts), control = control }
             return
         }
+
         support = TerminalSupport { colors = .None, control = control }
         return
     }
@@ -119,16 +123,19 @@ panic_support: function () support: TerminalSupport {
 }
 
 private {
-
     /// What standard error supports: `.None` until it is first written.
-    error_support: Sync.Mutex[Optional[TerminalSupport]] = Sync.Mutex[Optional[TerminalSupport]].new(.None)
+    error_support: Sync.Mutex[Optional[TerminalSupport]] =
+        Sync.Mutex[Optional[TerminalSupport]].new(.None)
 
     /// Standard error's support under its lock, detected on first use.
-    detected_error_support: function (state: ref Optional[TerminalSupport]) support: TerminalSupport {
+    detected_error_support: function (
+        state: ref Optional[TerminalSupport]
+    ) support: TerminalSupport {
         if state.get() -> known: TerminalSupport {
             support = known
             return
         }
+
         support = detect_handle(Os.standard_error())
         state = .Some(support)
     }
@@ -141,6 +148,7 @@ private {
         terminal: Bool = Os.is_terminal(handle)
         windows: Bool = @builtin.Target.os == .Windows
         virtual_terminal: Bool = false
+
         if windows and terminal {
             // The mode before is not restored: processing escape
             // sequences changes nothing for text without them.
@@ -170,14 +178,23 @@ private {
     /// The value of the variable `name`, read into `buffer`. A value too
     /// long for it is a placeholder that is set, not empty, and matches
     /// no value the rules look for.
-    variable: function (name: @byte_buffer, buffer: ref @array(Byte, 0x40)) value: Optional[UnsafeSlice[Byte]] {
+    variable: function (
+        name: @byte_buffer,
+        buffer: ref @array(Byte, 0x40)
+    ) value: Optional[UnsafeSlice[Byte]] {
         value = .None
-        found: Optional[@bit_native] = Os.environment_variable(name, ref buffer as ref unknown as ref @bit8, @array_len(buffer))
+        found: Optional[@bit_native] = Os.environment_variable(
+            name,
+            ref buffer as ref unknown as ref @bit8,
+            @array_len(buffer)
+        )
+
         if found.get() -> length: @bit_native {
             if @i_greater_than_u_native(length, @array_len(buffer)) {
                 value = .Some("\x00long")
                 return
             }
+
             value = .Some(UnsafeSlice[Byte].new(ref @array_at(ref buffer, 0x0), length as Int))
         }
     }
@@ -185,6 +202,7 @@ private {
     /// Whether a variable is set and not `0`.
     is_on: function (value: Optional[UnsafeSlice[Byte]]) on: Bool {
         on = false
+
         if value.get() -> text: UnsafeSlice[Byte] {
             on = not Memory.equal_bytes(text, "0")
         }
@@ -193,6 +211,7 @@ private {
     /// Whether a variable is set to exactly `expected`.
     is_value: function (value: Optional[UnsafeSlice[Byte]], expected: @byte_buffer) equal: Bool {
         equal = false
+
         if value.get() -> text: UnsafeSlice[Byte] {
             equal = Memory.equal_bytes(text, expected)
         }
@@ -204,17 +223,20 @@ private {
             depth = .Rgb
             return
         }
+
         if facts.term.get() -> term: UnsafeSlice[Byte] {
             if Memory.find_bytes(term, "256color", 0) -> _at: Int {
                 depth = .Palette
                 return
             }
         }
+
         if facts.windows {
             // Windows 10 and later consoles show 24-bit color.
             depth = .Rgb
             return
         }
+
         depth = .Basic
     }
 }

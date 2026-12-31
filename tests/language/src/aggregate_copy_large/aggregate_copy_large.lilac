@@ -1,7 +1,6 @@
 // A 64 KiB structure is copied, then passed by value; the copy keeps every
 // byte. Aggregate copies are `memcpy`s, so their size costs LLVM nothing.
 
-
 Block: structure {
     bytes: @array(@bit8, 0x10000)
 }

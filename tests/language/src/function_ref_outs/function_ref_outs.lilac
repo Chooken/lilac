@@ -20,13 +20,18 @@ apply: function (f: ref function (@bit32) @bit32, value: @bit32) out: @bit32 {
 divide_slow: function (n: @bit32, d: @bit32) (quotient: @bit32, remainder: @bit32) {
     quotient = 0x0
     remainder = n
+
     loop if @i_less_than_or_equal_32(d, remainder) {
         remainder = @i_sub_32(remainder, d)
         quotient = @i_add_32(quotient, 0x1)
     }
 }
 
-run: function (divide: ref function (@bit32, @bit32) (@bit32, @bit32), n: @bit32, d: @bit32) nothing {
+run: function (
+    divide: ref function (@bit32, @bit32) (@bit32, @bit32),
+    n: @bit32,
+    d: @bit32
+) nothing {
     q: @bit32, r: @bit32 = divide(n, d)
     print_line($"{q} {r}")
 }

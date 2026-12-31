@@ -21,9 +21,11 @@ guid_round_trip: function (text: CString) nothing {
     guid: SDL_GUID = SDL_StringToGUID(text)
     first: Uint8 = @array_at(ref guid.data, 0x0)
     last: Uint8 = @array_at(ref guid.data, 0xF)
-    back: @array(CChar, 0x21) = @array(CChar, 0x21) { }
+    back: @array(CChar, 0x21) = @array(CChar, 0x21) {}
     SDL_GUIDToString(guid, CString { data = ref @array_at(ref back, 0x0) }, 0x21)
-    print_line($"guid {CString { data = ref @array_at(ref back, 0x0) }} (first byte {first.hex()}, last {last.hex()})")
+    print_line(
+        $"guid {CString { data = ref @array_at(ref back, 0x0) }} (first byte {first.hex()}, last {last.hex()})"
+    )
 }
 
 vertex: function (x: Float32, y: Float32, r: Float32, g: Float32, b: Float32) v: SDL_Vertex {
@@ -37,31 +39,48 @@ vertex: function (x: Float32, y: Float32, r: Float32, g: Float32, b: Float32) v:
 /// 0 to 1 and back over `period` milliseconds.
 wave: function (ms: Uint64, period: Uint64) t: Float32 {
     phase: Uint64 = ms % (period * 2)
+
     if phase > period {
         phase = period * 2 - phase
     }
+
     t = phase.to_float32_rounded() / period.to_float32_rounded()
 }
 
 main: function () nothing {
     guid_round_trip(CString.literal("030000005e0400008e02000014010000\x00"))
+
     if not SDL_Init(SDL_INIT_VIDEO) {
         die("SDL_Init")
     }
-    window: ref SDL_Window = ref SDL_CreateWindow(CString.literal("Lilac + SDL3\x00"), 640, 480, SDL_WindowFlags.ZERO)
+
+    window: ref SDL_Window = ref SDL_CreateWindow(
+        CString.literal("Lilac + SDL3\x00"),
+        640,
+        480,
+        SDL_WindowFlags.ZERO
+    )
+
     if @ptr_to_address(ref window as ref unknown) == 0x0 {
         die("SDL_CreateWindow")
     }
-    renderer: ref SDL_Renderer = ref SDL_CreateRenderer(ref window, CString { data = @address_to_ptr(0x0) as ref CChar })
+
+    renderer: ref SDL_Renderer = ref SDL_CreateRenderer(
+        ref window,
+        CString { data = @address_to_ptr(0x0) as ref CChar }
+    )
+
     if @ptr_to_address(ref renderer as ref unknown) == 0x0 {
         die("SDL_CreateRenderer")
     }
+
     no_texture: ref SDL_Texture = @address_to_ptr(0x0) as ref SDL_Texture
     no_indices: ref CInt = @address_to_ptr(0x0) as ref CInt
     // `SDL_Event` is a `tagless either`: every event reads its type first.
     event: SDL_Event = SDL_Event.common(SDL_CommonEvent { type = 0, reserved = 0, timestamp = 0 })
     start: Uint64 = SDL_GetTicks()
     frames: Uint32 = 0
+
     running: Bool = true
     loop if running {
         loop if SDL_PollEvent(ref event) {
@@ -69,10 +88,13 @@ main: function () nothing {
                 running = false
             }
         }
+
         now: Uint64 = SDL_GetTicks() - start
+
         if now > 6000 {
             running = false
         }
+
         t: Float32 = wave(now, 1500)
         u: Float32 = wave(now, 2300)
         SDL_SetRenderDrawColor(ref renderer, 0x18, 0x14, 0x24, 0xFF)
@@ -80,10 +102,17 @@ main: function () nothing {
         triangle: Array[SDL_Vertex, 3] {
             vertex(320.0, 60.0 + 40.0 * t, 1.0, 0.3, 0.4),
             vertex(120.0 + 60.0 * u, 400.0, 0.3, 1.0 - u, 0.5),
-            vertex(520.0 - 60.0 * t, 400.0, 0.6, 0.4, 1.0),
+            vertex(520.0 - 60.0 * t, 400.0, 0.6, 0.4, 1.0)
         }
         SDL_RenderGeometry(ref renderer, ref no_texture, ref triangle.first(), 3, ref no_indices, 0)
-        square: SDL_FRect = SDL_FRect { x = 40.0 + 520.0 * u, y = 40.0 + 360.0 * t, w = 40.0, h = 40.0 }
+
+        square: SDL_FRect = SDL_FRect {
+            x = 40.0 + 520.0 * u
+            y = 40.0 + 360.0 * t
+            w = 40.0
+            h = 40.0
+        }
+
         SDL_SetRenderDrawColor(ref renderer, 0xC8, 0xA2, 0xC8, 0xFF)
         SDL_RenderFillRect(ref renderer, ref square)
         SDL_SetRenderScale(ref renderer, 2.0, 2.0)
@@ -94,6 +123,7 @@ main: function () nothing {
         frames += 1
         SDL_Delay(16)
     }
+
     print_line($"drew {frames} frames")
     SDL_DestroyRenderer(ref renderer)
     SDL_DestroyWindow(ref window)

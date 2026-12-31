@@ -7,6 +7,7 @@ using Standard.Testing
 /// The position `count` characters after the start of `text`.
 at: function (text: ref String, count: Int) index: StringIndex {
     index = text.start_index()
+
     step: Int = 0
     loop if step < count {
         index = text.index_after(index)
@@ -46,9 +47,11 @@ test "insert spills to the heap at every place" {
     expect_text(middle, "Zoëabcdefghijklmnopqrstuvwx 👋")
     expect(not middle.is_inlined())
     start: String = String.new("xyz")
+
     start.insert(start.start_index(), LONG)
     expect_text(start, "abcdefghijklmnopqrstuvwxxyz")
     end: String = String.new("xyz")
+
     end.insert(end.end_index(), LONG)
     expect_text(end, "xyzabcdefghijklmnopqrstuvwx")
 }
@@ -71,8 +74,10 @@ test "remove a range, inline and on the heap" {
     text.remove(StringRange.of(text.end_index(), at(ref text, 3)))
     expect_text(text, "ave")
     heap: String = String.new($"{LONG}{LONG}")
+
     heap.remove(span(ref heap, 4, 44))
     expect_text(heap, "abcduvwx")
+
     // A string never goes back inline by itself.
     expect(not heap.is_inlined())
 }
@@ -97,6 +102,7 @@ test "slice copies the text a range covers" {
     expect(part.is_inlined())
     empty: String = text.slice(StringRange.of(text.end_index(), text.end_index()))
     expect(empty.is_empty())
+
     long: String = String.new($"{LONG}{LONG}")
     tail: String = long.slice(span(ref long, 20, 48))
     expect_text(tail, "uvwxabcdefghijklmnopqrstuvwx")
@@ -107,6 +113,7 @@ test "index_after and index_before step by character" {
     text: String = String.new("aé👋")
     second: StringIndex = text.index_after(text.start_index())
     third: StringIndex = text.index_after(second)
+
     expect_equal[Int](second.get_offset(), 1)
     expect_equal[Int](third.get_offset(), 3)
     expect(text.index_after(third) == text.end_index())
@@ -121,6 +128,7 @@ test "index_after and index_before step over a whole character" {
     text: String = String.new("e\xCC\x81\xF0\x9F\x91\x8B\xF0\x9F\x8F\xBD!")
     second: StringIndex = text.index_after(text.start_index())
     third: StringIndex = text.index_after(second)
+
     expect_equal[Int](second.get_offset(), 3)
     expect_equal[Int](third.get_offset(), 11)
     expect(text.index_after(third) == text.end_index())

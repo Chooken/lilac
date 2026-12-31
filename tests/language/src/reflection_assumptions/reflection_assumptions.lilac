@@ -35,6 +35,7 @@ add_one: function (n: ref Int) nothing {
 // A stand-in field written, read and passed by `ref`.
 bump[T]: function (value: ref T) result: Int {
     result = 0
+
     if @has_field(T, count, Int) {
         value.count = value.count + 1
         add_one(ref value.count)
@@ -53,10 +54,12 @@ spend_all[T]: function (value: T) Int =>
 
 Halves: structure {
     n: Int
+
     half: function (self) value: Int else nothing {
         if self.n > 10 {
             fail
         }
+
         value = self.n / 2
     }
 }
@@ -64,6 +67,7 @@ Halves: structure {
 // A stand-in that can fail, handled by a capture `if`.
 halve[T]: function (value: ref T) result: Int {
     result = 0
+
     if @has_method(T, half, function (ref T) Int else nothing) {
         if value.half() -> half: Int {
             result = half
@@ -80,6 +84,7 @@ Counted: structure {
 // The test holds after it in an `and`, and in the `then` arm.
 positive[T]: function (value: ref T, x: Bool) result: Int {
     result = 0
+
     if x and @has_field(T, n, Int) and value.n > 0 {
         result = value.n
     }
@@ -103,10 +108,12 @@ program: function () nothing {
     print($"{bump[Tally](ref tally)} {bump[Plain](ref plain)} | ")
     token: Token = Token { n = 4 }
     print($"{spend_all[Token](token)} {spend_all[Plain](plain)} | ")
+
     small: Halves = Halves { n = 8 }
     large: Halves = Halves { n = 12 }
     print($"{halve[Halves](ref small)} {halve[Halves](ref large)} {halve[Plain](ref plain)} | ")
     counted: Counted = Counted { n = 9 }
+
     print($"{positive[Counted](ref counted, true)} {positive[Counted](ref counted, false)} ")
     print($"{positive[Plain](ref plain, true)} | ")
     print($"{fallback[Counted](ref counted, true)} {fallback[Plain](ref plain, false)} ")

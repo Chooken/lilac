@@ -24,6 +24,7 @@ program: function () nothing {
         print(">")
         print("|")
     }
+
     print("\n")
 }
 

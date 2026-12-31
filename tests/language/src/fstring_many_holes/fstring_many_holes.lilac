@@ -9,9 +9,14 @@ Out: structure {
     write: function (self, text: @format_args(Out)) nothing {
         last: @bit_native = @format_args_holes(text)
         index: @bit_native = 0x0
+
         loop {
             write_bytes(@format_args_piece(text, index))
-            if index == last { break }
+
+            if index == last {
+                break
+            }
+
             @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
         }
@@ -41,10 +46,14 @@ program: function () nothing {
     d7: @bit8 = 0x7
     d8: @bit8 = 0x8
     d9: @bit8 = 0x9
-    out.write($"{d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9} {d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9} {d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9} {d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9}!\n")
+    out.write(
+        $"{d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9} {d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9} {d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9} {d0} {d1} {d2} {d3} {d4} {d5} {d6} {d7} {d8} {d9}!\n"
+    )
 }
 
 test "fstring_many_holes" {
     program()
-    Transcript.expect_printed("0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9!\n")
+    Transcript.expect_printed(
+        "0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9!\n"
+    )
 }

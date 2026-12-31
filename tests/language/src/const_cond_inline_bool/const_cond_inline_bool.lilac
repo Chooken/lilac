@@ -8,9 +8,11 @@ program: function () code: @bit32 {
     if false {
         @compile_error("dead: `false` is a constant condition")
     }
+
     if true and not_called() {
         Transcript.fail_with(0x2)
     }
+
     if true {
         code = 0x1
     } else {

@@ -13,6 +13,7 @@ Noisy: structure {
         if self.c == 0x0 {
             return
         }
+
         print($"{self.c as Scalar}")
     }
 }
@@ -28,8 +29,7 @@ three: function () first: Noisy, second: Noisy, third: Noisy {
     third = Noisy { c = 'g' }
 }
 
-take: function (v: Noisy) nothing {
-}
+take: function (v: Noisy) nothing {}
 
 program: function () nothing {
     two('b', 'a')
@@ -38,12 +38,14 @@ program: function () nothing {
         kept: Noisy = two('d', 'c')
         print("|")
     }
+
     take(two('e', 'f'))
     print("|")
     {
         a: Noisy, b: Noisy = three()
         print("|")
     }
+
     print("\n")
 }
 

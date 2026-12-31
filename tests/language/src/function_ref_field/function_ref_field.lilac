@@ -33,9 +33,11 @@ program: function () nothing {
     machine.step = ref double
     c: @bit32 = machine.step(0xA)
     machine.step = ref add_one
+
     // `add_one` runs: the field was read before `retarget` changed it.
     d: @bit32 = machine.step(retarget(ref machine, 0x14))
     print_line($"{a} {b} {c} {d}")
+
     // Now it is `double`.
     e: @bit32 = machine.step(0x3)
     divisor: @bit32 = 0x2

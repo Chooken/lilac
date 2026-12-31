@@ -8,9 +8,11 @@ Position: structure {
     x: Float32
     y: Float32
 
-    @mul: function (lhs: Position, rhs: Float32) Position => Position { x = lhs.x * rhs, y = lhs.y * rhs }
+    @mul: function (lhs: Position, rhs: Float32) Position =>
+        Position { x = lhs.x * rhs, y = lhs.y * rhs }
     @mul: function (lhs: Float32, rhs: Position) Position => rhs * lhs
-    @sub: function (lhs: Position, rhs: Position) Position => Position { x = lhs.x - rhs.x, y = lhs.y - rhs.y }
+    @sub: function (lhs: Position, rhs: Position) Position =>
+        Position { x = lhs.x - rhs.x, y = lhs.y - rhs.y }
 }
 
 Steps: structure {

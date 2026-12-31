@@ -14,7 +14,6 @@ using Standard.Collections
 ///     out: ByteListWriter = ByteListWriter.over(ref bytes)
 ///     out.writer().write($"{count} items") else -> e: Error { ... }
 ByteListWriter: scoped structure {
-
     private {
         /// The list written to; borrowed, never owned.
         list: ref List[Byte]
@@ -24,9 +23,7 @@ ByteListWriter: scoped structure {
     WRITER_TABLE: ref WriterTable[ByteListWriter] => ref byte_list_table
 
     /// A writer that appends to `list`, after what it already holds.
-    over: function (list: ref List[Byte]) ByteListWriter => ByteListWriter {
-        list = ref list
-    }
+    over: function (list: ref List[Byte]) ByteListWriter => ByteListWriter { list = ref list }
 
     /// A `Writer` that appends to the list through this one.
     writer: function (self) Writer => Writer.over[ByteListWriter](ref self, ref byte_list_table)
@@ -39,11 +36,10 @@ ByteListWriter: scoped structure {
     }
 
     /// Nothing to do: every write is already in the list.
-    flush: function (self) Result[Empty, Error] => .Ok(Empty{})
+    flush: function (self) Result[Empty, Error] => .Ok(Empty {})
 }
 
 private {
-
     /// `ByteListWriter`'s functions, for `Writer`.
     byte_list_table: WriterTable[ByteListWriter] {
         write = ref ByteListWriter.write
@@ -63,7 +59,6 @@ private {
 ///     out: StringWriter = StringWriter.over(ref text)
 ///     render(out.writer()) else -> e: Error { ... }
 StringWriter: scoped structure {
-
     private {
         string: ref String
         /// The start of a sequence the last write ended inside.
@@ -99,7 +94,10 @@ StringWriter: scoped structure {
 
     private {
         /// The pending bytes held so far.
-        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte, self.held)
+        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte,
+            self.held
+        )
 
         /// The sink: appends `bytes`, holding back a sequence they end
         /// inside. Takes all of them.
@@ -111,7 +109,10 @@ StringWriter: scoped structure {
             if self.held > 0 {
                 need: Int = sequence_length(self.whole_pending().get(0))
                 loop if self.held < need and rest.get_count() > 0 {
-                    if not is_continuation(rest.get(0)) { break }
+                    if not is_continuation(rest.get(0)) {
+                        break
+                    }
+
                     self.whole_pending().get(self.held) = rest.get(0)
                     self.held += 1
                     rest = rest.slice(Range.of(1, rest.get_count()))
@@ -144,12 +145,14 @@ StringWriter: scoped structure {
         }
 
         /// All four pending slots.
-        whole_pending: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte, 4)
+        whole_pending: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte,
+            4
+        )
     }
 }
 
 private {
-
     /// `StringWriter`'s functions, for `Writer`.
     string_writer_table: WriterTable[StringWriter] = WriterTable {
         write = ref StringWriter.write_raw
@@ -163,16 +166,22 @@ private {
     incomplete_tail: function (bytes: UnsafeSlice[Byte]) at: Int {
         count: Int = bytes.get_count()
         at = count
+
         index: Int = count
         loop if index > 0 and count - index < 3 {
             index -= 1
             byte: Byte = bytes.get(index)
-            if is_continuation(byte) { continue }
+
+            if is_continuation(byte) {
+                continue
+            }
+
             // A lead that can start a scalar (`C2..F4`): a bad one is
             // repaired now, never held.
             if byte >= 0xC2 and byte <= 0xF4 and sequence_length(byte) > count - index {
                 at = index
             }
+
             break
         }
     }
@@ -195,7 +204,6 @@ private {
 ///     input: MemoryReader = MemoryReader.over("first\nsecond\n")
 ///     lines: BufferedReader = BufferedReader.over(input.reader())
 MemoryReader: structure {
-
     private {
         /// The bytes read from; borrowed, never owned.
         bytes: UnsafeSlice[Byte]
@@ -225,9 +233,6 @@ MemoryReader: structure {
 }
 
 private {
-
     /// `MemoryReader`'s functions, for `Reader`.
-    memory_reader_table: ReaderTable[MemoryReader] {
-        read = ref MemoryReader.read
-    }
+    memory_reader_table: ReaderTable[MemoryReader] { read = ref MemoryReader.read }
 }

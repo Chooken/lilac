@@ -63,10 +63,12 @@ Canvas: structure {
             error = .Unsupported
             fail
         }
+
         mode: RawMode.enter() else -> why: Io.Error {
             error = why
             fail
         }
+
         enter_alternate_screen()
         hide_cursor()
         canvas = Canvas.new(known.columns, known.rows)
@@ -130,16 +132,20 @@ Canvas: structure {
         column: Int = x
         row: Int = y
         characters: StringCharacterView = self.scratch.characters()
+
         loop {
             character: Character = characters.next() else {
                 break
             }
+
             if character.is_newline() {
                 row += 1
                 column = x
                 continue
             }
+
             columns: Int = character.width()
+
             if columns > 0 {
                 self.draw(column, row, character, columns)
                 column += columns
@@ -157,18 +163,24 @@ Canvas: structure {
         character: Character = self.scratch.first() else {
             return
         }
+
         columns: Int = character.width()
+
         if columns <= 0 or width <= 0 or height <= 0 {
             return
         }
+
         // Start at the first cell inside, keeping a wide character's
         // steps from `x`.
         first: Int = x
+
         if first < 0 {
             first += (columns - 1 - first) / columns * columns
         }
+
         end: Int = (x + width).min(self.width)
         row: Int = y.max(0)
+
         last_row: Int = (y + height).min(self.height)
         loop if row < last_row {
             column: Int = first
@@ -176,6 +188,7 @@ Canvas: structure {
                 self.draw(column, row, character, columns)
                 column += columns
             }
+
             row += 1
         }
     }
@@ -186,6 +199,7 @@ Canvas: structure {
         if width <= 0 or height <= 0 {
             return
         }
+
         right: Int = x + width - 1
         bottom: Int = y + height - 1
         self.fill(x, y, width, 1, "─")
@@ -205,6 +219,7 @@ Canvas: structure {
             cell = blank_cell()
             return
         }
+
         cell = self.cells.read(self.index_of(x, y))
     }
 
@@ -222,33 +237,50 @@ Canvas: structure {
         if y < 0 or not self.contains(x, y / 2) {
             return
         }
+
         row: Int = y / 2
         at: ref Cell = ref self.cells.get(self.index_of(x, row))
         top: Color = .Default
         bottom: Color = .Default
+
         if at.is_pixel {
             top = at.style.foreground
             bottom = at.style.background
         }
+
         if y % 2 == 0 {
             top = color
         } else {
             bottom = color
         }
-        self.place(x, row, Cell { character = Character { text = String.new(UPPER_HALF) }, style = Style.new().color(top).on(bottom), continued = false, is_pixel = true })
+
+        self.place(
+            x,
+            row,
+            Cell {
+                character = Character { text = String.new(UPPER_HALF) }
+                style = Style.new().color(top).on(bottom)
+                continued = false
+                is_pixel = true
+            }
+        )
     }
 
     /// The color of the pixel at (`x`, `y`): `.Default` where its cell
     /// holds text, or outside the canvas.
     get_pixel: function (self: readonly Canvas, x: Int, y: Int) color: Color {
         color = .Default
+
         if y < 0 or not self.contains(x, y / 2) {
             return
         }
+
         cell: readonly Cell = ref self.cells.read(self.index_of(x, y / 2))
+
         if not cell.is_pixel {
             return
         }
+
         color = if y % 2 == 0 then cell.style.foreground else cell.style.background
     }
 
@@ -264,11 +296,13 @@ Canvas: structure {
             self.render(ref out)
             return
         }
+
         if size() -> now: TerminalSize {
             if now.columns != self.width or now.rows != self.height {
                 self.resize(now.columns, now.rows)
             }
         }
+
         self.show_to(Io.standard_output()) else {
             return
         }
@@ -279,12 +313,17 @@ Canvas: structure {
     /// write, then flushes it. `show` is this to standard output.
     show_to: function (self, writer: Io.Writer) nothing else error: Io.Error {
         self.output.clear()
-        out: Formatter.over_terminal[String](ref self.output, ref add_output, writer.terminal_support())
+        out: Formatter.over_terminal[String](
+            ref self.output,
+            ref add_output,
+            writer.terminal_support()
+        )
         self.render(ref out)
         writer.write_bytes(self.output.byte_slice()) else -> why: Io.Error {
             error = why
             fail
         }
+
         writer.flush() else -> why: Io.Error {
             error = why
             fail
@@ -310,12 +349,15 @@ Canvas: structure {
         raw: ref RawMode = self.raw.get_ref() else {
             fail
         }
+
         found: Optional[KeyEvent] = raw.read_key_timeout(0) else {
             fail
         }
+
         pressed: KeyEvent = found.get() else {
             fail
         }
+
         self.check_interrupt(pressed)
         event = pressed
     }
@@ -326,11 +368,13 @@ Canvas: structure {
         raw: ref RawMode = self.raw.get_ref() else {
             @panic("`wait_key` on a canvas from `Canvas.new`, which has no keys")
         }
+
         loop {
             pressed: KeyEvent = raw.read_key() else {
                 Process.exit(0x1)
                 continue
             }
+
             self.check_interrupt(pressed)
             event = pressed
             return
@@ -355,7 +399,8 @@ Canvas: structure {
 
     private {
         /// Whether (`x`, `y`) is a cell of the canvas.
-        contains: function (self: readonly Canvas, x: Int, y: Int) Bool => x >= 0 and y >= 0 and x < self.width and y < self.height
+        contains: function (self: readonly Canvas, x: Int, y: Int) Bool =>
+            x >= 0 and y >= 0 and x < self.width and y < self.height
 
         /// Where the cell at (`x`, `y`) is in `cells`.
         index_of: function (self: readonly Canvas, x: Int, y: Int) Int => y * self.width + x
@@ -366,12 +411,29 @@ Canvas: structure {
             if y < 0 or y >= self.height or x < 0 or x + columns > self.width {
                 return
             }
+
             if columns > 1 {
                 self.split(x + 1, y)
             }
-            self.place(x, y, Cell { character = character, style = self.style, continued = false, is_pixel = false })
+
+            self.place(
+                x,
+                y,
+                Cell {
+                    character = character
+                    style = self.style
+                    continued = false
+                    is_pixel = false
+                }
+            )
+
             if columns > 1 {
-                self.cells.get(self.index_of(x + 1, y)) = Cell { character = space(), style = self.style, continued = true, is_pixel = false }
+                self.cells.get(self.index_of(x + 1, y)) = Cell {
+                    character = space()
+                    style = self.style
+                    continued = true
+                    is_pixel = false
+                }
             }
         }
 
@@ -386,6 +448,7 @@ Canvas: structure {
         /// `y`) is half of, if it is.
         split: function (self, x: Int, y: Int) nothing {
             at: Int = self.index_of(x, y)
+
             if self.cells.get(at).continued {
                 self.blank(at - 1)
             } else if x + 1 < self.width and self.cells.get(at + 1).continued {
@@ -406,6 +469,7 @@ Canvas: structure {
         resize: function (self, columns: Int, rows: Int) nothing {
             cells: List[Cell] = blank_cells(columns * rows)
             kept_columns: Int = columns.min(self.width)
+
             row: Int = 0
             loop if row < rows.min(self.height) {
                 column: Int = 0
@@ -413,13 +477,18 @@ Canvas: structure {
                     cells.get(row * columns + column) = self.cells.get(self.index_of(column, row))
                     column += 1
                 }
+
                 // A wide character cut in half at the new edge goes.
-                if kept_columns > 0 and kept_columns < self.width and self.cells.get(self.index_of(kept_columns, row)).continued {
+                if kept_columns > 0
+                        and kept_columns < self.width
+                        and self.cells.get(self.index_of(kept_columns, row)).continued {
                     edge: ref Cell = ref cells.get(row * columns + kept_columns - 1)
                     edge.character = space()
                 }
+
                 row += 1
             }
+
             self.cells = cells
             self.shown = blank_cells(columns * rows)
             self.width = columns
@@ -433,57 +502,74 @@ Canvas: structure {
         render: function (self, out: ref Formatter) nothing {
             support: TerminalSupport = out.terminal_support()
             out.write(SYNC_ON)
+
             if self.redraw {
                 out.write(Screen.CLEAR)
+
                 index: Int = 0
                 loop if index < self.shown.get_count() {
                     self.shown.get(index) = blank_cell()
                     index += 1
                 }
             }
+
             current: Style.new()
             // Where the cursor is: after the last cell written.
             cursor_x: Int = -1
             cursor_y: Int = -1
+
             row: Int = 0
             loop if row < self.height {
                 column: Int = 0
                 loop if column < self.width {
                     at: Int = self.index_of(column, row)
+
                     if same_cell(self.cells.get(at), self.shown.get(at)) {
                         column += 1
                         continue
                     }
+
                     self.shown.get(at) = self.cells.get(at)
                     cell: ref Cell = ref self.cells.get(at)
+
                     if cell.continued {
                         column += 1
                         continue
                     }
+
                     if column != cursor_x or row != cursor_y {
                         out.write(Cursor.to(row + 1, column + 1))
                     }
+
                     look: Style = shown_style(cell)
+
                     if look != current {
                         if support.colors != .None {
                             out.write_bytes("\x1B[0m")
                             write_sequence(ref out, ref look, support.colors)
                         }
+
                         current = look
                     }
+
                     write_glyph(ref out, ref cell)
                     cursor_x = column + 1
+
                     if column + 1 < self.width and self.cells.get(at + 1).continued {
                         cursor_x = column + 2
                     }
+
                     cursor_y = row
                     column += 1
                 }
+
                 row += 1
             }
+
             if not current.is_plain() and support.colors != .None {
                 out.write_bytes("\x1B[0m")
             }
+
             out.write(SYNC_OFF)
             self.redraw = false
         }
@@ -533,13 +619,16 @@ FramePacer: structure {
     /// frame never makes the next ones rush.
     delay: function (self, fps: Int, now: Uint64) wait: Uint64 {
         wait = 0 as Uint64
+
         if not self.started or fps <= 0 {
             self.started = true
             self.last = now.data
             return
         }
+
         period: @bit64 = @i_div_u_64(0x3B9ACA00, @extend_zero(fps as @bit_native))
         due: @bit64 = @i_add_64(self.last, period)
+
         if @i_less_than_u_64(now.data, due) {
             wait = Uint64 { data = @i_sub_64(due, now.data) }
             self.last = due
@@ -570,12 +659,14 @@ private {
     space: function () Character => Character { text = String.new(" ") }
 
     /// A space in the default style.
-    blank_cell: function () Cell => Cell { character = space(), style = Style.new(), continued = false, is_pixel = false }
+    blank_cell: function () Cell =>
+        Cell { character = space(), style = Style.new(), continued = false, is_pixel = false }
 
     /// `count` blank cells.
     blank_cells: function (count: Int) cells: List[Cell] {
         cells = List[Cell].new()
         cells.reserve(count)
+
         loop if cells.get_count() < count {
             cells.add(blank_cell())
         }
@@ -583,17 +674,23 @@ private {
 
     /// Whether two cells look the same.
     same_cell: function (a: readonly Cell, b: readonly Cell) Bool =>
-        a.continued == b.continued and a.is_pixel == b.is_pixel and a.style == b.style and Memory.equal_bytes(a.character.text.byte_slice(), b.character.text.byte_slice())
+        a.continued == b.continued
+        and a.is_pixel == b.is_pixel
+        and a.style == b.style
+        and Memory.equal_bytes(a.character.text.byte_slice(), b.character.text.byte_slice())
 
     /// The style a cell is written in: its own, or for pixels, the colors
     /// of the half block `write_glyph` writes.
     shown_style: function (cell: readonly Cell) style: Style {
         style = cell.style
+
         if not cell.is_pixel {
             return
         }
+
         top: Color = cell.style.foreground
         bottom: Color = cell.style.background
+
         if top == .Default {
             // The lower half block in the bottom color, or a space.
             style = Style.new().color(bottom)
@@ -610,6 +707,7 @@ private {
             out.write(cell.character)
             return
         }
+
         if cell.style.foreground != .Default {
             out.write_bytes(UPPER_HALF)
         } else if cell.style.background != .Default {
@@ -622,13 +720,14 @@ private {
     /// Whether `event` is Ctrl+C.
     is_interrupt: function (event: KeyEvent) is: Bool {
         is = false
+
         if not event.control or event.alt {
             return
         }
+
         match event.key {
             .Character -> scalar: Scalar => is = scalar == 'c'
-        } else {
-        }
+        } else {}
     }
 
     /// The sink `show` writes a frame into a string with.

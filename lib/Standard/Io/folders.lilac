@@ -13,7 +13,6 @@ PathInfo: alias Os.PathInfo
 
 /// One thing in a folder, from `list_folder`.
 FolderEntry: structure {
-
     /// Its name in the folder, without the folder's own path. What isn't valid
     /// text in it shows as U+FFFD, and such a name doesn't open the file.
     name: String
@@ -31,7 +30,6 @@ FolderEntry: structure {
 ///         print_line($"{folder}/{entry.name}")
 ///     }
 list_folder: function (path: Format) entries: List[FolderEntry] else error: Error {
-
     buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
@@ -60,7 +58,6 @@ list_folder: function (path: Format) entries: List[FolderEntry] else error: Erro
 /// Makes the folder `path`, and any it is in that are missing. One that is
 /// there already is fine; a file there is `.AlreadyExists`.
 create_folder: function (path: Format) nothing else error: Error {
-
     buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
@@ -76,7 +73,6 @@ create_folder: function (path: Format) nothing else error: Error {
 
 /// Removes the folder at `path`, which must be empty (`.DirectoryNotEmpty`).
 remove_folder: function (path: Format) nothing else error: Error {
-
     buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
@@ -95,7 +91,6 @@ remove_folder: function (path: Format) nothing else error: Error {
 /// does renaming onto a folder (on Linux and macOS a folder may take an empty
 /// one's place).
 rename: function (from: Format, to: Format) nothing else error: Error {
-
     source: PathBuffer.empty()
     target: PathBuffer.empty()
 
@@ -121,7 +116,6 @@ rename: function (from: Format, to: Format) nothing else error: Error {
 ///     info: PathInfo = path_info("save.txt") else -> error: Error { ... }
 ///     print_line($"{info.size} bytes")
 path_info: function (path: Format) info: PathInfo else error: Error {
-
     buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
@@ -138,7 +132,6 @@ path_info: function (path: Format) info: PathInfo else error: Error {
 /// Whether anything is at `path`. Another program may make or remove it at any
 /// moment, so open a file to find out whether it opens.
 exists: function (path: Format) found: Bool {
-
     found = false
 
     buffer: PathBuffer.empty()
@@ -158,14 +151,12 @@ exists: function (path: Format) found: Bool {
 ///     folder: String = current_folder() else -> error: Error { ... }
 ///     print_line($"{folder}/save.txt")
 current_folder: function () path: String else error: Error {
-
     bytes: Memory[Byte] = Memory[Byte].new(LONGEST_PATH)
     length: Int = Os.current_folder(ref bytes.get(0).data, LONGEST_PATH) else fail
     path = String.from_bytes_lossy(bytes.slice(Range.of(0, length)))
 }
 
 private {
-
     /// In bytes. Windows allows 32,767 units, each at most three bytes.
     LONGEST_PATH: Int => 98304
 
@@ -174,8 +165,10 @@ private {
 
     /// Adds what is left in `folder` to `entries`: why it stopped, unless that
     /// was the end.
-    add_entries: function (folder: ref Os.OpenFolder, entries: ref List[FolderEntry]) failure: Optional[Error] {
-
+    add_entries: function (
+        folder: ref Os.OpenFolder,
+        entries: ref List[FolderEntry]
+    ) failure: Optional[Error] {
         failure = .None
 
         loop {
@@ -188,15 +181,18 @@ private {
                 return
             }
 
-            entries.add(FolderEntry { name = String.from_bytes_lossy(found.name), kind = found.kind })
+            entries.add(FolderEntry {
+                name = String.from_bytes_lossy(found.name)
+                kind = found.kind
+            })
         }
     }
 
-    comes_first: function (left: readonly FolderEntry, right: readonly FolderEntry) Bool => left.name < right.name
+    comes_first: function (left: readonly FolderEntry, right: readonly FolderEntry) Bool =>
+        left.name < right.name
 
     /// Makes the folder `path`, first the ones it is in when they are missing.
     create_whole_path: function (path: UnsafeSlice[Byte]) nothing else error: Error {
-
         first_error: Error = create_one(path).get() else {
             return
         }
@@ -228,11 +224,9 @@ private {
     /// may have made it, and Windows says of a drive's own folder that it may
     /// not be made, so the folder itself is looked for.
     create_one: function (path: UnsafeSlice[Byte]) failure: Optional[Error] {
-
         failure = .None
 
         Os.create_folder(path) else -> error: Error {
-
             if not is_folder(path) {
                 failure = .Some(error)
             }
@@ -242,7 +236,6 @@ private {
     }
 
     is_folder: function (path: UnsafeSlice[Byte]) found: Bool {
-
         found = false
 
         if Os.path_kind(path) -> kind: PathKind {
@@ -253,9 +246,7 @@ private {
     /// The path of the folder `path` is in, as far as `path` says: fails for a
     /// lone name, and for a root.
     parent_of: function (path: UnsafeSlice[Byte]) parent: UnsafeSlice[Byte] else nothing {
-
         end: Int = path.get_count()
-
         // Slashes at the end, then the last name, then the slashes before it.
         loop if end > 0 and is_slash(path.get(end - 1)) {
             end -= 1
@@ -276,5 +267,6 @@ private {
         parent = path.slice(Range.of(0, end))
     }
 
-    is_slash: function (byte: Byte) Bool => byte == SLASH or (Os.PLATFORM == .Windows and byte == BACKSLASH)
+    is_slash: function (byte: Byte) Bool =>
+        byte == SLASH or (Os.PLATFORM == .Windows and byte == BACKSLASH)
 }

@@ -19,8 +19,13 @@ small: function (n: @bit_native) @bit16 => match n {
     0x4 => 0x7
 } else 0x9
 
-one: function () n: Int { n = 1 }
-two: function () n: Int { n = 2 }
+one: function () n: Int {
+    n = 1
+}
+
+two: function () n: Int {
+    n = 2
+}
 
 pick: function (n: @bit_native) f: ref function () Int {
     f = match n {
@@ -40,7 +45,10 @@ mixed: function (n: @bit_native) @bit16 => match n {
 } else 0x9
 
 test "each arm of a table and past its end" {
-    expect_text($"{word(0x0)} {word(0x1)} {word(0x2)} {word(0x3)} {word(0x4)}", "zero  two three many")
+    expect_text(
+        $"{word(0x0)} {word(0x1)} {word(0x2)} {word(0x3)} {word(0x4)}",
+        "zero  two three many"
+    )
     expect_text($"{word(@i_sub_native(0x0, 0x1))}", "many")
     expect(small(0x0) == 0x0 and small(0x1) == 0x102 and small(0x2) == 0xffff)
     expect(small(0x3) == 0x0 and small(0x4) == 0x7 and small(0x5) == 0x9)

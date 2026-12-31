@@ -1,10 +1,8 @@
-
 /// Whole pages from the OS for each allocation (`Os.map_pages`), given
 /// back to it when freed. It keeps no state, so every thread may use it,
 /// but each allocation takes at least a page: allocate in bulk from it, or
 /// put an arena over it. Aligns to at most a page.
 PageAllocator: structure {
-
     ALLOCATOR_TABLE: ref AllocatorTable[PageAllocator] => ref page_table
 
     /// This allocator as an `Allocator`. It keeps no state, so the handle
@@ -51,9 +49,9 @@ PageAllocator: structure {
 
         allocation = UnsafeSlice[T].new(
             self.allocate_raw(
-                array_size(@size_of(T), count), 
+                array_size(@size_of(T), count),
                 @align_of(T)
-            ) as ref T, 
+            ) as ref T,
             count
         )
     }
@@ -62,7 +60,11 @@ PageAllocator: structure {
     /// `new_count` elements, keeping the first of them; new elements are
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
-    unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+    unsafe_reallocate[T]: function (
+        self,
+        memory: UnsafeSlice[T],
+        new_count: Int
+    ) allocation: UnsafeSlice[T] {
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             say_type(@type_name(T), array_size(@size_of(T), new_count))
         }
@@ -97,13 +99,16 @@ PageAllocator: structure {
     allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
         check_request(size, alignment)
         within_page(alignment)
+
         if size == 0 {
             allocation = empty_allocation(alignment)
             return
         }
+
         pages: ref unknown = Os.map_pages(size as @bit_native) else {
             @panic("Out of memory.")
         }
+
         allocation = pages
 
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
@@ -122,25 +127,39 @@ PageAllocator: structure {
 
     /// In place while the size stays within the same pages, else moved to
     /// new pages.
-    reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+    reallocate_raw: function (
+        self,
+        memory: ref unknown,
+        old_size: Int,
+        new_size: Int,
+        alignment: Int
+    ) allocation: ref unknown {
         check_request(old_size, alignment)
         check_request(new_size, alignment)
         within_page(alignment)
+
         if old_size == 0 {
             allocation = self.allocate_raw(new_size, alignment)
             return
         }
+
         if new_size == 0 {
             self.free_raw(memory, old_size, alignment)
             allocation = empty_allocation(alignment)
             return
         }
+
         page: Int = @builtin.Target.page_size
+
         if (old_size - 1) / page == (new_size - 1) / page {
             // What a shrink gives back goes back to zero, for a later
             // growth.
             if new_size < old_size {
-                @memset(@ptr_add(memory, new_size as @bit_native), 0x0, (old_size - new_size) as @bit_native)
+                @memset(
+                    @ptr_add(memory, new_size as @bit_native),
+                    0x0,
+                    (old_size - new_size) as @bit_native
+                )
             }
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
@@ -175,9 +194,11 @@ PageAllocator: structure {
     free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
         check_request(size, alignment)
         within_page(alignment)
+
         if size == 0 {
             return
         }
+
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_plain_given(
                 page_place,
@@ -196,7 +217,6 @@ PageAllocator: structure {
 }
 
 private {
-
     /// The allocator `ALLOCATOR` is built over: stateless, so one global
     /// instance serves every handle.
     page_allocator_instance: PageAllocator = PageAllocator {}
@@ -213,5 +233,4 @@ private {
         reallocate = ref PageAllocator.reallocate_raw
         free = ref PageAllocator.free_raw
     }
-
 }

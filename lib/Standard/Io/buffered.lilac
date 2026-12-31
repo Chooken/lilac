@@ -16,7 +16,6 @@ BUFFER_COUNT: Int => 0x2000
 ///     writer.write_line($"{count} items") else -> e: Error { ... }
 ///     writer.flush() else -> e: Error { ... }
 BufferedWriter: scoped structure {
-
     private {
         /// Where the bytes go once they leave the buffer.
         inner_writer: Writer
@@ -36,7 +35,8 @@ BufferedWriter: scoped structure {
     )
 
     /// The table's `write`: takes all of `bytes`, through the buffer.
-    write: function (self, bytes: UnsafeSlice[Byte]) Result[Int, Error] => self.buffer.write(self.inner_writer, bytes)
+    write: function (self, bytes: UnsafeSlice[Byte]) Result[Int, Error] =>
+        self.buffer.write(self.inner_writer, bytes)
 
     /// Writes out what is buffered, then flushes the inner writer. The
     /// buffer is emptied even when the write fails.
@@ -48,11 +48,9 @@ BufferedWriter: scoped structure {
 }
 
 private {
-
     /// The bytes a `BufferedWriter` or standard output holds back. It does
     /// not know where they go: each call is given the writer.
     WriteBuffer: structure {
-
         /// Room for bytes not yet written; the first `used` are waiting.
         bytes: @array(Byte, 0x2000)
         /// How many of them are waiting.
@@ -73,16 +71,19 @@ private {
         /// buffer is dropped, so a closed pipe fails once, not on every
         /// later write.
         write: function (self, out: Writer, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
-
             rest: UnsafeSlice[Byte] = bytes
 
             // Line mode: the lines go out now, the unfinished line waits.
             if self.line {
                 if last_newline(rest) -> newline: Int {
-                    self.write_through(out, rest.slice(Range.of(0, newline + 1))) else -> error: Error {
+                    self.write_through(
+                        out,
+                        rest.slice(Range.of(0, newline + 1))
+                    ) else -> error: Error {
                         result = .Error(error)
                         return
                     }
+
                     rest = rest.slice(Range.of(newline + 1, rest.get_count()))
                 }
             }
@@ -110,7 +111,6 @@ private {
 
         /// Writes out what is waiting, then flushes `out`.
         flush: function (self, out: Writer) result: Result[Empty, Error] {
-
             self.write_out(out) else -> error: Error {
                 result = .Error(error)
                 return
@@ -121,16 +121,18 @@ private {
                 return
             }
 
-            result = .Ok(Empty{})
+            result = .Ok(Empty {})
         }
 
         /// The whole buffer, used or not.
-        view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
+        view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+            @array_len(self.bytes)
+        )
 
         /// Writes out what is waiting and empties the buffer, also when
         /// the write fails.
         write_out: function (self, out: Writer) nothing else error: Error {
-
             if self.used == 0 {
                 return
             }
@@ -146,8 +148,11 @@ private {
 
         /// Writes out the buffer and then `text`, which ends a line: in
         /// one write when `text` fits after what is waiting.
-        write_through: function (self, out: Writer, text: UnsafeSlice[Byte]) nothing else error: Error {
-
+        write_through: function (
+            self,
+            out: Writer,
+            text: UnsafeSlice[Byte]
+        ) nothing else error: Error {
             if self.used + text.get_count() <= BUFFER_COUNT {
                 text.copy_to(self.view(), self.used)
                 self.used += text.get_count()
@@ -155,6 +160,7 @@ private {
                     error = write_error
                     fail
                 }
+
                 return
             }
 
@@ -162,6 +168,7 @@ private {
                 error = write_error
                 fail
             }
+
             out.write_bytes(text) else -> write_error: Error {
                 error = write_error
                 fail
@@ -171,14 +178,12 @@ private {
 }
 
 private {
-
     /// Where the last newline in `bytes` is; fails when there is none.
     last_newline: function (bytes: UnsafeSlice[Byte]) at: Int else nothing {
-
         index: Int = bytes.get_count()
-
         loop if index > 0 {
             index -= 1
+
             if bytes.get(index) == 0x0A {
                 at = index
                 return

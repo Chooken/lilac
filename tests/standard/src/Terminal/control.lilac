@@ -5,7 +5,10 @@ using Standard.Terminal
 
 test "cursor moves are their sequences" {
     expect_text($"{shown(.None, $"{Cursor.to(3, 14)}")}", "\x1B[3;14H")
-    expect_text($"{shown(.None, $"{Cursor.up(2)}{Cursor.down(3)}{Cursor.right(4)}{Cursor.left(5)}")}", "\x1B[2A\x1B[3B\x1B[4C\x1B[5D")
+    expect_text(
+        $"{shown(.None, $"{Cursor.up(2)}{Cursor.down(3)}{Cursor.right(4)}{Cursor.left(5)}")}",
+        "\x1B[2A\x1B[3B\x1B[4C\x1B[5D"
+    )
     expect_text($"{shown(.None, $"{Cursor.to_column(7)}")}", "\x1B[7G")
 }
 
@@ -21,11 +24,17 @@ test "saving, hiding and showing the cursor" {
 test "clearing the screen and the line" {
     expect_text($"{shown(.None, $"{Screen.CLEAR}{Screen.CLEAR_BELOW}")}", "\x1B[2J\x1B[0J")
     expect_text($"{shown(.None, $"{Line.CLEAR}{Line.CLEAR_RIGHT}")}", "\x1B[2K\x1B[0K")
-    expect_text($"{shown(.None, $"{Screen.ENTER_ALTERNATE}{Screen.LEAVE_ALTERNATE}")}", "\x1B[?1049h\x1B[?1049l")
+    expect_text(
+        $"{shown(.None, $"{Screen.ENTER_ALTERNATE}{Screen.LEAVE_ALTERNATE}")}",
+        "\x1B[?1049h\x1B[?1049l"
+    )
 }
 
 test "control writes nothing where the destination takes none" {
-    plain: String = shown_with(TerminalSupport { colors = .Rgb, control = false }, $"a{Cursor.to(1, 1)}{Screen.CLEAR}{Cursor.HIDE}b")
+    plain: String = shown_with(
+        TerminalSupport { colors = .Rgb, control = false },
+        $"a{Cursor.to(1, 1)}{Screen.CLEAR}{Cursor.HIDE}b"
+    )
     expect_text($"{plain}", "ab")
     expect_text($"{Cursor.to(1, 1)}{Line.CLEAR}c", "c")
 }

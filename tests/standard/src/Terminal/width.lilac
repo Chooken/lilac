@@ -46,16 +46,22 @@ test "a character's width" {
     text: String = $"a日e\xCC\x81😀\xCC\x81"
     widths: String = $""
     view: StringCharacterView = text.characters()
+
     loop {
-        character: Character = view.next() else { break }
+        character: Character = view.next() else {
+            break
+        }
+
         widths.add($"{character.width()}")
     }
+
     expect_text($"{widths}", "1212")
     lone: String = $"\xCC\x81"
     first: Character = lone.characters().next() else {
         expect_with(false, "no character")
         return
     }
+
     expect_equal[Int](first.width(), 0)
 }
 

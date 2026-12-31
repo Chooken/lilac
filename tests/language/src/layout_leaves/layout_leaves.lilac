@@ -16,9 +16,11 @@ Vector3: structure {
 Instance: structure {
     flag: @bit8
     axis: Vector3
+
     private {
         secret: @bit64
     }
+
     colors: @array(@bit16, 0x2)
 }
 
@@ -46,6 +48,7 @@ Pair[T]: structure {
 describe[T]: function () nothing {
     count: Uint = @layout_count(T)
     print_line($"{count} leaves")
+
     i: Uint = 0
     loop if i < count {
         at: @bit_native = i
@@ -73,5 +76,7 @@ program: function () nothing {
 
 test "layout_leaves" {
     program()
-    Transcript.expect_printed("7 leaves\n  `flag` at 0, 1 bytes, @bit8\n  `axis.x.data` at 4, 4 bytes, @fbit32\n  `axis.y.data` at 8, 4 bytes, @fbit32\n  `axis.z.data` at 12, 4 bytes, @fbit32\n  `secret` at 16, 8 bytes, @bit64\n  `colors[0]` at 24, 2 bytes, @bit16\n  `colors[1]` at 26, 2 bytes, @bit16\n3 leaves\n  `shape` at 0, 8 bytes, layout_leaves.Shape\n  `bits` at 8, 4 bytes, layout_leaves.Bits\n  `next` at 16, 8 bytes, ref layout_leaves.Instance\n2 leaves\n  `first` at 0, 1 bytes, @bit8\n  `second` at 1, 1 bytes, @bit8\n1 leaves\n  `` at 0, 4 bytes, @fbit32\n6 leaves\n  `[0].x.data` at 0, 4 bytes, @fbit32\n  `[0].y.data` at 4, 4 bytes, @fbit32\n  `[0].z.data` at 8, 4 bytes, @fbit32\n  `[1].x.data` at 12, 4 bytes, @fbit32\n  `[1].y.data` at 16, 4 bytes, @fbit32\n  `[1].z.data` at 20, 4 bytes, @fbit32\nsecret at 16\n")
+    Transcript.expect_printed(
+        "7 leaves\n  `flag` at 0, 1 bytes, @bit8\n  `axis.x.data` at 4, 4 bytes, @fbit32\n  `axis.y.data` at 8, 4 bytes, @fbit32\n  `axis.z.data` at 12, 4 bytes, @fbit32\n  `secret` at 16, 8 bytes, @bit64\n  `colors[0]` at 24, 2 bytes, @bit16\n  `colors[1]` at 26, 2 bytes, @bit16\n3 leaves\n  `shape` at 0, 8 bytes, layout_leaves.Shape\n  `bits` at 8, 4 bytes, layout_leaves.Bits\n  `next` at 16, 8 bytes, ref layout_leaves.Instance\n2 leaves\n  `first` at 0, 1 bytes, @bit8\n  `second` at 1, 1 bytes, @bit8\n1 leaves\n  `` at 0, 4 bytes, @fbit32\n6 leaves\n  `[0].x.data` at 0, 4 bytes, @fbit32\n  `[0].y.data` at 4, 4 bytes, @fbit32\n  `[0].z.data` at 8, 4 bytes, @fbit32\n  `[1].x.data` at 12, 4 bytes, @fbit32\n  `[1].y.data` at 16, 4 bytes, @fbit32\n  `[1].z.data` at 20, 4 bytes, @fbit32\nsecret at 16\n"
+    )
 }

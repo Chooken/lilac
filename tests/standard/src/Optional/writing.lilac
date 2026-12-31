@@ -70,7 +70,10 @@ test "what is held is written where it is" {
 test "a format that may change what it writes gets a copy" {
     changing: Optional[Changing] = .Some(Changing { value = 1 })
     result: Result[Changing, Int] = .Ok(Changing { value = 5 })
-    expect_text($"{changing} {changing} {result}", "Some(changing 2) Some(changing 2) Ok(changing 6)")
+    expect_text(
+        $"{changing} {changing} {result}",
+        "Some(changing 2) Some(changing 2) Ok(changing 6)"
+    )
 }
 
 test "a container says whether it can be written" {

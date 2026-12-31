@@ -27,7 +27,6 @@ NormalForm: either {
 /// It reads the text through an `UnsafeSlice`, which must stay valid
 /// while it runs, and allocates nothing.
 Normalizer: structure {
-
     private {
         /// The decomposed text.
         decomposer: Decomposer
@@ -48,7 +47,8 @@ Normalizer: structure {
         /// Whether the decomposer has run out.
         ended: Bool
 
-        scalar_at: function (self, index: Int) ref Uint32 => ref @array_at(ref self.scalars, index as @bit_native)
+        scalar_at: function (self, index: Int) ref Uint32 =>
+            ref @array_at(ref self.scalars, index as @bit_native)
 
         /// The next composed scalar; fails at the end.
         next_composed: function (self) value: Uint32 else nothing {
@@ -65,10 +65,13 @@ Normalizer: structure {
                     self.scalar_at(index - self.ready) = self.scalar_at(index)
                     index += 1
                 }
+
                 self.held -= self.ready
+
                 if self.starter >= 0 {
                     self.starter -= self.ready
                 }
+
                 self.ready = 0
                 self.handed = 0
 
@@ -76,6 +79,7 @@ Normalizer: structure {
                     if self.held == 0 {
                         fail
                     }
+
                     self.ready = self.held
                     continue
                 }
@@ -87,7 +91,10 @@ Normalizer: structure {
 
                 // Blocked: a starter, or a mark of this class or higher,
                 // stands between it and the starter.
-                blocked: Bool = if class == 0 then self.held - 1 != self.starter else self.last != 0 and self.last >= class
+                blocked: Bool =
+                    if class == 0 then self.held - 1 != self.starter
+                    else self.last != 0 and self.last >= class
+
                 if self.starter >= 0 and not blocked {
                     if compose(self.scalar_at(self.starter), scalar) -> composite: Uint32 {
                         self.scalar_at(self.starter) = composite
@@ -103,6 +110,7 @@ Normalizer: structure {
                 } else {
                     self.last = class
                 }
+
                 self.scalar_at(self.held) = scalar
                 self.held += 1
             }
@@ -130,12 +138,15 @@ Normalizer: structure {
             composed: Uint32 = self.next_composed() else {
                 fail
             }
+
             value = Scalar { bits = composed }
             return
         }
+
         scalar: Uint32, _class: Uint8 = self.decomposer.next() else {
             fail
         }
+
         value = Scalar { bits = scalar }
     }
 }
@@ -170,10 +181,12 @@ is_nfc: function (bytes: UnsafeSlice[Byte]) nfc: Bool {
 
         scalar: Uint32, length: Int = decode_valid(bytes, at)
         class: Uint8 = combining_class(scalar)
+
         if (class != 0 and last > class) or nfc_quick_check(scalar) != 0x0 {
             nfc = false
             return
         }
+
         last = class
         at += length
     }
@@ -182,23 +195,30 @@ is_nfc: function (bytes: UnsafeSlice[Byte]) nfc: Bool {
 /// Whether `bytes`, valid UTF-8, are in `form` already.
 is_normalized: function (bytes: UnsafeSlice[Byte], form: NormalForm) normalized: Bool {
     normalized = true
+
     if form == .Nfc and is_nfc(bytes) {
         return
     }
+
     normalizer: Normalizer.of(bytes, form)
     at: Int = 0
+
     loop if normalizer.next() -> scalar: Scalar {
         if at == bytes.get_count() {
             normalized = false
             return
         }
+
         value: Uint32, length: Int = decode_valid(bytes, at)
+
         if scalar.value() != value {
             normalized = false
             return
         }
+
         at += length
     }
+
     normalized = at == bytes.get_count()
 }
 
@@ -208,12 +228,15 @@ is_normalized: function (bytes: UnsafeSlice[Byte], form: NormalForm) normalized:
 canonically_equal: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) equal: Bool {
     at: Int = Memory.first_difference(a, b)
     equal = at == a.get_count() and at == b.get_count()
+
     if equal or (starts_alone(a, at) and starts_alone(b, at)) {
         return
     }
+
     if is_nfc(a) and is_nfc(b) {
         return
     }
+
     equal = equal_decomposed(a, b)
 }
 
@@ -222,18 +245,22 @@ canonically_equal: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) equal: 
 /// order is its scalar order, so two NFC texts compare as bytes.
 canonical_order: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) ordering: Ordering {
     at: Int = Memory.first_difference(a, b)
+
     if at == a.get_count() and at == b.get_count() {
         ordering = .Equal
         return
     }
+
     if starts_alone(a, at) and starts_alone(b, at) {
         ordering = Memory.compare_at(a, b, at)
         return
     }
+
     if is_nfc(a) and is_nfc(b) {
         ordering = Memory.compare_bytes(a, b)
         return
     }
+
     ordering = order_composed(a, b)
 }
 
@@ -245,6 +272,7 @@ canonical_hash: function (bytes: UnsafeSlice[Byte]) hash: @bit64 {
         hash = Hash.Wyhash.hash(0x0, bytes)
         return
     }
+
     hash = hash_composed(bytes)
 }
 
@@ -254,24 +282,27 @@ canonical_hash: function (bytes: UnsafeSlice[Byte]) hash: @bit64 {
 canonical_combining_class: function (scalar: Scalar) Uint8 => combining_class(scalar.value())
 
 private {
-
     /// `canonically_equal`, by taking both apart. A function of its own, since
     /// few texts need its two buffers.
     equal_decomposed: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) equal: Bool {
         equal = false
         left: Normalizer.of(a, .Nfd)
         right: Normalizer.of(b, .Nfd)
+
         loop {
             x: Scalar = left.next() else {
                 _: Scalar = right.next() else {
                     equal = true
                     return
                 }
+
                 return
             }
+
             y: Scalar = right.next() else {
                 return
             }
+
             if x != y {
                 return
             }
@@ -283,6 +314,7 @@ private {
     order_composed: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) ordering: Ordering {
         left: Normalizer.of(a, .Nfc)
         right: Normalizer.of(b, .Nfc)
+
         loop {
             x: Scalar = left.next() else {
                 ordering = .Less
@@ -290,12 +322,15 @@ private {
                     ordering = .Equal
                     return
                 }
+
                 return
             }
+
             y: Scalar = right.next() else {
                 ordering = .Greater
                 return
             }
+
             if x != y {
                 ordering = x.compare(y)
                 return
@@ -310,14 +345,17 @@ private {
         chunk: @array(Byte, 64) {}
         whole: UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), 64)
         filled: Int = 0
+
         normalizer: Normalizer.of(bytes, .Nfc)
         loop if normalizer.next() -> scalar: Scalar {
             if filled > 60 {
                 hasher.update(whole.slice(Range.of(0, filled)))
                 filled = 0
             }
+
             filled += encode(scalar, whole.slice(Range.of(filled, 64)))
         }
+
         hasher.update(whole.slice(Range.of(0, filled)))
         hash = hasher.final()
     }
@@ -353,7 +391,9 @@ private {
 
         second: Byte = bytes.get(at + 1)
         third: Byte = bytes.get(at + 2)
-        kana = second >= 0x81 and second <= 0x83 and not (second == 0x82 and (third == 0x99 or third == 0x9A))
+        kana = second >= 0x81
+            and second <= 0x83
+            and not (second == 0x82 and (third == 0x99 or third == 0x9A))
     }
 
     /// Whether the scalar that byte `at` is in stands alone, and so does the
@@ -430,10 +470,12 @@ private {
         next: function (self) scalar: Uint32, class: Uint8 else nothing {
             if self.handed == self.count {
                 self.refill()
+
                 if self.count == 0 {
                     fail
                 }
             }
+
             scalar = @array_at(ref self.scalars, self.handed as @bit_native)
             class = @array_at(ref self.classes, self.handed as @bit_native)
             self.handed += 1
@@ -461,15 +503,19 @@ private {
                 if self.bytes.get(self.at) < 0x80 {
                     break
                 }
+
                 scalar: Uint32, length: Int = decode_valid(self.bytes, self.at)
                 marks: Int = leading_marks(scalar)
+
                 if marks == 0 {
                     break
                 }
+
                 if self.marks() + marks > MAX_MARKS {
                     self.joiner = true
                     break
                 }
+
                 self.at += length
                 self.push_decomposition(scalar)
             }
@@ -480,11 +526,13 @@ private {
         /// How many marks the run holds.
         marks: function (self: readonly Decomposer) count: Int {
             count = 0
+
             index: Int = 0
             loop if index < self.count {
                 if @array_at(ref self.classes, index as @bit_native) != 0 {
                     count += 1
                 }
+
                 index += 1
             }
         }
@@ -501,21 +549,30 @@ private {
                 index: Uint32 = scalar - S_BASE
                 self.push(L_BASE + index / N_COUNT, 0)
                 self.push(V_BASE + index % N_COUNT / T_COUNT, 0)
+
                 if index % T_COUNT != 0 {
                     self.push(T_BASE + index % T_COUNT, 0)
                 }
+
                 return
             }
+
             entry: @bit32 = decomposition_entry(scalar)
+
             if entry == 0x0 {
                 self.push(scalar, combining_class(scalar))
                 return
             }
+
             at: @bit_native = @extend_zero(@i_sub_32(entry, 0x1))
             parts: @bit_native = @extend_zero(@load_u8(ref @byte_buffer_ptr(DECOMPOSITIONS), at))
+
             part: @bit_native = 0x0
             loop if @i_less_than_u_native(part, parts) {
-                value: Uint32 = read3(DECOMPOSITIONS, @i_add_native(@i_add_native(at, 0x1), @i_mul_native(part, 0x3)))
+                value: Uint32 = read3(
+                    DECOMPOSITIONS,
+                    @i_add_native(@i_add_native(at, 0x1), @i_mul_native(part, 0x3))
+                )
                 self.push(value, combining_class(value))
                 part = @i_add_native(part, 0x1)
             }
@@ -530,13 +587,16 @@ private {
                 loop if at > 0 {
                     before: Uint8 = @array_at(ref self.classes, (at - 1) as @bit_native)
                     class: Uint8 = @array_at(ref self.classes, at as @bit_native)
+
                     if class == 0 or before <= class {
                         break
                     }
+
                     swap_at[Uint32](ref self.scalars, at)
                     swap_at[Uint8](ref self.classes, at)
                     at -= 1
                 }
+
                 index += 1
             }
         }
@@ -554,14 +614,18 @@ private {
     leading_marks: function (scalar: Uint32) count: Int {
         count = 0
         entry: @bit32 = decomposition_entry(scalar)
+
         if entry == 0x0 {
             if combining_class(scalar) != 0x0 {
                 count = 1
             }
+
             return
         }
+
         at: @bit_native = @extend_zero(@i_sub_32(entry, 0x1))
         first: Uint32 = read3(DECOMPOSITIONS, @i_add_native(at, 0x1))
+
         if combining_class(first) != 0x0 {
             parts: Uint8 = @load_u8(ref @byte_buffer_ptr(DECOMPOSITIONS), at)
             count = parts as Int
@@ -571,32 +635,45 @@ private {
     /// The primary composite of `first` and `second`; fails when they
     /// have none.
     compose: function (first: Uint32, second: Uint32) composite: Uint32 else nothing {
-        if first >= L_BASE and first < L_BASE + L_COUNT and second >= V_BASE and second < V_BASE + V_COUNT {
+        if first >= L_BASE
+                and first < L_BASE + L_COUNT
+                and second >= V_BASE
+                and second < V_BASE + V_COUNT {
             composite = S_BASE + ((first - L_BASE) * V_COUNT + (second - V_BASE)) * T_COUNT
             return
         }
-        if first >= S_BASE and first < S_BASE + S_COUNT and (first - S_BASE) % T_COUNT == 0 and second > T_BASE and second < T_BASE + T_COUNT {
+
+        if first >= S_BASE
+                and first < S_BASE + S_COUNT
+                and (first - S_BASE) % T_COUNT == 0
+                and second > T_BASE
+                and second < T_BASE + T_COUNT {
             composite = first + (second - T_BASE)
             return
         }
+
         // Binary search over the rows, ordered by first, then second.
         low: Int = 0
+
         high: Int = COMPOSITION_COUNT
         loop if low < high {
             middle: Int = low + (high - low) / 2
             row: @bit_native = @i_mul_native(middle as @bit_native, 0x9)
             row_first: Uint32 = read3(COMPOSITIONS, row)
             row_second: Uint32 = read3(COMPOSITIONS, @i_add_native(row, 0x3))
+
             if row_first == first and row_second == second {
                 composite = read3(COMPOSITIONS, @i_add_native(row, 0x6))
                 return
             }
+
             if row_first < first or (row_first == first and row_second < second) {
                 low = middle + 1
             } else {
                 high = middle
             }
         }
+
         fail
     }
 
@@ -606,6 +683,9 @@ private {
         low: @bit32 = @extend_zero(@load_u8(ref bytes, at))
         middle: @bit32 = @extend_zero(@load_u8(ref bytes, @i_add_native(at, 0x1)))
         high: @bit32 = @extend_zero(@load_u8(ref bytes, @i_add_native(at, 0x2)))
-        value = @bit_or_32(low, @bit_or_32(@bit_shift_left_32(middle, 0x8), @bit_shift_left_32(high, 0x10)))
+        value = @bit_or_32(
+            low,
+            @bit_or_32(@bit_shift_left_32(middle, 0x8), @bit_shift_left_32(high, 0x10))
+        )
     }
 }

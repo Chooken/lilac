@@ -1,5 +1,4 @@
 private {
-
     /// A link of an intrusive list: a `T` elsewhere in memory, or nothing.
     /// It owns nothing, and a zeroed one is `None`. A generic argument is
     /// never a reference, so this holds its own.
@@ -20,6 +19,7 @@ private {
                     return
                 }
             }
+
             fail
         }
     }

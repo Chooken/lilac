@@ -49,6 +49,7 @@ use_streams: function (streams: SharedStreams) nothing {
     if borrowed_streams.is_some() {
         @panic("use_streams: already using another program's streams")
     }
+
     borrowed_streams = .Some(streams)
 }
 
@@ -63,9 +64,11 @@ stop_using_streams: function () nothing {
     streams: SharedStreams = borrowed_streams.get() else {
         return
     }
+
     loop if take_exit_hook() -> hook: ExitHook {
         streams.remove_exit_hook(hook.run)
     }
+
     streams.flush()
     // Through an address, since the compiler cannot see what the caller
     // knows: no thread of this library is left.

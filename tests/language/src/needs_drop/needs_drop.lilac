@@ -7,8 +7,7 @@ using Standard
 Hooked: structure {
     id: @bit32
 
-    @on_drop: function (self) nothing {
-    }
+    @on_drop: function (self) nothing {}
 }
 
 Holder: structure {
@@ -29,15 +28,19 @@ refuses_drops[T]: function () nothing {
 program: function () nothing {
     refuses_drops[Plain]()
     refuses_drops[@bit64]()
+
     if @needs_drop(ref Hooked) != 0x0 {
         Transcript.fail_with(0x7F)
     }
+
     if @needs_drop(Hooked) == 0x0 {
         Transcript.fail_with(0x1)
     }
+
     if @needs_drop(Holder) == 0x0 {
         Transcript.fail_with(0x2)
     }
+
     if @needs_drop(Box[@bit8]) == 0x0 {
         Transcript.fail_with(0x3)
     }

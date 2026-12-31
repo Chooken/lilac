@@ -53,6 +53,7 @@ program: function () nothing {
     } else {
         Transcript.fail_with(0x6)
     }
+
     check(byte_global == .Byte(0xAB), 0x7)
     check(byte_at(ref byte_global, 0x0) == 0x1, 0x8)
     check(byte_at(ref byte_global, 0x8) == 0xAB, 0x9)
@@ -62,6 +63,7 @@ program: function () nothing {
     } else {
         Transcript.fail_with(0xB)
     }
+
     check(half_global == .Half(0xBEEF), 0xC)
     check(byte_at(ref half_global, 0x8) == 0xEF, 0xD)
 
@@ -70,6 +72,7 @@ program: function () nothing {
     } else {
         Transcript.fail_with(0xF)
     }
+
     check(word_global == .Word(0x0123456789ABCDEF), 0x10)
 
     match pair_global {
@@ -80,6 +83,7 @@ program: function () nothing {
     } else {
         Transcript.fail_with(0x13)
     }
+
     check(pair_global == .Both(Pair { a = 0x7, b = 0xDEADBEEF }), 0x14)
     check(byte_at(ref pair_global, 0x8) == 0x7, 0x15)
     check(byte_at(ref pair_global, 0xC) == 0xEF, 0x16)
@@ -95,6 +99,7 @@ program: function () nothing {
     } else {
         Transcript.fail_with(0x19)
     }
+
     check(maybe_global == .Maybe(.Some(0x2A)), 0x1A)
     check(byte_at(ref maybe_global, 0xC) == 0x2A, 0x1B)
 }

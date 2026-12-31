@@ -3,9 +3,11 @@ using Standard.Testing
 
 Name: structure {
     length: Int
+
     @on_drop: function (self) nothing {
         drops += 1
     }
+
     @on_copy: function (self) copy: Name {
         copies += 1
         copy = Name { length = self.length }

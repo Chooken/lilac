@@ -28,6 +28,7 @@ starts_empty: Pool[Int] = Pool[Int].new()
 
 name_of: function (nodes: readonly Pool[Node], handle: Handle[Node]) name: String {
     name = "gone"
+
     if nodes.read(handle) -> node: readonly Node {
         name = node.name
     }
@@ -39,10 +40,15 @@ test "a handle finds its value, and nothing after it is removed" {
     two: Handle[Int] = numbers.add(2)
     expect(numbers.get_count() == 2)
     expect(one != two)
+
     if numbers.get(one) -> value: ref Int {
         value = 10
     }
-    value: Int = numbers.read(one) else { @panic("one is gone") }
+
+    value: Int = numbers.read(one) else {
+        @panic("one is gone")
+    }
+
     expect(value == 10)
 
     expect(numbers.remove(one))
@@ -55,6 +61,7 @@ test "a handle finds its value, and nothing after it is removed" {
     expect(numbers.get_count() == 2)
     expect(not numbers.contains(one))
     expect(one != three)
+
     if numbers.get(one) -> stale: ref Int {
         expect_with(false, $"found {stale}")
     }
@@ -65,9 +72,11 @@ test "values point at each other" {
     root: Handle[Node] = nodes.add(Node { name = "root", parent = .None })
     child: Handle[Node] = nodes.add(Node { name = "child", parent = .Some(root) })
     parent: Handle[Node] = root
+
     if nodes.read(child) -> node: readonly Node {
         parent = node.parent.get_or_panic()
     }
+
     expect_text($"{name_of(nodes, parent)}", "root")
     nodes.remove(root)
     expect_text($"{name_of(nodes, parent)}", "gone")
@@ -81,13 +90,16 @@ test "removed values drop once, and take gives one back" {
         leaves.add(Leaf { id = 3 })
         leaves.remove(first)
         print(" ")
+
         if leaves.take(second) -> leaf: Leaf {
             print($"took {leaf.id} ")
         }
+
         print(" ")
         expect(not leaves.contains(second))
         expect(leaves.get_count() == 1)
     }
+
     Transcript.expect_printed("-1 took 2 -2 -3")
 }
 
@@ -120,14 +132,17 @@ test "a walk gives each value with its handle" {
     numbers.remove(one)
     odd: List[Handle[Int]] = List[Handle[Int]].new()
     sum: Int = 0
+
     walk: PoolIterator[Int] = numbers.iterator()
     loop if walk.next() -> item: PoolItem[Int] {
         item.value *= 10
         sum += item.value
+
         if item.value == 30 {
             odd.add(item.handle)
         }
     }
+
     expect(sum == 50)
     expect(odd.get_count() == 1)
     expect(numbers.remove(odd.get(0)))
@@ -147,8 +162,8 @@ test "a value may be removed once its item was used" {
     names.add("the first name, which is on the heap")
     names.add("the second name, which is on the heap")
     names.add("the third name, which is on the heap")
-    walk: PoolIterator[String] = names.iterator()
 
+    walk: PoolIterator[String] = names.iterator()
     loop if walk.next() -> item: PoolItem[String] {
         expect(item.value.contains("heap"))
         names.remove(item.handle)

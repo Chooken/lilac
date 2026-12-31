@@ -1,4 +1,3 @@
-
 program: function () code: @bit32 {
     c: @bit8 = 0x0
     v: @bit32 = if c then 0x4 else 0x9

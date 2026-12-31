@@ -14,16 +14,26 @@ test "a byte view walks the bytes" {
     view: StringByteView = text.bytes()
     expect_equal[Int](view.get_count(), 4)
     expect_text(view, "[90, 111, 195, 171]")
-    first: Byte = view.next() else { missing() return }
-    last: Byte = view.next_back() else { missing() return }
+    first: Byte = view.next() else {
+        missing()
+        return
+    }
+
+    last: Byte = view.next_back() else {
+        missing()
+        return
+    }
+
     expect_equal[Byte](first, 0x5A)
     expect_equal[Byte](last, 0xAB)
     expect_equal[Int](view.get_count(), 2)
     expect_equal[Byte](view.get(1), 0xC3)
     total: Int = 0
+
     loop if view.next() -> byte: Byte {
         total += byte as Int
     }
+
     expect_equal[Int](total, 111 + 195)
     expect(view.is_empty())
 }
@@ -33,18 +43,32 @@ test "a scalar view walks multi-byte text both ways" {
     expect_equal[Int](text.bytes().get_count(), 13)
     view: StringScalarView = text.scalars()
     expect_equal[Int](view.get_count(), 6)
-    first: Scalar = view.next() else { missing() return }
+    first: Scalar = view.next() else {
+        missing()
+        return
+    }
+
     expect_equal[Uint32](first.value(), 0x5A)
-    tone: Scalar = view.next_back() else { missing() return }
+    tone: Scalar = view.next_back() else {
+        missing()
+        return
+    }
+
     expect_equal[Uint32](tone.value(), 0x1F3FD)
-    wave: Scalar = view.last() else { missing() return }
+    wave: Scalar = view.last() else {
+        missing()
+        return
+    }
+
     expect_equal[Uint32](wave.value(), 0x1F44B)
     expect_text(view, "oë 👋")
     expect_equal[Int](view.get_count(), 4)
     seen: String = String.new("")
+
     loop if view.next_back() -> scalar: Scalar {
         seen.add($"{scalar}")
     }
+
     expect_text(seen, "👋 ëo")
     expect(view.is_empty())
 }
@@ -52,12 +76,25 @@ test "a scalar view walks multi-byte text both ways" {
 test "next and next_back meet in the middle" {
     text: String = String.new("aéb")
     view: StringScalarView = text.scalars()
-    a: Scalar = view.next() else { missing() return }
-    b: Scalar = view.next_back() else { missing() return }
-    e: Scalar = view.next() else { missing() return }
+    a: Scalar = view.next() else {
+        missing()
+        return
+    }
+
+    b: Scalar = view.next_back() else {
+        missing()
+        return
+    }
+
+    e: Scalar = view.next() else {
+        missing()
+        return
+    }
+
     expect_equal[Uint32](a.value(), 0x61)
     expect_equal[Uint32](b.value(), 0x62)
     expect_equal[Uint32](e.value(), 0xE9)
+
     if view.next_back() -> _scalar: Scalar {
         missing()
     }
@@ -68,6 +105,7 @@ test "a view of part of the bytes" {
     part: StringByteView = text.bytes().view(Range.of(7, 12))
     expect_equal[Int](part.get_count(), 5)
     other: String = String.new("world")
+
     expect(part == other.bytes())
     expect(not (part == text.bytes()))
     rest: StringByteView = text.scalars().byte_view()
@@ -78,7 +116,11 @@ test "a view reads the string as it is now" {
     text: String = String.new("ab")
     view: StringScalarView = text.scalars()
     text.add("cdefghijklmnopqrstuvwxyz0123456789")
-    first: Scalar = view.next() else { missing() return }
+    first: Scalar = view.next() else {
+        missing()
+        return
+    }
+
     expect_equal[Uint32](first.value(), 0x61)
     expect_equal[Int](view.get_count(), 1)
 }

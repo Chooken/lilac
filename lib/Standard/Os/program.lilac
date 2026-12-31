@@ -632,6 +632,7 @@ private {
         size: @bit_native = @i_add_native(folder_size, @i_add_native(length, 0x2))
         memory: ref unknown = map_pages(size) else fail
         whole = SystemText { memory = memory, size = size }
+
         text: ref @bit8 = memory as ref @bit8
         folder: Int = current_folder(ref text, Int { data = folder_size }) else fail
         end: @bit_native = folder.data

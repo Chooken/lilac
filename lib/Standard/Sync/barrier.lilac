@@ -8,7 +8,6 @@ using Standard
 /// Every thread has to come: one that ended by a panic (`Threads.ContainedThread`)
 /// before it did leaves the others waiting.
 Barrier: structure {
-
     private {
         count: Int
         line: Mutex[BarrierLine]
@@ -31,6 +30,7 @@ Barrier: structure {
     wait: function (self: readonly Barrier) is_last: Bool {
         guard: MutexGuard[BarrierLine] = self.line.lock()
         guard.value().waiting += 1
+
         if guard.value().waiting == self.count {
             guard.value().waiting = 0
             guard.value().step = guard.value().step.wrapping_add(1)
@@ -38,10 +38,12 @@ Barrier: structure {
             is_last = true
             return
         }
+
         step: Int = guard.value().step
         loop if guard.value().step == step {
             guard = @move(guard).wait(ref self.all_here)
         }
+
         is_last = false
     }
 }

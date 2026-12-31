@@ -72,8 +72,12 @@ Grid[ORDER: Order, START: Point, MARK: Scalar, SCALE: Float64]: structure {
 
     show: function (self) nothing {
         match ORDER {
-            .Rows { print_line("rows") }
-            .Columns -> count: Int { print_line($"{count} columns") }
+            .Rows {
+                print_line("rows")
+            }
+            .Columns -> count: Int {
+                print_line($"{count} columns")
+            }
         }
 
         print_line($"{START.x} {START.y} {MARK} {SCALE}")
@@ -131,7 +135,9 @@ test "every kind of value" {
     rows.show()
     columns.show()
 
-    Transcript.expect_printed("net! (3)\na \"b\"\n\nfrom a constant\nrows\n-1 0.5 x 0.1\n-3 columns\n2 -1.5 é -2\n")
+    Transcript.expect_printed(
+        "net! (3)\na \"b\"\n\nfrom a constant\nrows\n-1 0.5 x 0.1\n-3 columns\n2 -1.5 é -2\n"
+    )
 }
 
 test "a type shows its values" {

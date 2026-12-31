@@ -2,7 +2,6 @@
 // constant condition rules out is never compiled, so it is not `E085`; the
 // live arm runs. A constant divisor that cannot panic needs no check.
 
-
 quotient: function () value: @bit32 {
     if @i_less_than_u_32(0x0, 0x0) {
         value = @i_div_u_32(0x1, 0x0)

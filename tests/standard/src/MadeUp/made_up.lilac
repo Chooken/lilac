@@ -51,7 +51,10 @@ test "a hundred inputs, the simplest first" {
 
     set_input_count(250)
     count: Int = 0
-    for_any((_value: Bool) { count += 1 })
+    for_any((_value: Bool) {
+        count += 1
+    })
+
     expect_equal(count, 250)
 }
 
@@ -132,7 +135,10 @@ test "one of a list" {
 
     for_any_from((from: ref MadeUp) {
         name: String = from.pick(names)
-        index: Int = names.index_of(name) else { fail_with("it is in the list") }
+        index: Int = names.index_of(name) else {
+            fail_with("it is in the list")
+        }
+
         counts.get(index) += 1
     })
 
@@ -171,7 +177,11 @@ test "a type's own `load` says which values there are" {
 
     // Those that were refused are made up for, and an item of a list is left out.
     expect_equal(tried, 100)
-    for_any((shares: List[Percentage]) { shares.for_each((share: ref Percentage) { expect(share.get() <= 100) }) })
+    for_any((shares: List[Percentage]) {
+        shares.for_each((share: ref Percentage) {
+            expect(share.get() <= 100)
+        })
+    })
 }
 
 test "inputs that are refused don't count" {
@@ -208,6 +218,10 @@ Never: structure {
 }
 
 test "a test that tries nothing fails" {
-    expect_panic("1000 of 1000 made-up inputs were refused, so this test tried next to nothing. The last reason: there is none")
-    for_any((_value: Never) { fail_with("there is none") })
+    expect_panic(
+        "1000 of 1000 made-up inputs were refused, so this test tried next to nothing. The last reason: there is none"
+    )
+    for_any((_value: Never) {
+        fail_with("there is none")
+    })
 }

@@ -31,7 +31,11 @@ using Standard.Profiling as Profiling
 
 /// Sets the process up as `@entry` does, then runs the program's tests
 /// (`Testing.run`).
-@test_entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
+@test_entry: function (
+    count: @bit_native,
+    arguments: ref unknown,
+    environment: ref unknown
+) nothing {
     record_arguments(count, arguments, environment)
     Heap.default_allocator = .Some(Heap.GeneralAllocator.new().keep_forever())
 
@@ -55,6 +59,7 @@ using Standard.Profiling as Profiling
     if begin_report() {
         return
     }
+
     Io.run_exit_hooks()
     // Written with the message, in one write.
     begin_panic()
@@ -68,6 +73,7 @@ using Standard.Profiling as Profiling
     if add_to_report(text) {
         return
     }
+
     Io.run_exit_hooks()
     print_panic(text)
 }
@@ -111,6 +117,7 @@ Library: structure {
         if not self.loaded {
             fail
         }
+
         text: String.new(name)
         address = Os.find_symbol(self.handle, text.bytes().unsafe_slice()) else {
             fail
@@ -129,13 +136,17 @@ Library: structure {
         if not self.loaded {
             return
         }
+
         self.loaded = false
+
         if self.connected {
             if Os.find_symbol(self.handle, "lilac_disconnect") -> address: ref unknown {
-                disconnect: ref export function () nothing = address as ref export function () nothing
+                disconnect: ref export function () nothing =
+                    address as ref export function () nothing
                 disconnect()
             }
         }
+
         Os.unload_library(self.handle)
     }
 
@@ -159,7 +170,9 @@ LoadError: either {
 @format: function (error: readonly LoadError, out: ref Formatter) nothing {
     match error {
         .NotLoaded => out.write_bytes("the system could not load it")
-        .BuiltDifferently => out.write_bytes("it was built differently from the program (another compiler, target or mode, or other library sources)")
+        .BuiltDifferently => out.write_bytes(
+            "it was built differently from the program (another compiler, target or mode, or other library sources)"
+        )
     }
 }
 
@@ -174,17 +187,22 @@ load: function (path: Format) library: Library else error: LoadError {
         error = .NotLoaded
         fail
     }
+
     address: ref unknown = Os.find_symbol(handle, "lilac_connect") else {
         library = Library { handle = handle, connected = false, loaded = true }
         return
     }
-    connect: ref export function (host: ref Host) connected: @bit8 = address as ref export function (host: ref Host) connected: @bit8
+
+    connect: ref export function (host: ref Host) connected: @bit8 =
+        address as ref export function (host: ref Host) connected: @bit8
     given: Host = host()
+
     if connect(ref given) == 0x0 {
         Os.unload_library(handle)
         error = .BuiltDifferently
         fail
     }
+
     library = Library { handle = handle, connected = true, loaded = true }
 }
 
@@ -194,12 +212,15 @@ load: function (path: Format) library: Library else error: LoadError {
     connected = 0x0
     given: ref Host = host as ref Host
     Os.expect_outside_threads()
+
     if given.fingerprint != @builtin.Build.fingerprint {
         return
     }
+
     if Io.uses_streams() {
         return
     }
+
     Heap.default_allocator = .Some(given.allocator)
     Io.use_streams(given.streams)
     Threads.use_names(@address_to_ptr(given.names) as ref Threads.SharedNames)
@@ -213,10 +234,13 @@ load: function (path: Format) library: Library else error: LoadError {
     if not Io.uses_streams() {
         return
     }
+
     Threads.join_finished()
+
     if Os.thread_count() != 0x0 {
         @panic("unloading a library while a thread it started has not been joined")
     }
+
     Io.stop_using_streams()
     Profiling.stop_using_recorder()
     Threads.stop_using_names()
@@ -258,7 +282,11 @@ private {
     }
 
     /// Records the process arguments in `Standard.Os`.
-    record_arguments: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
+    record_arguments: function (
+        count: @bit_native,
+        arguments: ref unknown,
+        environment: ref unknown
+    ) nothing {
         Os.argument_count = count
         Os.argument_vector = arguments
         Os.environment_vector = environment

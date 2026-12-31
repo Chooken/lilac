@@ -43,10 +43,12 @@ test "An empty list or map allocates nothing until it is used" {
     copy: List[Int] = list
     map: Map[Int, Int] = Map[Int, Int].new()
     other: Map[Int, Int] = map
+
     map.remove(1)
     map.clear()
     list.trim()
     list.clear()
+
     found: Bool = map.contains(1)
     equal: Bool = list == copy and map == other
     Heap.default_allocator = saved
@@ -62,9 +64,11 @@ test "An empty map has no pairs to walk" {
     map: Map[Int, Int] = Map[Int, Int].new()
     walk: MapIterator[Int, Int] = map.iterator()
     steps: Int = 0
+
     loop if walk.next() -> _pair: KeyValue[Int, Int] {
         steps += 1
     }
+
     expect(steps == 0)
 }
 

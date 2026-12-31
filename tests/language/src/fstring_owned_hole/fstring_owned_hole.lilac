@@ -10,9 +10,14 @@ Out: structure {
     write: function (self, text: @format_args(Out)) nothing {
         last: @bit_native = @format_args_holes(text)
         index: @bit_native = 0x0
+
         loop {
             write_bytes(@format_args_piece(text, index))
-            if index == last { break }
+
+            if index == last {
+                break
+            }
+
             @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
         }

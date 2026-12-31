@@ -8,10 +8,9 @@ using Standard.Unicode as Unicode
 
 /// `text`'s UTF-16.
 units_of: function (text: String) units: List[Uint16] {
-
     units = List[Uint16].new()
-    view: StringUtf16View = text.utf16()
 
+    view: StringUtf16View = text.utf16()
     loop if view.next() -> unit: Uint16 {
         units.add(unit)
     }
@@ -52,6 +51,7 @@ test "a view counts what is left, inside a pair too" {
     _high: Uint16 = view.next() else {
         @panic("no unit")
     }
+
     expect_equal(view.get_count(), 2)
 }
 
@@ -61,12 +61,17 @@ test "every scalar goes both ways" {
     units: UnsafeSlice[Uint16] = UnsafeSlice[Uint16].new(ref @array_at(ref room, 0x0), 2)
 
     loop if value <= 0x10FFFF {
-
         if Scalar.from(value) -> scalar: Scalar {
             length: Int = Unicode.encode_utf16(scalar, units)
 
-            if Unicode.decode_utf16(units.slice(Range.of(0, length)), 0) -> found: Uint32, taken: Int {
-                expect_with(found == value and taken == length and length == Unicode.utf16_length(scalar), $"{value} became {found}")
+            if Unicode.decode_utf16(
+                units.slice(Range.of(0, length)),
+                0
+            ) -> found: Uint32, taken: Int {
+                expect_with(
+                    found == value and taken == length and length == Unicode.utf16_length(scalar),
+                    $"{value} became {found}"
+                )
             } else {
                 fail_with($"{value} was refused")
             }

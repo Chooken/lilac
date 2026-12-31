@@ -1,4 +1,3 @@
-
 Bool: structure {
     data: @bit8
 
@@ -9,10 +8,12 @@ Bool: structure {
 
 program: function () code: @bit32 {
     t: Bool = Bool { data = 0x1 }
+
     if t {
         code = 0x1
         return
     }
+
     code = 0x0
 }
 

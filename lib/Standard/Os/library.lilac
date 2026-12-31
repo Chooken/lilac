@@ -27,6 +27,7 @@ load_library: function (path: @byte_buffer) library: LibraryHandle else nothing 
             if @ptr_to_address(module) == 0x0 {
                 fail
             }
+
             library = LibraryHandle { value = @ptr_to_address(module) }
         }
         .Linux => {
@@ -50,13 +51,16 @@ load_library: function (path: @byte_buffer) library: LibraryHandle else nothing 
 
 /// The address of `name` in `library`; fails when it shows no such name.
 /// The address is good only until the library is unloaded.
-find_symbol: function (library: LibraryHandle, name: @byte_buffer) address: ref unknown else nothing {
-
+find_symbol: function (
+    library: LibraryHandle,
+    name: @byte_buffer
+) address: ref unknown else nothing {
     text: SystemText.narrow_of(name) else {
         fail
     }
 
     found: ref unknown = null()
+
     match PLATFORM {
         .Windows => {
             found = Windows.GetProcAddress(@address_to_ptr(library.value), ref text.narrow())
@@ -74,6 +78,7 @@ find_symbol: function (library: LibraryHandle, name: @byte_buffer) address: ref 
     if @ptr_to_address(found) == 0x0 {
         fail
     }
+
     address = found
 }
 
@@ -112,7 +117,6 @@ private {
 
     /// `dlopen` with `RTLD_NOW` (2 on Linux and macOS).
     posix_load: function (path: @byte_buffer) library: LibraryHandle else nothing {
-
         text: SystemText.path(path) else {
             fail
         }
@@ -122,6 +126,7 @@ private {
         if @ptr_to_address(handle) == 0x0 {
             fail
         }
+
         library = LibraryHandle { value = @ptr_to_address(handle) }
     }
 

@@ -71,6 +71,7 @@ test "allocators, and handles that borrow" {
     check[Heap.PageAllocator](true, true)
     check[Writer](false, false)
     check[Reader](false, false)
+
     // A view only reads, so a scoped thread may take one.
     check[MemoryView[Int]](true, true)
 }

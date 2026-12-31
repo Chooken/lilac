@@ -4,12 +4,11 @@ using Standard.Collections
 /// the larger: `Range.of(2, 5)` and `Range.of(5, 2)` both cover 2, 3 and
 /// 4, and `Range.of(3, 3)` covers nothing.
 Range: structure {
-
     from: Int
     to: Int
 
     /// The range between `from` and `to`.
-    of: function (from: Int, to: Int) Range => Range { from = from to = to }
+    of: function (from: Int, to: Int) Range => Range { from = from, to = to }
 
     /// The first integer covered.
     min: function (self: readonly Range) Int => Int.min(self.from, self.to)
@@ -23,8 +22,8 @@ Range: structure {
     /// Calls `work` on each integer in increasing order.
     for_each: function (self: readonly Range, work: scoped function (Int) nothing) nothing {
         value: Int = self.min()
-        end: Int = self.max()
 
+        end: Int = self.max()
         loop if value < end {
             work(value)
             value += 1

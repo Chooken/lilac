@@ -7,7 +7,7 @@ Result[T, E]: either {
     Ok: T
 
     /// Whether this is an `Ok`.
-    is_ok: function(self: readonly Result[T, E]) ok: Bool {
+    is_ok: function (self: readonly Result[T, E]) ok: Bool {
         match self {
             .Ok => {
                 ok = true
@@ -22,7 +22,7 @@ Result[T, E]: either {
 
     /// The value of an `Ok` (moved out of the result); fails with the
     /// error of an `Error`.
-    get: function(self: Result[T, E]) value: T else error: E {
+    get: function (self: Result[T, E]) value: T else error: E {
         match self {
             .Ok -> ok_value: T {
                 value = ok_value
@@ -32,11 +32,12 @@ Result[T, E]: either {
                 error = why
             }
         }
+
         fail
     }
 
     /// The value of an `Ok`, or `default` for an `Error`.
-    get_or: function(self: Result[T, E], default: T) value: T {
+    get_or: function (self: Result[T, E], default: T) value: T {
         match self {
             .Ok -> ok_value: T {
                 value = ok_value
@@ -47,13 +48,14 @@ Result[T, E]: either {
     }
 
     /// The error of an `Error`; fails on an `Ok`.
-    get_error: function(self: Result[T, E]) error: E else nothing {
+    get_error: function (self: Result[T, E]) error: E else nothing {
         match self {
             .Error -> why: E {
                 error = why
                 return
             }
         }
+
         fail
     }
 

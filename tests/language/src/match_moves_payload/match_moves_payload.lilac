@@ -29,26 +29,33 @@ make: function (one: @bit8, c: @bit32) value: Either {
 program: function () nothing {
     {
         value: Either = .One(Leaf { c = 'a' })
+
         match value {
             .One -> leaf: Leaf {
                 print("<")
             }
         }
+
         print("|")
     }
+
     print("\n")
+
     match make(0x1, 'b') {
         .One -> leaf: Leaf {
             print(">")
         }
     }
+
     print("|")
     print("\n")
+
     match make(0x0, 'c') {
         .One -> leaf: Leaf {
             print(">")
         }
     }
+
     print("|")
     print("\n")
 }

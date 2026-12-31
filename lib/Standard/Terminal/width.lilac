@@ -34,7 +34,8 @@ pad: function (text: Format, width: Int) PaddedText => PaddedText { text = text,
 /// escape sequences are all kept, so styled text stays styled.
 ///
 ///     truncate("hello world", 8)  // "hello w…"
-truncate: function (text: Format, width: Int) TruncatedText => TruncatedText { text = text, width = width }
+truncate: function (text: Format, width: Int) TruncatedText =>
+    TruncatedText { text = text, width = width }
 
 /// Text padded with spaces to a width in columns, from `pad`.
 PaddedText: scoped structure {
@@ -44,6 +45,7 @@ PaddedText: scoped structure {
     @format: function (self: readonly PaddedText, out: ref Formatter) nothing {
         spaces: Int = self.width - width(self.text)
         out.write(self.text)
+
         loop if spaces > 0 {
             out.write_bytes(" ")
             spaces -= 1
@@ -60,17 +62,21 @@ TruncatedText: scoped structure {
         // Measure first: the cut falls at the first character that
         // passes one column less than the width, room for the `…`.
         limit: Int = 0
+
         if self.width > 0 {
             limit = self.width - 1
         }
+
         measure: WidthCounter.new(limit)
         counter: Formatter.over[WidthCounter](ref measure, ref count_width)
         counter.write(self.text)
         measure.finish()
+
         if measure.total <= self.width {
             out.write(self.text)
             return
         }
+
         cutter: Cutter {
             out = ref out
             escape = EscapeScanner.TEXT
@@ -78,6 +84,7 @@ TruncatedText: scoped structure {
             cut = measure.cut
             ellipsis = self.width > 0
         }
+
         inner: Formatter.over_terminal[Cutter](ref cutter, ref cut_text, out.terminal_support())
         inner.style = out.style
         inner.write(self.text)
@@ -100,11 +107,13 @@ private {
         is_text: function (self, byte: Byte) text: Bool {
             text = false
             state: @bit8 = self.state
+
             if state == 0x0 {
                 if byte == 0x1B {
                     self.state = 0x1
                     return
                 }
+
                 text = true
             } else if state == 0x1 {
                 if byte == 0x5B {
@@ -179,25 +188,33 @@ private {
         text_byte: function (self, byte: Byte) nothing {
             if self.held_count == 0 {
                 self.held_start = self.plain
+
                 if byte < 0x80 {
                     self.plain += 1
                     self.step(Scalar { bits = byte as Uint32 }, self.held_start)
                     return
                 }
             }
+
             self.plain += 1
             self.held_bytes().get(self.held_count) = byte
             self.held_count += 1
+
             loop if self.held_count > 0 {
                 held: UnsafeSlice[Byte] = self.held_bytes().slice(Range.of(0, self.held_count))
-                scalar: Uint32, length: Int = Unicode.decode(held, 0) else -> bad: Int, kind: Unicode.Utf8ErrorKind {
+                scalar: Uint32, length: Int = Unicode.decode(
+                    held,
+                    0
+                ) else -> bad: Int, kind: Unicode.Utf8ErrorKind {
                     if kind == .Truncated and bad == self.held_count {
                         return
                     }
+
                     self.step(Scalar.REPLACEMENT, self.held_start)
                     self.drop_held(bad)
                     continue
                 }
+
                 self.step(Scalar { bits = scalar }, self.held_start)
                 self.drop_held(length)
             }
@@ -209,20 +226,24 @@ private {
                 self.held_count = 0
                 self.step(Scalar.REPLACEMENT, self.held_start)
             }
+
             self.close()
         }
 
         /// The held bytes: room for one scalar.
-        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.held, 0x0) as ref unknown as ref Byte, 4)
+        held_bytes: function (self) UnsafeSlice[Byte] =>
+            UnsafeSlice[Byte].new(ref @array_at(ref self.held, 0x0) as ref unknown as ref Byte, 4)
 
         /// Takes the first `count` held bytes off.
         drop_held: function (self, count: Int) nothing {
             held: UnsafeSlice[Byte] = self.held_bytes()
+
             index: Int = count
             loop if index < self.held_count {
                 held.get(index - count) = held.get(index)
                 index += 1
             }
+
             self.held_count -= count
             self.held_start += count
         }
@@ -243,6 +264,7 @@ private {
             if self.cut == Int.MAX and self.total + self.current > self.limit {
                 self.cut = self.current_start
             }
+
             self.total += self.current
             self.current = 0
         }
@@ -254,6 +276,7 @@ private {
         index: Int = 0
         loop if index < bytes.get_count() {
             byte: Byte = bytes.get(index)
+
             if counter.escape.is_text(byte) {
                 counter.text_byte(byte)
             } else if counter.held_count > 0 {
@@ -261,6 +284,7 @@ private {
                 counter.held_count = 0
                 counter.step(Scalar.REPLACEMENT, counter.held_start)
             }
+
             index += 1
         }
     }
@@ -281,21 +305,26 @@ private {
     /// A sink that writes what the `Cutter` at `cutter` keeps.
     cut_text: function (cutter: ref Cutter, bytes: UnsafeSlice[Byte]) nothing {
         run: Int = 0
+
         index: Int = 0
         loop if index < bytes.get_count() {
             if cutter.escape.is_text(bytes.get(index)) {
                 if cutter.plain >= cutter.cut {
                     cutter.out.write_bytes(bytes.slice(Range.of(run, index)))
                     run = index + 1
+
                     if cutter.ellipsis {
                         cutter.ellipsis = false
                         cutter.out.write_bytes("…")
                     }
                 }
+
                 cutter.plain += 1
             }
+
             index += 1
         }
+
         cutter.out.write_bytes(bytes.slice(Range.of(run, index)))
     }
 }

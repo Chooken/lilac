@@ -16,7 +16,10 @@ Noisy: structure {
     reader: function (self: ref Noisy) Reader => Reader { noisy = ref self }
 
     if_positive: function (self: ref Noisy) reader: Reader else nothing {
-        if self.n <= 0 { fail }
+        if self.n <= 0 {
+            fail
+        }
+
         reader = Reader { noisy = ref self }
     }
 
@@ -59,6 +62,7 @@ lists: function () list: List[List[Int]] {
 
 sum: function (view: ref MemoryView[Int]) total: Int {
     total = 0
+
     loop if view.next() -> item: Int {
         total += item
     }
@@ -73,6 +77,7 @@ program: function () nothing {
         third: Reader = make(3).reader().again()
         print($"{first.number()} {second.number()} {third.number()}|")
     }
+
     // No local to keep it: the temporary ends with the statement.
     print($"{make(4).reader().number()}|")
 
@@ -85,10 +90,14 @@ program: function () nothing {
 
 // The other ways a call's result becomes a local.
 bindings: function () nothing {
-    guarded: Reader = make(5).if_positive() else { return }
+    guarded: Reader = make(5).if_positive() else {
+        return
+    }
+
     if make(6).if_positive() -> captured: Reader {
         print($"{captured.number()}|")
     }
+
     paired: Reader, number: Int = make(7).with_number()
     print($"{guarded.number()} {paired.number()} {number}|")
 }
@@ -109,7 +118,10 @@ Table: scoped structure {
     noisy: readonly Noisy
 
     find: function (self: readonly Table, name: readonly String) found: Entry else nothing {
-        if name.get_count() == 0x0 { fail }
+        if name.get_count() == 0x0 {
+            fail
+        }
+
         found = Entry { noisy = ref self.noisy }
     }
 }
@@ -122,7 +134,11 @@ look_up: function (table: Table) nothing {
     if table.find("one") -> found: Entry {
         print($"{found.noisy.n}|")
     }
-    again: Entry = table.find("two") else { return }
+
+    again: Entry = table.find("two") else {
+        return
+    }
+
     print($"{again.noisy.n}|")
 }
 

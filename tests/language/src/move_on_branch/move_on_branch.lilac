@@ -18,9 +18,11 @@ take: function (handle: Handle) nothing {
 
 maybe: function (give: Bool) nothing {
     handle: Handle = Handle { id = 'h' }
+
     if give {
         take(handle)
     }
+
     print("|")
 }
 

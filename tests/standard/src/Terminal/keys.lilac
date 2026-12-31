@@ -8,13 +8,16 @@ using Standard.Terminal
 events_of: function (bytes: UnsafeSlice[Byte], wait: Bool) text: String {
     text = String.new("")
     decoder: KeyDecoder = KeyDecoder.new()
+
     index: Int = 0
     loop if index < bytes.get_count() {
         if decoder.feed(bytes.get(index)) -> event: Event {
             add_event(ref text, event)
         }
+
         index += 1
     }
+
     if wait and decoder.is_waiting() {
         if decoder.timeout() -> event: Event {
             add_event(ref text, event)
@@ -26,6 +29,7 @@ add_event: function (text: ref String, event: Event) nothing {
     if not text.is_empty() {
         text.add(" ")
     }
+
     text.add($"{event}")
 }
 
@@ -59,7 +63,10 @@ test "function keys" {
 }
 
 test "modifiers come from the second parameter" {
-    expect_text($"{decoded("\x1B[1;5A\x1B[1;2D\x1B[1;3H\x1B[1;8C")}", "Ctrl+Up Shift+Left Alt+Home Ctrl+Alt+Shift+Right")
+    expect_text(
+        $"{decoded("\x1B[1;5A\x1B[1;2D\x1B[1;3H\x1B[1;8C")}",
+        "Ctrl+Up Shift+Left Alt+Home Ctrl+Alt+Shift+Right"
+    )
     expect_text($"{decoded("\x1B[3;5~\x1B[15;2~\x1B[1;5P")}", "Ctrl+Delete Shift+F5 Ctrl+F1")
     expect_text($"{decoded("\x1B[Z")}", "Shift+Tab")
 }
@@ -114,7 +121,14 @@ test "bad UTF-8 is the replacement character" {
 test "keys compare as characters" {
     a: KeyEvent = KeyEvent.plain(.Character('q'))
     expect(a.is_character('q') and not a.is_character('x'))
-    control: KeyEvent = KeyEvent { key = .Character('q'), control = true, alt = false, shift = false }
+
+    control: KeyEvent = KeyEvent {
+        key = .Character('q')
+        control = true
+        alt = false
+        shift = false
+    }
+
     expect(not control.is_character('q'))
 }
 
@@ -128,5 +142,6 @@ test "raw mode needs standard input to be a terminal" {
         expect(why == .Unsupported)
         return
     }
+
     expect_with(false, "raw mode began on input that is not a terminal")
 }

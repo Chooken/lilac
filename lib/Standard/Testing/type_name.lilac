@@ -32,8 +32,8 @@ private {
         // The name alone, with no namespace and no type arguments.
         head: function (self: readonly TypeName) head: UnsafeSlice[Byte] {
             end: Int = self.name_end()
-            start: Int = end
 
+            start: Int = end
             loop if start > 0 and self.text.read(start - 1) != DOT {
                 start -= 1
             }
@@ -75,8 +75,8 @@ private {
         // The number it is, where the type argument is one.
         number: function (self: readonly TypeName) number: Int {
             number = 0
-            at: Int = 0
 
+            at: Int = 0
             loop if at < self.text.get_count() {
                 number = number * 10 + (self.text.read(at) as Int - 48)
                 at += 1
@@ -86,7 +86,6 @@ private {
         // As a program writes it that has a `using` for each namespace of `Standard`.
         @format: function (self: readonly TypeName, out: ref Formatter) nothing {
             at: Int = 0
-
             loop if at < self.text.get_count() {
                 end: Int = at
                 after_dot: Int = at

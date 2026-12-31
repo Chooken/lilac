@@ -15,8 +15,7 @@ Text: structure {
         result = Text { size = self.size }
     }
 
-    @on_drop: function (self) nothing {
-    }
+    @on_drop: function (self) nothing {}
 
     get_size: function (self: readonly Text) Int => self.size
 
@@ -29,8 +28,8 @@ Text: structure {
 add_in_a_loop: function (times: Int) total: Int {
     text: Text = Text { size = 0 }
     total = text.get_size()
-    i: Int = 0
 
+    i: Int = 0
     loop if i < times {
         text += i
         total = text.get_size()

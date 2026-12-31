@@ -16,7 +16,7 @@ Ray3D: structure {
 
     /// The one from `origin` along `direction`, which may have any length but 0.
     new: function (origin: Vector3, direction: Vector3) Ray3D =>
-        Ray3D { origin = origin direction = direction.normalized() }
+        Ray3D { origin = origin, direction = direction.normalized() }
 
     /// The place `distance` along it.
     at: function (self: Ray3D, distance: Float32) Vector3 => self.origin + self.direction * distance
@@ -81,7 +81,7 @@ private {
         end: Float32
 
         /// All of the ray.
-        WHOLE: Crossing => Crossing { start = 0.0 end = Float32.INFINITY }
+        WHOLE: Crossing => Crossing { start = 0.0, end = Float32.INFINITY }
 
         /// Keeps the part where one number of the ray, which starts at `from` and changes by
         /// `step`, is from `low` to `high`.

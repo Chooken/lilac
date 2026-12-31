@@ -22,14 +22,17 @@ test "a wait group waits for all of it" {
     // Nothing to wait for.
     loading.wait()
     threads: ScopedThreadGroup[LoadJob] = ScopedThreadGroup[LoadJob].new()
+
     round: Int = 1
     loop if round <= 3 {
         loading.add(8)
+
         i: Int = 0
         loop if i < 8 {
             threads.start(LoadJob { loading = ref loading, loaded = ref loaded })
             i += 1
         }
+
         loading.wait()
         expect_equal[Int](loaded.get(), round * 8)
         expect_equal[Int](loading.get_count(), 0)
@@ -46,9 +49,11 @@ StepJob: scoped structure {
         step: Int = 1
         loop if step <= 200 {
             self.total.increment()
+
             if self.line.wait() {
                 self.leaders.increment()
             }
+
             // Everyone has added for this step, and nobody for the next.
             expect_equal[Int](self.total.get(), step * 6)
             self.line.wait()
@@ -62,11 +67,13 @@ test "a barrier keeps threads in step" {
     total: Sync.AtomicInt = Sync.AtomicInt.new(0)
     leaders: Sync.AtomicInt = Sync.AtomicInt.new(0)
     threads: ScopedThreadGroup[StepJob] = ScopedThreadGroup[StepJob].new()
+
     i: Int = 0
     loop if i < 6 {
         threads.start(StepJob { line = ref line, total = ref total, leaders = ref leaders })
         i += 1
     }
+
     threads.join()
     expect_equal[Int](total.get(), 1200)
     expect_equal[Int](leaders.get(), 200)

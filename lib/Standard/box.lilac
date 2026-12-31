@@ -3,7 +3,6 @@ using Standard.Heap as Heap
 /// One value on the heap, owned: a `Box` moves (it cannot be copied) and
 /// dropping it drops the value and frees its memory.
 Box[T]: structure {
-
     private {
         data: unsafe ref T
         allocator: Heap.Allocator
@@ -18,13 +17,13 @@ Box[T]: structure {
 
     /// A box holding `data`, moved onto the heap from
     /// `Heap.default_allocator`.
-    new: function(data: T) box: Box[T] {
+    new: function (data: T) box: Box[T] {
         box = new_using(data, Heap.get_default_allocator())
     }
 
     /// A box holding `data`, moved into memory from `allocator`, which
     /// must stay in place while the box lives.
-    new_using: function(data: T, allocator: Heap.Allocator) box: Box[T] {
+    new_using: function (data: T, allocator: Heap.Allocator) box: Box[T] {
         box = Box[T] {
             data = ref allocator.unsafe_create[T](data)
             allocator = allocator
@@ -43,13 +42,13 @@ Box[T]: structure {
     }
 
     /// The value, moved out of the box; the box's memory is freed.
-    into_inner: function(self: Box[T]) data: T {
+    into_inner: function (self: Box[T]) data: T {
         @discard(self)
         data = @read(ref self.data)
         self.allocator.unsafe_free[T](ref self.data)
     }
 
-    @on_drop: function(self) nothing {
+    @on_drop: function (self) nothing {
         self.allocator.unsafe_destroy[T](ref self.data)
     }
 

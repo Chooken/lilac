@@ -7,7 +7,10 @@ using Standard.Testing
 using Transcript
 
 PRIMES: Array[Int, 4] = Array[Int, 4] { 2, 3, 5, 7 }
-ROWS: Array[Array[Int8, 2], 2] = Array[Array[Int8, 2], 2] { Array[Int8, 2] { 1, -2 }, Array[Int8, 2] { 3, 4 } }
+ROWS: Array[Array[Int8, 2], 2] = Array[Array[Int8, 2], 2] {
+    Array[Int8, 2] { 1, -2 },
+    Array[Int8, 2] { 3, 4 }
+}
 NOTHING_YET: Array[Optional[String], 2] = Array[Optional[String], 2] { .None, .None }
 
 // Says when it is copied and dropped.
@@ -52,7 +55,7 @@ test "a list" {
     names: List[String] {
         "Ada",
         $"Grace, the {PRIMES.first()}nd, on the heap",
-        if small() then "Al" else "Alexander",
+        if small() then "Al" else "Alexander"
     }
     names.add("Alan")
     expect_text($"{names.view()}", "[Ada, Grace, the 2nd, on the heap, Al, Alan]")
@@ -72,7 +75,7 @@ test "a map keeps a key's last value" {
     ages: Map[String, Int] {
         .of("Ada", 36),
         .of("Grace", 45),
-        MapEntry[String, Int] { key = "Ada", value = 37 },
+        MapEntry[String, Int] { key = "Ada", value = 37 }
     }
     expect_equal(ages.get_count(), 2)
 

@@ -16,14 +16,17 @@ aligned_to: function (memory: ref unknown, alignment: Int) Bool => address(memor
 all_zero: function (memory: ref unknown, size: Int) zero: Bool {
     zero = true
     index: Int = 0
+
     loop {
         if index == size {
             break
         }
+
         if @load_u8(ref bytes_of(memory), index as @bit_native) != 0x0 {
             zero = false
             break
         }
+
         index = index + 1
     }
 }
@@ -39,15 +42,19 @@ general_checks: function (base: @bit32) nothing {
     // Every size up to past the size classes, at every alignment up to
     // past a page: aligned, zeroed, writable, and freed again.
     alignment: Int = 1
+
     loop {
         if alignment > page * 4 {
             break
         }
+
         size: Int = 1
+
         loop {
             if size > GeneralAllocator.MAX_SMALL * 2 {
                 break
             }
+
             memory: ref unknown = general.allocate_raw(size, alignment)
             check(aligned_to(memory, alignment), @i_add_32(base, 0x1))
             check(all_zero(memory, size), @i_add_32(base, 0x2))
@@ -55,8 +62,10 @@ general_checks: function (base: @bit32) nothing {
             general.free_raw(memory, size, alignment)
             size = size * 3 + 1
         }
+
         alignment = alignment * 2
     }
+
     check(general.get_used() == 0, @i_add_32(base, 0x3))
 
     // Freeing one allocation leaves its neighbours alone.
@@ -64,10 +73,14 @@ general_checks: function (base: @bit32) nothing {
     @store_u8(ref bytes_of(a), 0x0, 0xAB)
     b: ref unknown = general.allocate_raw(32, 8)
     c: ref unknown = general.allocate_raw(16, 8)
+
     @store_u8(ref bytes_of(c), 0xF, 0xCD)
     @memset(b, 0xEE, 0x20)
     general.free_raw(b, 32, 8)
-    check(@load_u8(ref bytes_of(a), 0x0) == 0xAB and @load_u8(ref bytes_of(c), 0xF) == 0xCD, @i_add_32(base, 0x4))
+    check(
+        @load_u8(ref bytes_of(a), 0x0) == 0xAB and @load_u8(ref bytes_of(c), 0xF) == 0xCD,
+        @i_add_32(base, 0x4)
+    )
 
     // A freed slot is the next of its class, zeroed again.
     d: ref unknown = general.allocate_raw(32, 8)
@@ -87,6 +100,7 @@ general_checks: function (base: @bit32) nothing {
     check(aligned_to(eight, 8), @i_add_32(base, 0x8))
     general.free_raw(eight, 8, 8)
     again: ref unknown = general.allocate_raw(8, 8)
+
     check(address(again) == address(eight), @i_add_32(base, 0x9))
     general.free_raw(again, 8, 8)
     general.free_raw(byte, 1, 1)
@@ -99,7 +113,10 @@ general_checks: function (base: @bit32) nothing {
     check(address(g) == address(f), @i_add_32(base, 0xA))
     h: ref unknown = general.reallocate_raw(g, 98, 112, 8)
     check(address(h) == address(f), @i_add_32(base, 0xB))
-    check(@load_u8(ref bytes_of(h), 0x61) == 0x11 and all_zero(@ptr_add(h, 0x62), 14), @i_add_32(base, 0xC))
+    check(
+        @load_u8(ref bytes_of(h), 0x61) == 0x11 and all_zero(@ptr_add(h, 0x62), 14),
+        @i_add_32(base, 0xC)
+    )
 
     // A shrink to another class moves only what still fits: nothing past
     // the new allocation is written.
@@ -115,20 +132,29 @@ general_checks: function (base: @bit32) nothing {
     // mapping, unmapped when freed.
     before: Int = general.get_capacity()
     large: ref unknown = general.reallocate_raw(small, 16, 100000, 8)
-    check(@load_u8(ref bytes_of(large), 0xF) == 0xFF and all_zero(@ptr_add(large, 0x10), 99984), @i_add_32(base, 0xF))
+    check(
+        @load_u8(ref bytes_of(large), 0xF) == 0xFF and all_zero(@ptr_add(large, 0x10), 99984),
+        @i_add_32(base, 0xF)
+    )
     check(general.get_capacity() >= before + 100000, @i_add_32(base, 0x10))
 
     // Large growth within its mapping stays in place; past it, moves.
     in_place: ref unknown = general.reallocate_raw(large, 100000, 100001, 8)
     check(address(in_place) == address(large), @i_add_32(base, 0x11))
     moved: ref unknown = general.reallocate_raw(in_place, 100001, 1000000, 8)
-    check(@load_u8(ref bytes_of(moved), 0xF) == 0xFF and @load_u8(ref bytes_of(moved), 0x10) == 0x0, @i_add_32(base, 0x12))
+
+    check(
+        @load_u8(ref bytes_of(moved), 0xF) == 0xFF and @load_u8(ref bytes_of(moved), 0x10) == 0x0,
+        @i_add_32(base, 0x12)
+    )
     check(all_zero(@ptr_add(moved, 0x186A1), 1000000 - 100001), @i_add_32(base, 0x13))
+
     // A large one that shrinks to a fraction of its mapping moves to a
     // smaller one.
     shrunk: ref unknown = general.reallocate_raw(moved, 1000000, 20000, 8)
     check(@load_u8(ref bytes_of(shrunk), 0xF) == 0xFF, @i_add_32(base, 0x14))
     back: ref unknown = general.reallocate_raw(shrunk, 20000, 16, 8)
+
     check(@load_u8(ref bytes_of(back), 0xF) == 0xFF, @i_add_32(base, 0x15))
     general.free_raw(back, 16, 8)
     check(general.get_capacity() == before, @i_add_32(base, 0x16))
@@ -142,18 +168,24 @@ general_checks: function (base: @bit32) nothing {
     first: ref unknown = general.allocate_raw(48, 16)
     others: List[@bit_native] = List[@bit_native].new()
     count: Int = 1
+
     loop {
         if count == 5000 {
             break
         }
+
         others.add(@ptr_to_address(general.allocate_raw(48, 16)))
         count = count + 1
     }
+
     check(general.get_used() == 32 + 48 * 5000, @i_add_32(base, 0x18))
     mapped: Int = general.get_capacity()
     general.free_raw(first, 48, 16)
     reused: ref unknown = general.allocate_raw(48, 16)
-    check(address(reused) == address(first) and general.get_capacity() == mapped, @i_add_32(base, 0x19))
+    check(
+        address(reused) == address(first) and general.get_capacity() == mapped,
+        @i_add_32(base, 0x19)
+    )
 
     // The typed functions go through the handle: a zero size takes
     // nothing.
@@ -166,10 +198,12 @@ general_checks: function (base: @bit32) nothing {
     // All of it goes back, or dropping the allocator would panic.
     general.free_raw(reused, 48, 16)
     count = 0
+
     loop if count < others.get_count() {
         general.free_raw(@address_to_ptr(others.get(count)), 48, 16)
         count = count + 1
     }
+
     general.free_raw(a, 16, 8)
     general.free_raw(c, 16, 8)
     check(general.get_used() == 0 and general.get_capacity() == mapped, @i_add_32(base, 0x1B))

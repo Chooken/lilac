@@ -17,15 +17,18 @@ unlocked: function (code: @bit32) nothing {
     } else {
         Transcript.fail_with(code)
     }
+
     guard: Sync.MutexGuard[Int] = counter.lock()
 }
 
 returns_early: function (stop: Bool) nothing {
     guard: Sync.MutexGuard[Int] = counter.lock()
     guard.value() += 1
+
     if stop {
         return
     }
+
     Transcript.fail_with(0x10)
 }
 
@@ -44,6 +47,7 @@ program: function () nothing {
         guard: Sync.MutexGuard[Int] = counter.lock()
         guard.value() += 1
     }
+
     unlocked(0x1)
 
     returns_early(true)
@@ -54,6 +58,7 @@ program: function () nothing {
         guard.value() += 1
         break
     }
+
     unlocked(0x3)
 
     round: Int = 0
@@ -62,11 +67,13 @@ program: function () nothing {
         round += 1
         continue
     }
+
     unlocked(0x4)
 
     if fails() -> value: Int {
         Transcript.fail_with(0x5)
     }
+
     unlocked(0x6)
 
     early: Sync.MutexGuard[Int] = counter.lock()

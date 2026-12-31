@@ -7,7 +7,7 @@ Sphere: structure {
 
     /// One made of these two.
     new: function (center: Vector3, radius: Float32) Sphere =>
-        Sphere { center = center radius = radius }
+        Sphere { center = center, radius = radius }
 
     /// Whether `point` is in it or on its surface.
     contains: function (self: Sphere, point: Vector3) Bool =>

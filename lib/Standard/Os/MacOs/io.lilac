@@ -14,21 +14,38 @@ open: extern function (path: ref @bit8, oflag: @bit32, ...) fd: @bit32
 close: extern function (fildes: @bit32) result: @bit32
 read: extern function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native) result: @bit_native
 write: extern function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native) result: @bit_native
-pread: extern function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native, offset: @bit_native) result: @bit_native
-pwrite: extern function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native, offset: @bit_native) result: @bit_native
+pread: extern function (
+    fildes: @bit32,
+    buf: ref unknown,
+    nbyte: @bit_native,
+    offset: @bit_native
+) result: @bit_native
+pwrite: extern function (
+    fildes: @bit32,
+    buf: ref unknown,
+    nbyte: @bit_native,
+    offset: @bit_native
+) result: @bit_native
 lseek: extern function (fildes: @bit32, offset: @bit_native, whence: @bit32) result: @bit_native
 fsync: extern function (fildes: @bit32) result: @bit32
 ftruncate: extern function (fildes: @bit32, length: @bit_native) result: @bit32
 fcntl: extern function (fildes: @bit32, cmd: @bit32, ...) result: @bit32
 dup: extern function (fildes: @bit32) result: @bit32
 dup2: extern function (fildes: @bit32, fildes2: @bit32) result: @bit32
+
 /// `fildes` is two `@bit32`s: the read end, then the write end.
 pipe: extern function (fildes: ref unknown) result: @bit32
 isatty: extern function (fildes: @bit32) result: @bit32
+
 /// `ioctl` is variadic in C; the third argument is a request's pointer.
 ioctl: extern function (fildes: @bit32, request: @bit_native, ...) result: @bit32
 tcgetattr: extern function (fildes: @bit32, termios_p: ref termios) result: @bit32
-tcsetattr: extern function (fildes: @bit32, optional_actions: @bit32, termios_p: ref termios) result: @bit32
+tcsetattr: extern function (
+    fildes: @bit32,
+    optional_actions: @bit32,
+    termios_p: ref termios
+) result: @bit32
+
 /// `fds` is `nfds` `pollfd`s; a `timeout` of `-1` waits forever.
 poll: extern function (fds: ref pollfd, nfds: @bit32, timeout: @bit32) result: @bit32
 
@@ -45,12 +62,22 @@ chdir: extern function (path: ref @bit8) result: @bit32
 // their own.
 if @builtin.Target.os == .MacOs and @builtin.Target.arch == .X86_64 {
     stat: extern "stat$INODE64" function (path: ref @bit8, buf: ref FileStatus) result: @bit32
-    fstatat: extern "fstatat$INODE64" function (fd: @bit32, path: ref @bit8, buf: ref FileStatus, flag: @bit32) result: @bit32
+    fstatat: extern "fstatat$INODE64" function (
+        fd: @bit32,
+        path: ref @bit8,
+        buf: ref FileStatus,
+        flag: @bit32
+    ) result: @bit32
     opendir: extern "opendir$INODE64" function (filename: ref @bit8) dirp: ref unknown
     readdir: extern "readdir$INODE64" function (dirp: ref unknown) entry: ref dirent
 } else {
     stat: extern function (path: ref @bit8, buf: ref FileStatus) result: @bit32
-    fstatat: extern function (fd: @bit32, path: ref @bit8, buf: ref FileStatus, flag: @bit32) result: @bit32
+    fstatat: extern function (
+        fd: @bit32,
+        path: ref @bit8,
+        buf: ref FileStatus,
+        flag: @bit32
+    ) result: @bit32
     opendir: extern function (filename: ref @bit8) dirp: ref unknown
     readdir: extern function (dirp: ref unknown) entry: ref dirent
 }

@@ -7,7 +7,8 @@ CString: structure {
     /// them, as a string literal's do (`CString.literal("name")`).
     /// The literal lives in the code that wrote it: from a shared
     /// library, it dangles once that library is unloaded.
-    literal: function (text: @byte_buffer) CString => CString { data = ref @byte_buffer_ptr(text) as ref unknown as ref CChar }
+    literal: function (text: @byte_buffer) CString =>
+        CString { data = ref @byte_buffer_ptr(text) as ref unknown as ref CChar }
 
     /// A string literal as a C string, so `open_file("name")` needs no
     /// `\x00`: the compiler puts a zero byte after each literal. Panics for
@@ -16,6 +17,7 @@ CString: structure {
         if @load_u8(ref @byte_buffer_ptr(from), @byte_buffer_len(from)) != 0x0 {
             @check_failed("Tried to make a CString from bytes with no zero byte after them.")
         }
+
         to = literal(from)
     }
 
@@ -27,9 +29,7 @@ CString: structure {
 
         if @builtin.Build.runtime_checks {
             at: Int = 0
-
             loop if at < bytes.get_count() {
-
                 if bytes.get(at) == 0 {
                     @panic($"Tried to make a CString from a String with a zero byte at {at}.")
                 }
@@ -43,17 +43,20 @@ CString: structure {
 
     /// Whether this is C's null pointer, which a C function gives when it
     /// has no string.
-    is_null: function (self: readonly CString) Bool => @ptr_to_address(ref self.data as ref unknown) == 0x0
+    is_null: function (self: readonly CString) Bool =>
+        @ptr_to_address(ref self.data as ref unknown) == 0x0
 
     /// The bytes before the zero byte; 0 for a null string.
     count: function (self: readonly CString) bytes: Int {
         size: @bit_native = 0x0
+
         if not self.is_null() {
             text: ref @bit8 = ref self.data as ref unknown as ref @bit8
             loop if @load_u8(ref text, size) != 0x0 {
                 size = @i_add_native(size, 0x1)
             }
         }
+
         bytes = size
     }
 
@@ -65,6 +68,7 @@ CString: structure {
     /// string.
     @format: function (self: readonly CString, out: ref Formatter) nothing {
         size: @bit_native = self.count()
+
         if size != 0x0 {
             out.write_bytes(@byte_buffer_from(ref self.data as ref unknown as ref @bit8, size))
         }

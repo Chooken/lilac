@@ -86,7 +86,6 @@ is_digit: function (value: Uint32) Bool => general_category(value) == .DecimalNu
 
 /// Which digit `value` is, 0 to 9; fails for one that is no digit.
 digit_value: function (value: Uint32) digit: Int else nothing {
-
     if not is_digit(value) {
         fail
     }
@@ -94,7 +93,6 @@ digit_value: function (value: Uint32) digit: Int else nothing {
     // Each script has its ten digits in order. Several such runs may follow
     // each other, but nothing comes between, so the first of them is a 0.
     start: Uint32 = value
-
     loop if is_digit(start - 1) {
         start -= 1
     }
@@ -129,12 +127,12 @@ is_symbol: function (value: Uint32) Bool => match general_category(value) {
 } else false
 
 private {
-
     // The bits of a `character_property`.
     CATEGORY_BITS: @bit8 => 0x1F
     ALPHABETIC: @bit8 => 0x20
     UPPERCASE: @bit8 => 0x40
     LOWERCASE: @bit8 => 0x80
 
-    has_flag: function (value: Uint32, flag: @bit8) Bool => @bit_and_8(character_property(value), flag) != 0x0
+    has_flag: function (value: Uint32, flag: @bit8) Bool =>
+        @bit_and_8(character_property(value), flag) != 0x0
 }

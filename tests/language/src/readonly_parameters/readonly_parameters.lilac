@@ -57,6 +57,7 @@ first_of: function (items: readonly List[Loud]) value: readonly Loud {
 sum_sizes: function (items: readonly List[Loud]) sum: Int {
     sum = 0
     view: MemoryView[Loud] = items.view()
+
     index: Int = 0
     loop if index < view.get_count() {
         sum += size_of(view.read(index))
@@ -67,9 +68,11 @@ sum_sizes: function (items: readonly List[Loud]) sum: Int {
 /// A readonly local, rebound to another readonly reference.
 larger: function (a: readonly Loud, b: readonly Loud) name: String {
     pick: readonly Loud = ref a
+
     if b.size > a.size {
         pick = ref b
     }
+
     name = pick.name
 }
 
@@ -77,11 +80,13 @@ larger: function (a: readonly Loud, b: readonly Loud) name: String {
 /// failing call hands back.
 size_or_zero: function (maybe: readonly Optional[Loud]) size: Int {
     size = 0
+
     match maybe {
         .Some -> loud: readonly Loud {
             size = loud.size
         }
     }
+
     if maybe.read() -> again: readonly Loud {
         size += again.size
     }
@@ -92,24 +97,32 @@ is_big: function (loud: readonly Loud) Bool => loud.size > 2
 /// `is_big` reads its parameter, so it stands for a `ref` one.
 count_if: function (items: ref List[Loud], test: ref function (ref Loud) Bool) count: Int {
     count = 0
+
     index: Int = 0
     loop if index < items.get_count() {
         if test(ref items.get(index)) {
             count += 1
         }
+
         index += 1
     }
 }
 
 /// `items.read` is a readonly reference, passed on as it is.
-count_readonly: function (items: readonly List[Loud], test: ref function (readonly Loud) Bool) count: Int {
+count_readonly: function (
+    items: readonly List[Loud],
+    test: ref function (readonly Loud) Bool
+) count: Int {
     count = 0
+
     index: Int = 0
     loop if index < items.get_count() {
         item: readonly Loud = ref items.read(index)
+
         if test(item) {
             count += 1
         }
+
         index += 1
     }
 }
@@ -122,6 +135,7 @@ describe_ref[T]: function (thing: ref T) text: String {
 /// A stated readonly receiver fits only a readonly one: `grow`'s is not.
 reads[T]: function (thing: readonly T) text: String {
     text = if @has_method(T, describe, function (readonly T) String) then thing.describe() else "?"
+
     if @has_method(T, grow, function (readonly T) nothing) {
         text = "grows"
     }
@@ -162,10 +176,14 @@ program: function () nothing {
     print($"{count_if(ref items, ref is_big)} {count_readonly(items, ref is_big)}\n")
 
     // Reflection: a readonly method fits a stated `ref` receiver.
-    print($"{describe_ref[Loud](ref a)} {describe_ref[Int](ref five)} {reads[Loud](a)} {reads[Int](five)}\n")
+    print(
+        $"{describe_ref[Loud](ref a)} {describe_ref[Int](ref five)} {reads[Loud](a)} {reads[Int](five)}\n"
+    )
 }
 
 test "readonly_parameters" {
     program()
-    Transcript.expect_printed("1 7 5\n3 the-quick-fox\n4 a:1 <a> true\nb b\n2 5 3\n8 0\n1 1\na:1 ? a:1 ?\n")
+    Transcript.expect_printed(
+        "1 7 5\n3 the-quick-fox\n4 a:1 <a> true\nb b\n2 5 3\n8 0\n1 1\na:1 ? a:1 ?\n"
+    )
 }

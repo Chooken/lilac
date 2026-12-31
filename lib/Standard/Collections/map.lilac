@@ -5,9 +5,7 @@ using Standard.Heap as Heap
 /// hashes: a number, text, a structure of numbers, or a type with a `hash`
 /// method. A map copies when its keys and its values do, and else only moves.
 Map[K, V]: structure {
-
     private {
-
         data: Memory[MapGroup[K, V]]
         used: Int
 
@@ -42,8 +40,8 @@ Map[K, V]: structure {
     /// ```
     @from_values[N: Int]: function (values: @array(MapEntry[K, V], N)) map: Map[K, V] {
         map = Map[K, V].new()
-        index: Int = 0
 
+        index: Int = 0
         loop if index < N {
             entry: MapEntry[K, V] = @read(ref @array_at(ref values, index as @bit_native))
             map.add(@move(entry.key), @move(entry.value))
@@ -134,8 +132,8 @@ Map[K, V]: structure {
 
         // The groups that the key went past have one fewer that did.
         last: Int = group_of(index)
-        at: Int = first_group(hash, self.data.get_count())
 
+        at: Int = first_group(hash, self.data.get_count())
         loop if at != last {
             self.data.get(at).passed -= 1
             at = next_group(at, self.data.get_count())
@@ -158,8 +156,10 @@ Map[K, V]: structure {
     }
 
     reserve: function (self, capacity: Int) nothing {
-
-        Standard.Debug.assert(Int.is_power_of_two(capacity), "Maps can only reserve capacities that are a power of two.")
+        Standard.Debug.assert(
+            Int.is_power_of_two(capacity),
+            "Maps can only reserve capacities that are a power of two."
+        )
 
         if capacity <= self.get_capacity() {
             return
@@ -167,8 +167,8 @@ Map[K, V]: structure {
 
         groups: Int = (capacity / GROUP_SLOTS).max(1)
         new_data: Memory[MapGroup[K, V]] = empty_groups(groups, self.data.get_allocator())
-        index: Int = 0
 
+        index: Int = 0
         loop if self.find_occupied(index) -> found: Int {
             slot: ref MapSlot[K, V] = ref self.get_slot(found)
             hash: @bit64 = hash_of_key(slot.key)
@@ -195,7 +195,6 @@ Map[K, V]: structure {
 
     if @is_copyable(K) and @is_copyable(V) {
         @on_copy: function (self) to: Map[K, V] {
-
             to = Map[K, V] {
                 data = Memory[MapGroup[K, V]].empty_like(self.data)
                 used = 0
@@ -209,8 +208,8 @@ Map[K, V]: structure {
 
             to.data = empty_groups(groups, self.data.get_allocator())
             to.used = self.used
-            at: Int = 0
 
+            at: Int = 0
             loop if at < groups {
                 to.data.get(at).tags = self.data.read(at).tags
                 to.data.get(at).passed = self.data.read(at).passed
@@ -218,7 +217,6 @@ Map[K, V]: structure {
             }
 
             index: Int = 0
-
             // Each key and value is copied into the place it has here.
             loop if self.find_occupied(index) -> found: Int {
                 slot: readonly MapSlot[K, V] = ref self.read_slot(found)
@@ -235,20 +233,23 @@ Map[K, V]: structure {
     }
 
     private {
-
         get_capacity: function (self: readonly Map[K, V]) Int => self.data.get_count() * GROUP_SLOTS
 
         /// How full the slots would be with one more key, in percent;
         /// full when there are none yet.
         get_occupancy: function (self: readonly Map[K, V]) Int =>
-            if self.data.get_count() == 0 then 100 else ((self.used + 1) * 100) / self.get_capacity()
+            if self.data.get_count() == 0 then 100
+            else ((self.used + 1) * 100) / self.get_capacity()
 
         grow: function (self) nothing {
             self.reserve((self.get_capacity() * 2).max(DEFAULT_INITIAL_CAPACITY))
         }
 
         /// `count` groups with nothing in them.
-        empty_groups: function (count: Int, allocator: Heap.Allocator) data: Memory[MapGroup[K, V]] {
+        empty_groups: function (
+            count: Int,
+            allocator: Heap.Allocator
+        ) data: Memory[MapGroup[K, V]] {
             data = Memory[MapGroup[K, V]].new_using(count, allocator)
             clear_groups(ref data)
         }
@@ -256,7 +257,6 @@ Map[K, V]: structure {
         /// Marks every slot free. What was in them must be gone already.
         clear_groups: function (data: ref Memory[MapGroup[K, V]]) nothing {
             at: Int = 0
-
             loop if at < data.get_count() {
                 data.get(at).tags = 0x0
                 data.get(at).passed = 0
@@ -304,8 +304,8 @@ Map[K, V]: structure {
                 // Nearly all the time in a map goes by here, so nothing is checked:
                 // `at` is always below `groups`, and a slot below 8.
                 group: readonly MapGroup[K, V] = ref group_at(ref self.data.read(0), at)
-                matches: @bit64 = group.find_tag(tag)
 
+                matches: @bit64 = group.find_tag(tag)
                 loop if matches != 0x0 {
                     place: Int = lowest_slot(matches)
                     slot = ref group.slot_at(place)
@@ -337,16 +337,23 @@ Map[K, V]: structure {
         }
 
         /// Group `at`, which there must be, of those from `first` on.
-        group_at: function (first: readonly MapGroup[K, V], at: Int) group: readonly MapGroup[K, V] {
+        group_at: function (
+            first: readonly MapGroup[K, V],
+            at: Int
+        ) group: readonly MapGroup[K, V] {
             offset: Int = at.wrapping_multiply(@size_of(MapGroup[K, V]))
             group = @ptr_add(ref first as ref unknown, offset) as ref MapGroup[K, V]
         }
 
         /// Puts a key that isn't there yet in the first free slot of its way
         /// through `groups`, which must have one.
-        insert: function (groups: UnsafeSlice[MapGroup[K, V]], hash: @bit64, key: K, value: V) nothing {
+        insert: function (
+            groups: UnsafeSlice[MapGroup[K, V]],
+            hash: @bit64,
+            key: K,
+            value: V
+        ) nothing {
             at: Int = first_group(hash, groups.get_count())
-
             loop if groups.read(at).find_free() == 0x0 {
                 groups.get(at).passed += 1
                 at = next_group(at, groups.get_count())
@@ -389,7 +396,6 @@ Map[K, V]: structure {
             }
 
             index: Int = 0
-
             loop if self.find_occupied(index) -> found: Int {
                 slot: ref MapSlot[K, V] = ref self.get_slot(found)
                 @drop(ref slot.key)
@@ -492,7 +498,10 @@ Map[K, V]: structure {
 
     private {
         // A key and its value, which are a list of two.
-        load_pair: function (map: ref Map[K, V], from: ref Saving.Loader) nothing else error: Saving.LoadError {
+        load_pair: function (
+            map: ref Map[K, V],
+            from: ref Saving.Loader
+        ) nothing else error: Saving.LoadError {
             _count: Optional[Int] = from.begin_list() else fail
             has_key: Bool = from.next_item() else fail
 
@@ -538,7 +547,6 @@ MapEntry[K, V]: structure {
 
 /// Walks the pairs of a [`Map`], as [`Map.iterator`] gives them.
 MapIterator[K, V]: scoped structure {
-
     private {
         map: ref Map[K, V]
         /// The slot to look at next.
@@ -572,7 +580,6 @@ KeyValue[K, V]: scoped structure {
 // counts the keys that went past it, so a search ends at the first that none did, and
 // a slot is simply free again when its key goes. (Folly's F14 tables count so.)
 private {
-
     /// The slots in a group: one for each byte of a word.
     GROUP_SLOTS: Int => 8
 
@@ -596,14 +603,20 @@ private {
             slot = ref @array_at(ref self.slots, index)
         }
 
-        read_slot: function (self: readonly MapGroup[K, V], index: Int) slot: readonly MapSlot[K, V] {
+        read_slot: function (
+            self: readonly MapGroup[K, V],
+            index: Int
+        ) slot: readonly MapSlot[K, V] {
             slot = ref @array_at(ref self.slots, index)
         }
 
         /// `read_slot` for a place that is known to be one: it isn't checked.
         slot_at: function (self: readonly MapGroup[K, V], index: Int) slot: readonly MapSlot[K, V] {
             first: ref unknown = ref self.slots as ref unknown
-            slot = @ptr_add(first, index.wrapping_multiply(@size_of(MapSlot[K, V]))) as ref MapSlot[K, V]
+            slot = @ptr_add(
+                first,
+                index.wrapping_multiply(@size_of(MapSlot[K, V]))
+            ) as ref MapSlot[K, V]
         }
 
         /// The top bit of each slot that may have `tag`. One above a slot that has
@@ -617,7 +630,8 @@ private {
         }
 
         /// The top bit of each free slot.
-        find_free: function (self: readonly MapGroup[K, V]) @bit64 => @bit_and_64(@bit_not_64(self.tags), TAGGED)
+        find_free: function (self: readonly MapGroup[K, V]) @bit64 =>
+            @bit_and_64(@bit_not_64(self.tags), TAGGED)
 
         /// Marks the free slot `index` with `tag`.
         set_tag: function (self, index: Int, tag: @bit64) nothing {
@@ -625,15 +639,20 @@ private {
         }
 
         set_free: function (self, index: Int) nothing {
-            self.tags = @bit_and_64(self.tags, @bit_not_64(@bit_shift_left_64(0xFF, shift_of(index))))
+            self.tags = @bit_and_64(
+                self.tags,
+                @bit_not_64(@bit_shift_left_64(0xFF, shift_of(index)))
+            )
         }
     }
 
     /// The group of a slot, by its number in the whole map, and its place there. Shifts,
     /// since a division has to allow for a number below 0.
     group_of: function (index: Int) Int => @bit_shift_right_native(index as @bit_native, 3) as Int
+
     /// The number in the whole map of the slot at `place` in `group`.
-    number_of: function (group: Int, place: Int) Int => group.wrapping_multiply(GROUP_SLOTS).wrapping_add(place)
+    number_of: function (group: Int, place: Int) Int =>
+        group.wrapping_multiply(GROUP_SLOTS).wrapping_add(place)
 
     place_of: function (index: Int) Int => @bit_and_native(index as @bit_native, 7) as Int
 
@@ -641,7 +660,9 @@ private {
     shift_of: function (index: Int) @bit64 => (index * 8) as Int64 as @bit64
 
     /// The slot of the lowest top bit in `found`, which has one.
-    lowest_slot: function (found: @bit64) Int => (@bit_shift_right_u_64(@bit_trailing_zeros_64(found), 3) as Uint64).to_int_wrapping()
+    lowest_slot: function (
+        found: @bit64
+    ) Int => (@bit_shift_right_u_64(@bit_trailing_zeros_64(found), 3) as Uint64).to_int_wrapping()
 
     without_lowest: function (found: @bit64) @bit64 => @bit_and_64(found, @i_sub_64(found, 0x1))
 
@@ -650,8 +671,14 @@ private {
 
     /// The first of `groups` groups, a power of two, where a key belongs.
     first_group: function (hash: @bit64, groups: Int) Int =>
-        @bit_and_native((hash as Uint64).to_int_wrapping() as @bit_native, groups.wrapping_subtract(1) as @bit_native)
+        @bit_and_native(
+            (hash as Uint64).to_int_wrapping() as @bit_native,
+            groups.wrapping_subtract(1) as @bit_native
+        )
 
     next_group: function (at: Int, groups: Int) Int =>
-        @bit_and_native(at.wrapping_add(1) as @bit_native, groups.wrapping_subtract(1) as @bit_native)
+        @bit_and_native(
+            at.wrapping_add(1) as @bit_native,
+            groups.wrapping_subtract(1) as @bit_native
+        )
 }

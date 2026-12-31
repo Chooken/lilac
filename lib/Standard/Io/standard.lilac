@@ -19,12 +19,17 @@ standard_output: function () writer: Writer {
         writer = streams.output()
         return
     }
-    writer = Writer.over[Sync.ReentrantMutex[Optional[StandardOutput]]](ref standard_out, ref output_table)
+
+    writer = Writer.over[Sync.ReentrantMutex[Optional[StandardOutput]]](
+        ref standard_out,
+        ref output_table
+    )
 }
 
 /// A writer over standard error. It is unbuffered, so each write is a
 /// system call and a message is out before a crash.
-standard_error: function () Writer => Writer.over[StandardError](ref standard_error_target, ref error_table)
+standard_error: function () Writer =>
+    Writer.over[StandardError](ref standard_error_target, ref error_table)
 
 // Writes part of a panic's text to standard error, in one write. What goes wrong is dropped: there is
 // nowhere left to say it.
@@ -44,9 +49,11 @@ flush_standard: function () nothing {
         streams.flush()
         return
     }
+
     guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.try_lock() else {
         return
     }
+
     if guard.value().get_ref() -> out: ref StandardOutput {
         // An error has nowhere to go at exit.
         out.flush()
@@ -54,7 +61,6 @@ flush_standard: function () nothing {
 }
 
 private {
-
     /// Standard output once it is used: its file and the buffer over it.
     StandardOutput: structure {
         file: File
@@ -62,7 +68,8 @@ private {
         /// What the stream does with escape sequences.
         support: TerminalSupport
 
-        write: function (self, bytes: UnsafeSlice[Byte]) Result[Int, Error] => self.buffer.write(self.file.writer(), bytes)
+        write: function (self, bytes: UnsafeSlice[Byte]) Result[Int, Error] =>
+            self.buffer.write(self.file.writer(), bytes)
 
         flush: function (self) Result[Empty, Error] => self.buffer.flush(self.file.writer())
     }
@@ -70,13 +77,13 @@ private {
     /// `None` until the first write sets it up (`set_up`). What can panic while
     /// it is locked is a `@format` hook, which may print itself, so it is whole
     /// there.
-    standard_out: Sync.ReentrantMutex[Optional[StandardOutput]] = Sync.ReentrantMutex[Optional[StandardOutput]].new_always_whole(.None)
+    standard_out: Sync.ReentrantMutex[Optional[StandardOutput]] =
+        Sync.ReentrantMutex[Optional[StandardOutput]].new_always_whole(.None)
 
     /// The state behind a locked `state`, set up on first use: the
     /// standard output file and a buffer over it, in line mode for a
     /// terminal.
     set_up: function (state: ref Optional[StandardOutput]) out: ref StandardOutput {
-
         if state.is_none() {
             file: File.standard_output()
             lines: Bool = file.is_terminal()
@@ -119,19 +126,26 @@ private {
     }
 
     /// `standard_output()`'s `write`: into the buffer, under the lock.
-    output_write: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]], bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+    output_write: function (
+        state: ref Sync.ReentrantMutex[Optional[StandardOutput]],
+        bytes: UnsafeSlice[Byte]
+    ) result: Result[Int, Error] {
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = state.lock()
         result = set_up(ref guard.value()).write(bytes)
     }
 
     /// `standard_output()`'s `flush`: the buffer out, under the lock.
-    output_flush: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]]) result: Result[Empty, Error] {
+    output_flush: function (
+        state: ref Sync.ReentrantMutex[Optional[StandardOutput]]
+    ) result: Result[Empty, Error] {
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = state.lock()
         result = set_up(ref guard.value()).flush()
     }
 
     /// `standard_output()`'s `support`: what detection found.
-    output_support: function (_state: readonly Sync.ReentrantMutex[Optional[StandardOutput]]) TerminalSupport => standard_support(.Output)
+    output_support: function (
+        _state: readonly Sync.ReentrantMutex[Optional[StandardOutput]]
+    ) TerminalSupport => standard_support(.Output)
 
     /// `standard_output()`'s functions.
     output_table: WriterTable[Sync.ReentrantMutex[Optional[StandardOutput]]] {
@@ -148,7 +162,8 @@ private {
         support = ref locked_support
     }
 
-    locked_write: function (out: ref StandardOutput, bytes: UnsafeSlice[Byte]) Result[Int, Error] => out.write(bytes)
+    locked_write: function (out: ref StandardOutput, bytes: UnsafeSlice[Byte]) Result[Int, Error] =>
+        out.write(bytes)
 
     locked_flush: function (out: ref StandardOutput) Result[Empty, Error] => out.flush()
 
@@ -162,12 +177,16 @@ private {
 
     /// `standard_error()`'s `write`: all of `bytes`, to a `File` over the
     /// stream, looked up each time (it is not constant on Windows).
-    error_write: function (_target: ref StandardError, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+    error_write: function (
+        _target: ref StandardError,
+        bytes: UnsafeSlice[Byte]
+    ) result: Result[Int, Error] {
         file: File.standard_error()
         file.writer().write_bytes(bytes) else -> error: Error {
             result = .Error(error)
             return
         }
+
         result = .Ok(bytes.get_count())
     }
 
@@ -175,7 +194,8 @@ private {
     error_flush: function (_target: ref StandardError) Result[Empty, Error] => .Ok(Empty {})
 
     /// `standard_error()`'s `support`: what detection found.
-    error_support_of: function (_target: readonly StandardError) TerminalSupport => standard_support(.Error)
+    error_support_of: function (_target: readonly StandardError) TerminalSupport =>
+        standard_support(.Error)
 
     /// `standard_error()`'s functions.
     error_table: WriterTable[StandardError] {

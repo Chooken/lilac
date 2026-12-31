@@ -37,34 +37,42 @@ RawMode: structure {
     /// and with `.AlreadyExists` while another `RawMode` is live.
     enter: function () mode: RawMode else error: Io.Error {
         input: Os.Handle = Os.standard_input()
+
         if not Os.is_terminal(input) {
             error = .Unsupported
             fail
         }
+
         if raw_on.get_then_swap(true) {
             error = .AlreadyExists
             fail
         }
+
         saved: Os.TerminalMode = Os.terminal_mode(input).get() else -> why: Io.Error {
             raw_on.set(false)
             error = why
             fail
         }
+
         kept_input() = saved
         input_saved.set(true)
         note_change()
+
         if Os.set_terminal_mode(input, Os.raw_terminal_mode(saved)).get() -> why: Io.Error {
             input_saved.set(false)
             raw_on.set(false)
             error = why
             fail
         }
+
         bracketed_paste.set(true)
         Io.print(PASTE_ON)
         known: TerminalSize { rows = 0, columns = 0 }
+
         if size() -> now: TerminalSize {
             known = now
         }
+
         mode = RawMode {
             decoder = KeyDecoder.new()
             bytes = @array(Byte, 64) {}
@@ -82,35 +90,37 @@ RawMode: structure {
                 error = untimed_error(why)
                 fail
             }
+
             match found {
                 .Key -> key: KeyEvent {
                     event = key
                     return
                 }
-            } else {
-            }
+            } else {}
         }
     }
 
     /// The next key pressed within `millis` milliseconds, else `.None`.
     read_key_timeout: function (self, millis: Int) event: Optional[KeyEvent] else error: Io.Error {
         deadline: @bit64 = deadline_after(millis)
+
         loop {
             found: Event = self.next_event(true, deadline) else -> why: Optional[Io.Error] {
                 if why.get() -> problem: Io.Error {
                     error = problem
                     fail
                 }
+
                 event = .None
                 return
             }
+
             match found {
                 .Key -> key: KeyEvent {
                     event = .Some(key)
                     return
                 }
-            } else {
-            }
+            } else {}
         }
     }
 
@@ -122,19 +132,25 @@ RawMode: structure {
             error = untimed_error(why)
             fail
         }
+
         event = found
     }
 
     /// The next event within `millis` milliseconds, else `.None`.
     read_event_timeout: function (self, millis: Int) event: Optional[Event] else error: Io.Error {
-        found: Event = self.next_event(true, deadline_after(millis)) else -> why: Optional[Io.Error] {
+        found: Event = self.next_event(
+            true,
+            deadline_after(millis)
+        ) else -> why: Optional[Io.Error] {
             if why.get() -> problem: Io.Error {
                 error = problem
                 fail
             }
+
             event = .None
             return
         }
+
         event = .Some(found)
     }
 
@@ -147,16 +163,22 @@ RawMode: structure {
         /// (`Os.monotonic_nanos`) when `timed`, else as long as it takes.
         /// Fails with `.None` when the deadline passes, else with why a
         /// read failed.
-        next_event: function (self, timed: Bool, deadline: @bit64) event: Event else error: Optional[Io.Error] {
+        next_event: function (
+            self,
+            timed: Bool,
+            deadline: @bit64
+        ) event: Event else error: Optional[Io.Error] {
             loop {
                 loop if self.start < self.end {
                     byte: Byte = @array_at(ref self.bytes, self.start as @bit_native)
                     self.start += 1
+
                     if self.decoder.feed(byte) -> decoded: Event {
                         event = decoded
                         return
                     }
                 }
+
                 if size() -> now: TerminalSize {
                     if now.rows != self.size.rows or now.columns != self.size.columns {
                         self.size = now
@@ -164,6 +186,7 @@ RawMode: structure {
                         return
                     }
                 }
+
                 // A sequence begun waits 50 ms for the rest (a lone
                 // Escape key sends nothing more), whatever the deadline;
                 // otherwise wait until the next look at the size.
@@ -173,34 +196,46 @@ RawMode: structure {
                 waiting: Bool = self.decoder.is_waiting()
                 wait: @bit32 = if waiting then 0x32 else 0x64
                 last: Bool = false
+
                 if timed and not waiting {
                     now: @bit64 = Os.monotonic_nanos()
                     left: @bit64 = 0x0
+
                     if @i_less_than_u_64(now, deadline) {
                         left = @i_div_u_64(@i_sub_64(deadline, now), 0xF4240)
                     }
+
                     if not @i_greater_than_u_64(left, @extend_zero(wait)) {
                         wait = @truncate(left)
                         last = true
                     }
                 }
-                if not Io.standard_input().has_buffered() and not Os.wait_readable(Os.standard_input(), wait) {
+
+                if not Io.standard_input().has_buffered()
+                        and not Os.wait_readable(Os.standard_input(), wait) {
                     if waiting {
                         if self.decoder.timeout() -> decoded: Event {
                             event = decoded
                             return
                         }
                     }
+
                     if last {
                         error = .None
                         fail
                     }
+
                     continue
                 }
-                count: Int = Io.standard_input().read_raw(UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))).get() else -> why: Io.Error {
+
+                count: Int = Io.standard_input().read_raw(UnsafeSlice[Byte].new(
+                    ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+                    @array_len(self.bytes)
+                )).get() else -> why: Io.Error {
                     error = .Some(why)
                     fail
                 }
+
                 self.start = 0
                 self.end = count
             }
@@ -213,6 +248,7 @@ private {
     /// `.TimedOut` is never seen.
     untimed_error: function (why: Optional[Io.Error]) error: Io.Error {
         error = .TimedOut
+
         if why.get() -> problem: Io.Error {
             error = problem
         }
@@ -221,6 +257,9 @@ private {
     /// `Os.monotonic_nanos` `millis` from now (now for a negative one).
     deadline_after: function (millis: Int) deadline: @bit64 {
         wait: Int = if millis < 0 as Int then 0 else millis
-        deadline = @i_add_64(Os.monotonic_nanos(), @i_mul_64(@extend_zero(wait as @bit_native), 0xF4240))
+        deadline = @i_add_64(
+            Os.monotonic_nanos(),
+            @i_mul_64(@extend_zero(wait as @bit_native), 0xF4240)
+        )
     }
 }

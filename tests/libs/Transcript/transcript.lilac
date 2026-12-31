@@ -27,9 +27,11 @@ record: function (bytes: @byte_buffer) nothing {
 /// both, then forgets it.
 expect_printed: function (expected: @byte_buffer) nothing {
     printed: @byte_buffer = recorded.written()
+
     if recorded.full {
         @panic($"printed more than {@array_len(recorded.bytes)} bytes")
     }
+
     expect_text(printed, expected)
     recorded.used = 0
 }
@@ -54,16 +56,23 @@ private {
         bytes: @array(Byte, 0x10000)
 
         /// The bytes kept so far.
-        written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, self.used)
+        written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+            self.used
+        )
 
         /// The whole buffer, used or not.
-        whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
+        whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+            @array_len(self.bytes)
+        )
 
         push: function (self, text: UnsafeSlice[Byte]) nothing {
             if text.get_count() > self.whole().get_count() - self.used {
                 self.full = true
                 return
             }
+
             text.copy_to(self.whole(), self.used)
             self.used += text.get_count()
         }

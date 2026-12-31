@@ -3,14 +3,14 @@
 /// may be one scalar or `e` and a combining accent, and `👋🏽` is two;
 /// each is one `Character`. It owns its bytes, almost always inline.
 Character: structure {
-
     private {
         text: String
     }
 
     /// A character literal (`c: Character = 'z'`). As for [`Scalar`], a
     /// constant that is no scalar is a compile-time error.
-    @conversion: function (from: @bit32) Character => Character { text = String.new($"{from as Scalar}") }
+    @conversion: function (from: @bit32) Character =>
+        Character { text = String.new($"{from as Scalar}") }
 
     @conversion: function (from: Scalar) Character => Character { text = String.new($"{from}") }
 
@@ -28,11 +28,13 @@ Character: structure {
     is_ascii: function (self: readonly Character) ascii: Bool {
         bytes: UnsafeSlice[Byte] = self.text.byte_slice()
         ascii = true
+
         index: Int = 0
         loop if index < bytes.get_count() {
             if bytes.get(index) >= 0x80 {
                 ascii = false
             }
+
             index += 1
         }
     }
@@ -45,7 +47,6 @@ Character: structure {
     /// `0` to `9`, ask [Character.is_ascii] too. A digit with a mark on it, such
     /// as the emoji `7️⃣`, is none.
     is_digit: function (self: readonly Character) digit: Bool {
-
         digit = false
 
         if self.digit_value() -> value: Int {
@@ -59,7 +60,6 @@ Character: structure {
     ///         total = total * 10 + digit
     ///     }
     digit_value: function (self: readonly Character) value: Int else nothing {
-
         bytes: UnsafeSlice[Byte] = self.text.byte_slice()
         scalar: Uint32, length: Int = Unicode.decode_valid(bytes, 0)
 
@@ -74,16 +74,19 @@ Character: structure {
     is_number: function (self: readonly Character) Bool => Unicode.is_number(self.first_scalar())
 
     /// Whether it is punctuation: `.`, `(`, `«`. `$` and `+` are symbols.
-    is_punctuation: function (self: readonly Character) Bool => Unicode.is_punctuation(self.first_scalar())
+    is_punctuation: function (self: readonly Character) Bool =>
+        Unicode.is_punctuation(self.first_scalar())
 
     /// Whether it is a symbol: `+`, `$`, `©`, most emoji.
     is_symbol: function (self: readonly Character) Bool => Unicode.is_symbol(self.first_scalar())
 
     /// Whether it is a capital letter.
-    is_uppercase: function (self: readonly Character) Bool => Unicode.is_uppercase(self.first_scalar())
+    is_uppercase: function (self: readonly Character) Bool =>
+        Unicode.is_uppercase(self.first_scalar())
 
     /// Whether it is a small letter.
-    is_lowercase: function (self: readonly Character) Bool => Unicode.is_lowercase(self.first_scalar())
+    is_lowercase: function (self: readonly Character) Bool =>
+        Unicode.is_lowercase(self.first_scalar())
 
     /// It in capitals, which may be more than one character: `ß` gives `SS`.
     uppercased: function (self: readonly Character) String => self.text.uppercased()
@@ -104,14 +107,16 @@ Character: structure {
     /// Hangul, most emoji, flags), 0 for a lone combining mark, a
     /// zero-width format character or a control, else 1
     /// (`Unicode.character_width`).
-    width: function (self: readonly Character) Int => Unicode.character_width(self.text.byte_slice())
+    width: function (self: readonly Character) Int =>
+        Unicode.character_width(self.text.byte_slice())
 
     /// A hash of its text up to canonical equivalence, for `Map` keys.
     hash: function (self: readonly Character) @bit64 => self.text.hash()
 
     /// How it orders against `other`: as their text, by the scalars of
     /// its NFC (`String.compare`).
-    compare: function (self: readonly Character, other: readonly Character) Ordering => self.text.compare(ref other.text)
+    compare: function (self: readonly Character, other: readonly Character) Ordering =>
+        self.text.compare(ref other.text)
 
     @eql: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text == rhs.text
 
@@ -123,10 +128,14 @@ Character: structure {
 
     @eql: function (lhs: @bit32, rhs: readonly Character) Bool => (lhs as Character) == rhs
 
-    @less_than: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text < rhs.text
-    @greater_than: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text > rhs.text
-    @less_than_or_equal: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text <= rhs.text
-    @greater_than_or_equal: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text >= rhs.text
+    @less_than: function (lhs: readonly Character, rhs: readonly Character) Bool =>
+        lhs.text < rhs.text
+    @greater_than: function (lhs: readonly Character, rhs: readonly Character) Bool =>
+        lhs.text > rhs.text
+    @less_than_or_equal: function (lhs: readonly Character, rhs: readonly Character) Bool =>
+        lhs.text <= rhs.text
+    @greater_than_or_equal: function (lhs: readonly Character, rhs: readonly Character) Bool =>
+        lhs.text >= rhs.text
 
     /// Writes the character's text.
     @format: function (self: readonly Character, out: ref Formatter) nothing {

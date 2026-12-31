@@ -4,11 +4,19 @@ ExitProcess: extern function (uExitCode: @bit32) never
 GetLastError: extern function () error: @bit32
 SetLastError: extern function (dwErrCode: @bit32) nothing
 GetCommandLineW: extern function () commandLine: ref @bit16
-GetEnvironmentVariableW: extern function (lpName: ref @bit16, lpBuffer: ref @bit16, nSize: @bit32) length: @bit32
+GetEnvironmentVariableW: extern function (
+    lpName: ref @bit16,
+    lpBuffer: ref @bit16,
+    nSize: @bit32
+) length: @bit32
 SetEnvironmentVariableW: extern function (lpName: ref @bit16, lpValue: ref @bit16) ok: @bit32
 GetEnvironmentStringsW: extern function () environment: ref @bit16
 FreeEnvironmentStringsW: extern function (penv: ref @bit16) ok: @bit32
-GetModuleFileNameW: extern function (hModule: ref unknown, lpFilename: ref @bit16, nSize: @bit32) length: @bit32
+GetModuleFileNameW: extern function (
+    hModule: ref unknown,
+    lpFilename: ref @bit16,
+    nSize: @bit32
+) length: @bit32
 LoadLibraryW: extern function (lpLibFileName: ref @bit16) module: ref unknown
 GetProcAddress: extern function (hModule: ref unknown, lpProcName: ref @bit8) address: ref unknown
 FreeLibrary: extern function (hLibModule: ref unknown) ok: @bit32
@@ -17,28 +25,81 @@ FreeLibrary: extern function (hLibModule: ref unknown) ok: @bit32
 /// on a thread of its own, and answers whether that was all there is to do about it.
 SetConsoleCtrlHandler: extern function (HandlerRoutine: ref unknown, Add: @bit32) ok: @bit32
 
-OpenProcess: extern function (dwDesiredAccess: @bit32, bInheritHandle: @bit32, dwProcessId: @bit32) process: ref unknown
+OpenProcess: extern function (
+    dwDesiredAccess: @bit32,
+    bInheritHandle: @bit32,
+    dwProcessId: @bit32
+) process: ref unknown
+
 /// `lpdwSize` is how much room there is, and then how long the name is.
-QueryFullProcessImageNameW: extern function (hProcess: ref unknown, dwFlags: @bit32, lpExeName: ref @bit16, lpdwSize: ref @bit32) ok: @bit32
+QueryFullProcessImageNameW: extern function (
+    hProcess: ref unknown,
+    dwFlags: @bit32,
+    lpExeName: ref @bit16,
+    lpdwSize: ref @bit32
+) ok: @bit32
 GetCurrentProcess: extern function () process: ref unknown
+
 /// How many cycles all threads of the process have had.
-QueryProcessCycleTime: extern function (ProcessHandle: ref unknown, CycleTime: ref @bit64) ok: @bit32
-GetProcessTimes: extern function (hProcess: ref unknown, lpCreationTime: ref FILETIME, lpExitTime: ref FILETIME, lpKernelTime: ref FILETIME, lpUserTime: ref FILETIME) ok: @bit32
+QueryProcessCycleTime: extern function (
+    ProcessHandle: ref unknown,
+    CycleTime: ref @bit64
+) ok: @bit32
+GetProcessTimes: extern function (
+    hProcess: ref unknown,
+    lpCreationTime: ref FILETIME,
+    lpExitTime: ref FILETIME,
+    lpKernelTime: ref FILETIME,
+    lpUserTime: ref FILETIME
+) ok: @bit32
+
 /// Zero when it fails.
 GetProcessId: extern function (Process: ref unknown) id: @bit32
 GetCurrentProcessId: extern function () id: @bit32
 GetCurrentThread: extern function () thread: ref unknown
 GetCurrentThreadId: extern function () id: @bit32
-CreateProcessW: extern function (lpApplicationName: ref @bit16, lpCommandLine: ref @bit16, lpProcessAttributes: ref unknown, lpThreadAttributes: ref unknown, bInheritHandles: @bit32, dwCreationFlags: @bit32, lpEnvironment: ref unknown, lpCurrentDirectory: ref @bit16, lpStartupInfo: ref STARTUPINFOW, lpProcessInformation: ref PROCESS_INFORMATION) ok: @bit32
+CreateProcessW: extern function (
+    lpApplicationName: ref @bit16,
+    lpCommandLine: ref @bit16,
+    lpProcessAttributes: ref unknown,
+    lpThreadAttributes: ref unknown,
+    bInheritHandles: @bit32,
+    dwCreationFlags: @bit32,
+    lpEnvironment: ref unknown,
+    lpCurrentDirectory: ref @bit16,
+    lpStartupInfo: ref STARTUPINFOW,
+    lpProcessInformation: ref PROCESS_INFORMATION
+) ok: @bit32
+
 /// Says with a null `lpAttributeList` how much memory a list takes.
-InitializeProcThreadAttributeList: extern function (lpAttributeList: ref unknown, dwAttributeCount: @bit32, dwFlags: @bit32, lpSize: ref @bit_native) ok: @bit32
-UpdateProcThreadAttribute: extern function (lpAttributeList: ref unknown, dwFlags: @bit32, Attribute: @bit_native, lpValue: ref unknown, cbSize: @bit_native, lpPreviousValue: ref unknown, lpReturnSize: ref unknown) ok: @bit32
+InitializeProcThreadAttributeList: extern function (
+    lpAttributeList: ref unknown,
+    dwAttributeCount: @bit32,
+    dwFlags: @bit32,
+    lpSize: ref @bit_native
+) ok: @bit32
+UpdateProcThreadAttribute: extern function (
+    lpAttributeList: ref unknown,
+    dwFlags: @bit32,
+    Attribute: @bit_native,
+    lpValue: ref unknown,
+    cbSize: @bit_native,
+    lpPreviousValue: ref unknown,
+    lpReturnSize: ref unknown
+) ok: @bit32
 DeleteProcThreadAttributeList: extern function (lpAttributeList: ref unknown) nothing
 TerminateProcess: extern function (hProcess: ref unknown, uExitCode: @bit32) ok: @bit32
 GetExitCodeProcess: extern function (hProcess: ref unknown, lpExitCode: ref @bit32) ok: @bit32
 
 /// `lpStartAddress` is a C-ABI `DWORD (*)(void *)`.
-CreateThread: extern function (lpThreadAttributes: ref unknown, dwStackSize: @bit_native, lpStartAddress: ref unknown, lpParameter: ref unknown, dwCreationFlags: @bit32, lpThreadId: ref @bit32) thread: ref unknown
+CreateThread: extern function (
+    lpThreadAttributes: ref unknown,
+    dwStackSize: @bit_native,
+    lpStartAddress: ref unknown,
+    lpParameter: ref unknown,
+    dwCreationFlags: @bit32,
+    lpThreadId: ref @bit32
+) thread: ref unknown
 ExitThread: extern function (dwExitCode: @bit32) nothing
 GetExitCodeThread: extern function (hThread: ref unknown, lpExitCode: ref @bit32) ok: @bit32
 SwitchToThread: extern function () switched: @bit32
@@ -53,13 +114,25 @@ THREAD_PRIORITY_ERROR_RETURN: @bit32 => 0x7FFFFFFF
 /// Asks a thread to stop. It may take a moment: `GetThreadContext` waits until it has.
 SuspendThread: extern function (hThread: ref unknown) previous: @bit32
 ResumeThread: extern function (hThread: ref unknown) previous: @bit32
+
 /// `lpContext` is a `CONTEXT`, at a multiple of 16.
 GetThreadContext: extern function (hThread: ref unknown, lpContext: ref unknown) ok: @bit32
 QueryThreadCycleTime: extern function (ThreadHandle: ref unknown, CycleTime: ref @bit64) ok: @bit32
-GetThreadTimes: extern function (hThread: ref unknown, lpCreationTime: ref FILETIME, lpExitTime: ref FILETIME, lpKernelTime: ref FILETIME, lpUserTime: ref FILETIME) ok: @bit32
+GetThreadTimes: extern function (
+    hThread: ref unknown,
+    lpCreationTime: ref FILETIME,
+    lpExitTime: ref FILETIME,
+    lpKernelTime: ref FILETIME,
+    lpUserTime: ref FILETIME
+) ok: @bit32
 
 WaitForSingleObject: extern function (hHandle: ref unknown, dwMilliseconds: @bit32) result: @bit32
-WaitForMultipleObjects: extern function (nCount: @bit32, lpHandles: ref unknown, bWaitAll: @bit32, dwMilliseconds: @bit32) result: @bit32
+WaitForMultipleObjects: extern function (
+    nCount: @bit32,
+    lpHandles: ref unknown,
+    bWaitAll: @bit32,
+    dwMilliseconds: @bit32
+) result: @bit32
 
 STARTUPINFOW: structure {
     cb: @bit32

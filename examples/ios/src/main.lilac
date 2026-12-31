@@ -22,18 +22,28 @@ game: function () nothing {
     if not SDL_Init(SDL_INIT_VIDEO) {
         die("SDL_Init")
     }
+
     flags: SDL_WindowFlags = SDL_WINDOW_RESIZABLE.union(SDL_WINDOW_HIGH_PIXEL_DENSITY)
+
     if @builtin.Target.os == .Ios {
         flags = SDL_WINDOW_FULLSCREEN.union(SDL_WINDOW_HIGH_PIXEL_DENSITY)
     }
+
     window: ref SDL_Window = ref SDL_CreateWindow(CString.literal("Lilac\x00"), 800, 600, flags)
+
     if @ptr_to_address(ref window as ref unknown) == 0x0 {
         die("SDL_CreateWindow")
     }
-    renderer: ref SDL_Renderer = ref SDL_CreateRenderer(ref window, CString { data = @address_to_ptr(0x0) as ref CChar })
+
+    renderer: ref SDL_Renderer = ref SDL_CreateRenderer(
+        ref window,
+        CString { data = @address_to_ptr(0x0) as ref CChar }
+    )
+
     if @ptr_to_address(ref renderer as ref unknown) == 0x0 {
         die("SDL_CreateRenderer")
     }
+
     SDL_SetRenderVSync(ref renderer, 1)
 
     // Where the square is, from 0 to 1 across the screen.
@@ -43,15 +53,18 @@ game: function () nothing {
     // Whether a mouse button is down (on a desktop).
     held: Bool = false
     event: SDL_Event = SDL_Event.common(SDL_CommonEvent { type = 0, reserved = 0, timestamp = 0 })
+
     running: Bool = true
     loop if running {
         loop if SDL_PollEvent(ref event) {
             kind: SDL_EventType = event.quit.type
+
             if kind == SDL_EVENT_QUIT {
                 running = false
             } else if kind == SDL_EVENT_FINGER_DOWN or kind == SDL_EVENT_FINGER_MOTION {
                 x = event.tfinger.x
                 y = event.tfinger.y
+
                 if kind == SDL_EVENT_FINGER_DOWN {
                     hue = (hue + 1) % 6
                 }
@@ -68,6 +81,7 @@ game: function () nothing {
                 place(ref window, event.motion.x, event.motion.y, ref x, ref y)
             }
         }
+
         width: CInt = 0
         height: CInt = 0
         SDL_GetRenderOutputSize(ref renderer, ref width, ref height)
@@ -78,21 +92,42 @@ game: function () nothing {
         SDL_SetRenderDrawColor(ref renderer, 0x18, 0x14, 0x24, 0xFF)
         SDL_RenderClear(ref renderer)
         color(ref renderer, hue)
-        square: SDL_FRect = SDL_FRect { x = x * w - side / 2.0, y = y * h - side / 2.0, w = side, h = side }
+
+        square: SDL_FRect = SDL_FRect {
+            x = x * w - side / 2.0
+            y = y * h - side / 2.0
+            w = side
+            h = side
+        }
+
         SDL_RenderFillRect(ref renderer, ref square)
         SDL_SetRenderScale(ref renderer, 3.0, 3.0)
         SDL_SetRenderDrawColor(ref renderer, 0xFF, 0xFF, 0xFF, 0xFF)
-        SDL_RenderDebugText(ref renderer, 8.0, 8.0, CString.literal("Lilac on SDL3: drag the square\x00"))
+
+        SDL_RenderDebugText(
+            ref renderer,
+            8.0,
+            8.0,
+            CString.literal("Lilac on SDL3: drag the square\x00")
+        )
+
         SDL_SetRenderScale(ref renderer, 1.0, 1.0)
         SDL_RenderPresent(ref renderer)
     }
+
     SDL_DestroyRenderer(ref renderer)
     SDL_DestroyWindow(ref window)
     SDL_Quit()
 }
 
 /// A mouse position in window points, as a fraction of the window.
-place: function (window: ref SDL_Window, px: Float32, py: Float32, x: ref Float32, y: ref Float32) nothing {
+place: function (
+    window: ref SDL_Window,
+    px: Float32,
+    py: Float32,
+    x: ref Float32,
+    y: ref Float32
+) nothing {
     width: CInt = 1
     height: CInt = 1
     SDL_GetWindowSize(ref window, ref width, ref height)

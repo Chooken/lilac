@@ -17,23 +17,21 @@ letters: function (count: Int) list: List[Byte] {
 
 test "finding a byte, the end of ASCII and the first difference, in every place" {
     count: Int = 0
-
     loop if count <= 40 {
         at: Int = 0
-
         loop if at < count {
             plain: List[Byte] = letters(count)
             marked: List[Byte] = letters(count)
             marked.get(at) = 0xE1
             bytes: UnsafeSlice[Byte] = marked.get_unsafe_slice()
+
             expect_equal(Memory.first_difference(plain.get_unsafe_slice(), bytes), at)
             expect_equal(Memory.end_of_ascii(bytes, 0), at)
             expect(not Memory.equal_bytes(plain.get_unsafe_slice(), bytes))
             expect(Memory.compare_bytes(plain.get_unsafe_slice(), bytes) == .Less)
+
             from: Int = 0
-
             loop if from <= count {
-
                 if Memory.find_byte(bytes, 0xE1, from) -> found: Int {
                     expect(from <= at and found == at)
                 } else {

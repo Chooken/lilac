@@ -9,8 +9,7 @@ using Transcript
 Handle: structure {
     id: Int
 
-    @on_drop: function (self) nothing {
-    }
+    @on_drop: function (self) nothing {}
 }
 
 Plain: structure {
@@ -31,6 +30,7 @@ spread[T]: function (value: T) copies: Int {
 // The test holds after it in an `and`, and in the `then` arm.
 both[T]: function (value: T, x: Bool) copies: Int {
     copies = 0
+
     if x and @is_copyable(T) {
         first: T = value
         second: T = value

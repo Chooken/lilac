@@ -24,6 +24,7 @@ program: function () nothing {
         b: Box[Leaf] = Box[Leaf].new(Leaf { c = 'x' })
         print("|")
     }
+
     print("\n")
 }
 

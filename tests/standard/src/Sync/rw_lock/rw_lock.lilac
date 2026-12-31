@@ -20,9 +20,7 @@ WriteJob: scoped structure {
     times: Int
 
     run: function (self) nothing {
-
         round: Int = 0
-
         loop if round < self.times {
             guard: Sync.WriteGuard[Pair] = self.lock.write()
             guard.value().first += 1
@@ -47,9 +45,7 @@ ReadJob: scoped structure {
     most: readonly Sync.AtomicInt
 
     run: function (self) nothing {
-
         round: Int = 0
-
         loop if round < self.times {
             guard: Sync.ReadGuard[Pair] = self.lock.read()
             self.most.get_then_max(self.inside.get_then_add(1) + 1)
@@ -81,11 +77,18 @@ test "writers are alone, and readers see whole changes" {
 
     writers: ScopedThreadGroup[WriteJob] = ScopedThreadGroup[WriteJob].new()
     readers: ScopedThreadGroup[ReadJob] = ScopedThreadGroup[ReadJob].new()
-    index: Int = 0
 
+    index: Int = 0
     loop if index < 4 {
         writers.start(WriteJob { lock = ref lock, times = 5000 })
-        readers.start(ReadJob { lock = ref lock, times = 5000, inside = ref inside, most = ref most })
+
+        readers.start(ReadJob {
+            lock = ref lock
+            times = 5000
+            inside = ref inside
+            most = ref most
+        })
+
         index += 1
     }
 
@@ -114,8 +117,8 @@ test "readers read at once" {
     lock: Sync.RwLock[Int] = Sync.RwLock[Int].new(7)
     line: Sync.Barrier = Sync.Barrier.new(4)
     threads: ScopedThreadGroup[MeetJob] = ScopedThreadGroup[MeetJob].new()
-    index: Int = 0
 
+    index: Int = 0
     loop if index < 4 {
         threads.start(MeetJob { lock = ref lock, line = ref line })
         index += 1

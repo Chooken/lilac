@@ -14,12 +14,12 @@
 /// (Debug builds panic). If it panics in a `Threads.ContainedThread`, the `Once`
 /// is broken: it runs nothing any more, and `run` panics.
 Once: structure {
-
     private {
         raw: RawMutex
         done: @bit32
 
-        cell: function (self: readonly Once) ref @bit32 => ref self.done as ref unknown as ref @bit32
+        cell: function (self: readonly Once) ref @bit32 =>
+            ref self.done as ref unknown as ref @bit32
     }
 
     /// It synchronizes itself: threads may change one through a `ref`
@@ -34,12 +34,15 @@ Once: structure {
         if self.is_done() {
             return
         }
+
         self.raw.lock()
+
         if not self.is_done() {
             action()
             // What `action` did is seen by every thread that sees this.
             @atomic_store_release_32(ref self.cell(), 0x1)
         }
+
         self.raw.unlock()
     }
 

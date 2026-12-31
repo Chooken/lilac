@@ -9,7 +9,6 @@
 /// splits one. It is a different type from a count, so the two cannot be
 /// mixed up.
 StringIndex: structure {
-
     private {
         offset: Int
     }
@@ -18,13 +17,16 @@ StringIndex: structure {
     get_offset: function (self: readonly StringIndex) Int => self.offset
 
     /// How `self` orders against `other`, by offset.
-    compare: function (self: StringIndex, other: StringIndex) Ordering => self.offset.compare(other.offset)
+    compare: function (self: StringIndex, other: StringIndex) Ordering =>
+        self.offset.compare(other.offset)
 
     @eql: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset == rhs.offset
     @less_than: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset < rhs.offset
     @greater_than: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset > rhs.offset
-    @less_than_or_equal: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset <= rhs.offset
-    @greater_than_or_equal: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset >= rhs.offset
+    @less_than_or_equal: function (lhs: StringIndex, rhs: StringIndex) Bool =>
+        lhs.offset <= rhs.offset
+    @greater_than_or_equal: function (lhs: StringIndex, rhs: StringIndex) Bool =>
+        lhs.offset >= rhs.offset
 
     /// Writes the byte offset.
     @format: function (self: readonly StringIndex, out: ref Formatter) nothing {
@@ -35,7 +37,6 @@ StringIndex: structure {
 /// The text between two positions of a string: from the smaller up to,
 /// not including, the larger, as `Range` is for integers.
 StringRange: structure {
-
     private {
         start: StringIndex
         end: StringIndex
@@ -50,6 +51,7 @@ StringRange: structure {
             }
             return
         }
+
         range = StringRange {
             start = from
             end = to
@@ -66,9 +68,11 @@ StringRange: structure {
     is_empty: function (self: readonly StringRange) Bool => self.start.offset == self.end.offset
 
     /// The bytes it covers, as a `Range` of offsets.
-    get_byte_range: function (self: readonly StringRange) Range => Range.of(self.start.offset, self.end.offset)
+    get_byte_range: function (self: readonly StringRange) Range =>
+        Range.of(self.start.offset, self.end.offset)
 
-    @eql: function (lhs: StringRange, rhs: StringRange) Bool => lhs.start == rhs.start and lhs.end == rhs.end
+    @eql: function (lhs: StringRange, rhs: StringRange) Bool =>
+        lhs.start == rhs.start and lhs.end == rhs.end
 
     /// Writes the byte offsets, `start..end`.
     @format: function (self, out: ref Formatter) nothing {

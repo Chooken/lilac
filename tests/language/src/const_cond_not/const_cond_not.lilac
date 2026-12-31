@@ -21,14 +21,17 @@ differs: @bit8 = LEVEL != 0x4
 
 program: function () code: @bit32 {
     code = picked()
+
     if not DEBUG {
         code = @i_add_32(code, 0x1)
     } else {
         @compile_error("`not DEBUG` must hold")
     }
+
     if LEVEL != 0x3 {
         @compile_error("`LEVEL != 0x3` must not hold")
     }
+
     if not (LEVEL != 0x3) and differs {
         code = @i_add_32(code, 0x3)
     }

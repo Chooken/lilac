@@ -51,11 +51,15 @@ program: function () nothing {
     print($"{show(Box.LIMIT)} {show(Box.TWICE)} {show(Box.secret())} {show(Color.COUNT)} ")
     print($"{show(Gen.SIZE)} {show(Gen[@bit8].SIZE)} ")
     print($"{show(limit_of[Box]())} {show(limit_of[Wide]())} {show(STARTED)} {show(selected())}\n")
-    print($"{Int8.MAX} {Int8.MIN} {Int16.MAX} {Int16.MIN} {Int32.MAX} {Int32.MIN} {Int64.MAX} {Int64.MIN}\n")
+    print(
+        $"{Int8.MAX} {Int8.MIN} {Int16.MAX} {Int16.MIN} {Int32.MAX} {Int32.MIN} {Int64.MAX} {Int64.MIN}\n"
+    )
     print($"{Int.MAX} {Int.MIN} {Int.MAX.hex()}\n")
 }
 
 test "member_constants" {
     program()
-    Transcript.expect_printed("7 14 42 2 4 4 7 9 14 1\n127 -128 32767 -32768 2147483647 -2147483648 9223372036854775807 -9223372036854775808\n9223372036854775807 -9223372036854775808 7fffffffffffffff\n")
+    Transcript.expect_printed(
+        "7 14 42 2 4 4 7 9 14 1\n127 -128 32767 -32768 2147483647 -2147483648 9223372036854775807 -9223372036854775808\n9223372036854775807 -9223372036854775808 7fffffffffffffff\n"
+    )
 }

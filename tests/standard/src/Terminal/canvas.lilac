@@ -9,12 +9,15 @@ using Standard.Terminal
 // Row `y` of `canvas` as text: each cell's character, a wide one once.
 row: function (canvas: ref Canvas, y: Int) text: String {
     text = $""
+
     x: Int = 0
     loop if x < canvas.get_width() {
         cell: Cell = canvas.get(x, y)
+
         if not cell.continued {
             text.add(cell.character)
         }
+
         x += 1
     }
 }
@@ -22,7 +25,10 @@ row: function (canvas: ref Canvas, y: Int) text: String {
 // What `canvas.show_to` sends to a terminal showing `colors`.
 frame: function (canvas: ref Canvas, colors: ColorDepth) written: String {
     written = $""
-    sink: Sink = Sink { out = StringWriter.over(ref written), support = TerminalSupport { colors = colors, control = true } }
+    sink: Sink = Sink {
+        out = StringWriter.over(ref written)
+        support = TerminalSupport { colors = colors, control = true }
+    }
     canvas.show_to(Writer.over[Sink](ref sink, ref sink_table)) else -> error: Error {
         expect_with(false, $"show failed: {error}")
         return
@@ -70,11 +76,13 @@ test "a wide character takes two cells" {
     expect_text(row(ref canvas, 0), "日本x     ")
     expect(canvas.get(1, 0).continued)
     expect(not canvas.get(2, 0).continued)
+
     // One that would not fit at the right edge is left out.
     canvas.write(8, 1, "日本")
     expect_text(row(ref canvas, 1), "        日")
     canvas.write(9, 2, "日")
     expect_text(row(ref canvas, 2), "          ")
+
     // Characters that take no column are dropped.
     canvas.write(0, 3, "a\x09b\xCC\x81")
     expect_text(row(ref canvas, 3), "ab\xCC\x81        ")
@@ -154,20 +162,32 @@ test "a frame writes a style once for its run" {
     canvas.write(0, 1, "ab")
     canvas.reset_style()
     canvas.write(2, 1, "c")
-    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[2;1H\x1B[0m\x1B[31mab\x1B[0mc\x1B[?2026l")
+    expect_text(
+        frame(ref canvas, .Basic),
+        "\x1B[?2026h\x1B[2;1H\x1B[0m\x1B[31mab\x1B[0mc\x1B[?2026l"
+    )
     canvas.write(3, 1, $"{red("d")}")
     canvas.set_style(Style.new().bold())
     canvas.write(0, 0, "e")
-    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[1me\x1B[2;4H\x1B[0md\x1B[?2026l")
+    expect_text(
+        frame(ref canvas, .Basic),
+        "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[1me\x1B[2;4H\x1B[0md\x1B[?2026l"
+    )
 }
 
 test "a frame's colors are what the terminal shows" {
     canvas: Canvas = Canvas.new(2, 1)
     canvas.set_style(Style.new().rgb(255, 0, 0))
     canvas.write(0, 0, "r")
-    expect_text(frame(ref canvas, .Rgb), "\x1B[?2026h\x1B[2J\x1B[1;1H\x1B[0m\x1B[38;2;255;0;0mr\x1B[0m\x1B[?2026l")
+    expect_text(
+        frame(ref canvas, .Rgb),
+        "\x1B[?2026h\x1B[2J\x1B[1;1H\x1B[0m\x1B[38;2;255;0;0mr\x1B[0m\x1B[?2026l"
+    )
     canvas.write(0, 0, "s")
-    expect_text(frame(ref canvas, .Palette), "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[38;5;196ms\x1B[0m\x1B[?2026l")
+    expect_text(
+        frame(ref canvas, .Palette),
+        "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[38;5;196ms\x1B[0m\x1B[?2026l"
+    )
     canvas.write(0, 0, "t")
     expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[91mt\x1B[0m\x1B[?2026l")
     canvas.write(0, 0, "u")
@@ -196,6 +216,7 @@ test "a cell is two pixels" {
     canvas.set_pixel(1, 3, .Green)
     expect(canvas.get_pixel(1, 2) == .Default)
     expect(canvas.get_pixel(1, 3) == .Green)
+
     // Outside, nothing is drawn and every pixel is `.Default`.
     canvas.set_pixel(-1, 0, .Red)
     canvas.set_pixel(0, -1, .Red)
@@ -225,7 +246,10 @@ test "pixels are half blocks" {
     canvas.set_pixel(0, 1, .Blue)
     canvas.set_pixel(1, 1, .Blue)
     canvas.set_pixel(2, 0, .Default)
-    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[2J\x1B[1;1H\x1B[0m\x1B[31;44m▀\x1B[0m\x1B[34m▄\x1B[0m \x1B[?2026l")
+    expect_text(
+        frame(ref canvas, .Basic),
+        "\x1B[?2026h\x1B[2J\x1B[1;1H\x1B[0m\x1B[31;44m▀\x1B[0m\x1B[34m▄\x1B[0m \x1B[?2026l"
+    )
 }
 
 test "a canvas with no terminal keeps the frame it shows" {
@@ -234,6 +258,7 @@ test "a canvas with no terminal keeps the frame it shows" {
     canvas.show()
     canvas.write(1, 0, "b")
     expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[1;2Hb\x1B[?2026l")
+
     if canvas.key() -> event: KeyEvent {
         expect_with(false, $"a canvas from `new` read {event}")
     }
@@ -257,5 +282,6 @@ test "a canvas needs a terminal" {
         expect(why == .Unsupported)
         return
     }
+
     expect_with(false, "a canvas opened on output that is not a terminal")
 }

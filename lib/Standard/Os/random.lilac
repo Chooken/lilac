@@ -12,15 +12,18 @@ fill_random: function (buffer: ref unknown, length: @bit_native) nothing {
                 // The C runtime links no `bcryptprimitives`: use its own
                 // generator, four bytes at a time.
                 done: @bit_native = 0x0
+
                 loop {
                     if @i_less_than_u_native(done, length) {
                     } else break
                     value: @bit32 = 0x0
                     failed: @bit32 = rand_s(ref value)
                     count: @bit_native = @i_sub_native(length, done)
+
                     if @i_greater_than_u_native(count, 0x4) {
                         count = 0x4
                     }
+
                     source: ref @bit32 = ref value
                     @memcpy(@ptr_add(buffer, done), ref source as ref unknown, count)
                     done = @i_add_native(done, count)
@@ -31,33 +34,45 @@ fill_random: function (buffer: ref unknown, length: @bit_native) nothing {
         }
         .Linux => {
             done: @bit_native = 0x0
+
             loop {
                 if @i_less_than_u_native(done, length) {
                 } else break
-                result: @bit_native = Linux.getrandom(@ptr_add(buffer, done), @i_sub_native(length, done), 0x0)
+                result: @bit_native = Linux.getrandom(
+                    @ptr_add(buffer, done),
+                    @i_sub_native(length, done),
+                    0x0
+                )
+
                 if Linux.is_error(result) {
                     // Only an interrupted call can fail here: try again.
                     continue
                 }
+
                 done = @i_add_native(done, result)
             }
         }
         .Darwin => {
             // `getentropy` fills at most 256 bytes per call.
             done: @bit_native = 0x0
+
             loop {
                 if @i_less_than_u_native(done, length) {
                 } else break
                 count: @bit_native = @i_sub_native(length, done)
+
                 if @i_greater_than_u_native(count, 0x100) {
                     count = 0x100
                 }
+
                 result: @bit32 = MacOs.getentropy(@ptr_add(buffer, done), count)
                 done = @i_add_native(done, count)
             }
         }
     } else {
-        @compile_error("Standard.Os has no files, clocks, random bytes or threads on a target with no OS")
+        @compile_error(
+            "Standard.Os has no files, clocks, random bytes or threads on a target with no OS"
+        )
     }
 }
 

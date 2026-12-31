@@ -12,11 +12,13 @@
 /// An iterator is scoped: it lives in locals and parameters, and never
 /// outlives what it walks. [from] makes one for a type of your own.
 Iterator[T]: scoped structure {
-
     private {
         index: Int
         data: ref unknown
-        next_function: ref function (data: ref unknown, index: Int) (next_index: Int, item: Optional[T])
+        next_function: ref function (
+            data: ref unknown,
+            index: Int
+        ) (next_index: Int, item: Optional[T])
     }
 
     /// An iterator over `data`. Each step calls `next_function` with
@@ -29,12 +31,14 @@ Iterator[T]: scoped structure {
     ) Iterator[T] => Iterator[T] {
         index = 0
         data = ref data as ref unknown
-        next_function = next_function as ref unknown as ref function (data: ref unknown, index: Int) (next_index: Int, item: Optional[T])
+        next_function = next_function as ref unknown as ref function (
+            data: ref unknown,
+            index: Int
+        ) (next_index: Int, item: Optional[T])
     }
 
     /// The next item; fails when there are none left.
     next: function (self) value: T else nothing {
-
         next_index: Int, item: Optional[T] = self.next_function(self.data, self.index)
         self.index = next_index
 

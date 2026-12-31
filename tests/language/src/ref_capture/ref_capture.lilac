@@ -46,6 +46,7 @@ show: function (optional: Optional[@bit32]) nothing {
     match optional {
         .Some -> c: @bit32 => print($"{c as Scalar}")
     }
+
     print("\n")
 }
 
@@ -64,30 +65,37 @@ fill_global: function () nothing {
 program: function () nothing {
     // A local.
     local: Optional[@bit32] = .Some('a')
+
     match local {
         .Some -> c: ref @bit32 {
             c = 'b'
         }
     }
+
     show(local)
 
     // A global, filled at run time from `.None`.
     fill_global()
+
     if global_leaf.get_ref() -> leaf: ref Leaf {
         leaf.c = 'd'
     }
+
     if global_leaf.get_ref() -> leaf: ref Leaf {
         print($"{leaf.c as Scalar}")
     }
+
     print("\n")
 
     // A field.
     holder: Holder = Holder { slot = .Some('a') }
+
     match holder.slot {
         .Some -> c: ref @bit32 {
             c = 'e'
         }
     }
+
     show(holder.slot)
 
     // Through a `ref`.
@@ -100,6 +108,7 @@ program: function () nothing {
     {
         other: Leaf = Leaf { c = 'o' }
         leaf: Optional[Leaf] = .Some(Leaf { c = 'x' })
+
         match leaf {
             .Some -> v: ref Leaf {
                 v = Leaf { c = 'y' }
@@ -108,57 +117,70 @@ program: function () nothing {
                 v.c = 'p'
             }
         }
+
         // The optional drops its `y` once, then `other` its `p`.
         print($"{other.c as Scalar}")
         print("|")
     }
+
     print("\n")
 
     // A reference payload: the stored reference.
     target: @bit32 = 'q'
     pointer: Pointer = .Some(ref target)
+
     match pointer {
         .Some -> c: ref @bit32 {
             c = 'r'
         }
     }
+
     print($"{target as Scalar}")
     print("\n")
 
     // Nested: a reference to an inner optional, then into it.
     nested: Optional[Optional[@bit32]] = .Some(.Some('l'))
+
     match nested {
         .Some -> inner: ref Optional[@bit32] {
             bump(ref inner)
         }
     }
+
     match nested {
         .Some -> inner: Optional[@bit32] => show(inner)
     }
 
     // Through `get_ref` on an `Optional` of a value.
     plain: Optional[@bit32] = .Some('r')
+
     if plain.get_ref() -> c: ref @bit32 {
         c = 's'
     }
+
     show(plain)
 
     // An either with its own `@on_drop`, changed in place; it drops once.
     {
         guarded: Guarded = .Held('t')
+
         match guarded {
             .Held -> c: ref @bit32 {
                 c = 'u'
             }
         }
+
         match guarded {
             .Held -> c: @bit32 => print($"{c as Scalar}")
         }
+
         print("|")
+
         match guarded {
             .Held -> c: ref @bit32 => print($"{@read(ref c) as Scalar}")
         }
     }
+
     print("\n")
 }
 

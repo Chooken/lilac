@@ -26,7 +26,6 @@
 /// changed. Where one ends only its thread (`Threads.ContainedThread`), the
 /// mutex it held is broken: taking it panics, and says which thread left it.
 Mutex[T]: structure {
-
     private {
         raw: RawMutex
         data: T
@@ -64,6 +63,7 @@ Mutex[T]: structure {
             guard = MutexGuard[T] { mutex = ref self }
             return
         }
+
         fail
     }
 
@@ -81,6 +81,7 @@ Mutex[T]: structure {
             guard = MutexGuard[T] { mutex = ref self }
             return
         }
+
         fail
     }
 
@@ -119,7 +120,6 @@ Mutex[T]: structure {
 ///
 /// A `ref` taken from `value` must not be used once the guard is gone.
 MutexGuard[T]: scoped structure {
-
     private {
         mutex: readonly Mutex[T]
     }
@@ -156,7 +156,11 @@ MutexGuard[T]: scoped structure {
     /// Like `wait`, but returns once about `nanos` nanoseconds have
     /// passed: `timed_out` says whether they have. The guard holds the
     /// mutex either way.
-    wait_timeout: function (self: MutexGuard[T], condvar: readonly Condvar, nanos: @bit64) (guard: MutexGuard[T], timed_out: Bool) {
+    wait_timeout: function (
+        self: MutexGuard[T],
+        condvar: readonly Condvar,
+        nanos: @bit64
+    ) (guard: MutexGuard[T], timed_out: Bool) {
         @discard(self)
         timed_out = condvar.wait_raw_timeout(ref self.mutex.raw, nanos)
         guard = MutexGuard[T] { mutex = ref self.mutex }

@@ -4,13 +4,13 @@
 CPointer[T]: structure {
     address: unsafe ref T
 
-    new: function (address: ref T) CPointer[T] => CPointer[T] {
-        address = ref address
-    }
+    new: function (address: ref T) CPointer[T] => CPointer[T] { address = ref address }
 
     null: function () CPointer[T] => CPointer[T] { address = @address_to_ptr(0x0) as ref T }
+
     /// Whether it is C's `NULL`.
-    is_null: function (self: readonly CPointer[T]) Bool => @ptr_to_address(ref self.address as ref unknown) == 0x0
+    is_null: function (self: readonly CPointer[T]) Bool =>
+        @ptr_to_address(ref self.address as ref unknown) == 0x0
 }
 
 /// A C `void *`, or a function pointer, held where Lilac takes no `ref`:
@@ -20,6 +20,7 @@ CVoidPointer: structure {
     address: ref unknown
 
     null: function () CVoidPointer => CVoidPointer { address = @address_to_ptr(0x0) }
+
     /// Whether it is C's `NULL`.
     is_null: function (self: readonly CVoidPointer) Bool => @ptr_to_address(self.address) == 0x0
 }

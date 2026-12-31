@@ -14,43 +14,74 @@ const_ones: Int = (0x1D as Bits8).count_ones()
 
 test "formatting" {
     mask: Bits8 = 0b11000111
-    expect_text($"{mask} {Bits16.bit(4)} {mask.hex()} {mask.binary()} {Bits32.ZERO} {Bits64.ALL.hex()}", "0b11000111 0b0000000000010000 c7 11000111 0b00000000000000000000000000000000 ffffffffffffffff")
+    expect_text(
+        $"{mask} {Bits16.bit(4)} {mask.hex()} {mask.binary()} {Bits32.ZERO} {Bits64.ALL.hex()}",
+        "0b11000111 0b0000000000010000 c7 11000111 0b00000000000000000000000000000000 ffffffffffffffff"
+    )
 }
 
 test "set operations" {
     a: Bits8 = 0b1100
     b: Bits8 = 0b1010
-    expect_text($"{a.union(b)} {a.intersection(b)} {a.difference(b)} {a.toggle(b)} {a.invert()}", "0b00001110 0b00001000 0b00000100 0b00000110 0b11110011")
-    expect_text($"{a.contains(Bits8.bit(3))} {a.contains(b)} {a.intersects(b)} {a.intersects(Bits8.bit(0))} {a.contains(Bits8.ZERO)}", "true false true false true")
+    expect_text(
+        $"{a.union(b)} {a.intersection(b)} {a.difference(b)} {a.toggle(b)} {a.invert()}",
+        "0b00001110 0b00001000 0b00000100 0b00000110 0b11110011"
+    )
+    expect_text(
+        $"{a.contains(Bits8.bit(3))} {a.contains(b)} {a.intersects(b)} {a.intersects(Bits8.bit(0))} {a.contains(Bits8.ZERO)}",
+        "true false true false true"
+    )
 }
 
 test "single bits" {
     a: Bits8 = 0b1100
-    expect_text($"{a.get(2)} {a.get(0)} {a.set(0)} {a.clear(3)} {Bits64.bit(63).hex()}", "true false 0b00001101 0b00000100 8000000000000000")
+    expect_text(
+        $"{a.get(2)} {a.get(0)} {a.set(0)} {a.clear(3)} {Bits64.bit(63).hex()}",
+        "true false 0b00001101 0b00000100 8000000000000000"
+    )
     expect(a.set(2) == a)
     expect(a.clear(0) == a)
 }
 
 test "shifts and rotates" {
     b: Bits8 = 0x81
-    expect_text($"{b.shift_left(1).hex()} {b.shift_right(1).hex()} {b.shift_left(0).hex()} {b.shift_right(7).hex()} {Bits32.ALL.shift_right(28).hex()}", "2 40 81 1 f")
-    expect_text($"{b.rotate_left(1).hex()} {b.rotate_right(1).hex()} {b.rotate_left(-1).hex()} {b.rotate_left(9).hex()} {(0x1 as Bits64).rotate_right(1).hex()}", "3 c0 c0 3 8000000000000000")
+    expect_text(
+        $"{b.shift_left(1).hex()} {b.shift_right(1).hex()} {b.shift_left(0).hex()} {b.shift_right(7).hex()} {Bits32.ALL.shift_right(28).hex()}",
+        "2 40 81 1 f"
+    )
+    expect_text(
+        $"{b.rotate_left(1).hex()} {b.rotate_right(1).hex()} {b.rotate_left(-1).hex()} {b.rotate_left(9).hex()} {(0x1 as Bits64).rotate_right(1).hex()}",
+        "3 c0 c0 3 8000000000000000"
+    )
 }
 
 test "counts" {
     z: Bits8 = 0
     all: Bits8 = Bits8.ALL
     one: Bits8 = Bits8.bit(0)
-    expect_text($"{z.count_ones()} {z.count_zeros()} {all.count_ones()} {all.count_zeros()} {one.count_ones()} {one.count_zeros()}", "0 8 8 0 1 7")
+    expect_text(
+        $"{z.count_ones()} {z.count_zeros()} {all.count_ones()} {all.count_zeros()} {one.count_ones()} {one.count_zeros()}",
+        "0 8 8 0 1 7"
+    )
+
     mask: Bits8 = 0b11000111
     top: Bits8 = Bits8.bit(7)
-    expect_text($"{z.leading_zeros()} {z.trailing_zeros()} {z.leading_ones()} {z.trailing_ones()} {all.leading_zeros()} {all.leading_ones()} {all.trailing_ones()} {top.leading_zeros()} {mask.leading_ones()} {mask.trailing_ones()} {mask.leading_zeros()} {mask.trailing_zeros()}", "8 8 0 0 0 8 8 0 2 3 0 0")
-    expect_text($"{Bits64.bit(63).trailing_zeros()} {Bits32.ZERO.leading_zeros()} {Bits16.ALL.count_ones()}", "63 32 16")
+    expect_text(
+        $"{z.leading_zeros()} {z.trailing_zeros()} {z.leading_ones()} {z.trailing_ones()} {all.leading_zeros()} {all.leading_ones()} {all.trailing_ones()} {top.leading_zeros()} {mask.leading_ones()} {mask.trailing_ones()} {mask.leading_zeros()} {mask.trailing_zeros()}",
+        "8 8 0 0 0 8 8 0 2 3 0 0"
+    )
+    expect_text(
+        $"{Bits64.bit(63).trailing_zeros()} {Bits32.ZERO.leading_zeros()} {Bits16.ALL.count_ones()}",
+        "63 32 16"
+    )
 }
 
 test "byte and bit order" {
     w: Bits16 = 0x1234
-    expect_text($"{w.swap_bytes().hex()} {w.reverse_bits().hex()} {(0x80 as Bits8).reverse_bits().hex()} {(0x81 as Bits8).swap_bytes().hex()} {(0x12345678 as Bits32).swap_bytes().hex()}", "3412 2c48 1 81 78563412")
+    expect_text(
+        $"{w.swap_bytes().hex()} {w.reverse_bits().hex()} {(0x80 as Bits8).reverse_bits().hex()} {(0x81 as Bits8).swap_bytes().hex()} {(0x12345678 as Bits32).swap_bytes().hex()}",
+        "3412 2c48 1 81 78563412"
+    )
 }
 
 test "conversions" {
@@ -59,11 +90,20 @@ test "conversions" {
     minus_two: Int = -2
     count: Uint16 = 300
     five: Uint = 5
-    expect_text($"{mask.to_uint8()} {mask.to_int8()} {negative.to_bits()} {minus_two.to_bits().hex()} {count.to_bits().hex()} {five.to_bits().count_ones()}", "199 -57 0b11111111 fffffffffffffffe 12c 2")
+    expect_text(
+        $"{mask.to_uint8()} {mask.to_int8()} {negative.to_bits()} {minus_two.to_bits().hex()} {count.to_bits().hex()} {five.to_bits().count_ones()}",
+        "199 -57 0b11111111 fffffffffffffffe 12c 2"
+    )
     big: Int64 = -1
-    expect_text($"{big.to_bits().to_uint64()} {(0x8000_0000 as Bits32).to_int32()}", "18446744073709551615 -2147483648")
+    expect_text(
+        $"{big.to_bits().to_uint64()} {(0x8000_0000 as Bits32).to_int32()}",
+        "18446744073709551615 -2147483648"
+    )
 }
 
 test "constant masks" {
-    expect_text($"{read_write} {read_write.contains(WRITABLE)} {read_write.contains(EXECUTABLE)} {const_ones}", "0b00000011 true false 4")
+    expect_text(
+        $"{read_write} {read_write.contains(WRITABLE)} {read_write.contains(EXECUTABLE)} {const_ones}",
+        "0b00000011 true false 4"
+    )
 }

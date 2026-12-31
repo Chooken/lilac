@@ -25,6 +25,7 @@ program: function () nothing {
         t: Tag = make()
         print("|")
     }
+
     print("\n")
 }
 

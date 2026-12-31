@@ -5,6 +5,7 @@ using Standard.Testing as Testing
 sum: function (range: readonly Range) total: Int, count: Int {
     total = 0
     count = 0
+
     numbers: Iterator[Int] = range.iterator()
     loop if numbers.next() -> n: Int {
         total += n
@@ -23,10 +24,12 @@ test "a range's iterator gives each integer, first to last" {
     Testing.expect(none_count == 0)
 
     previous: Int = 9
+
     numbers: Iterator[Int] = Range.of(10, 13).iterator()
     loop if numbers.next() -> n: Int {
         Testing.expect(n == previous + 1)
         previous = n
     }
+
     Testing.expect(previous == 12)
 }

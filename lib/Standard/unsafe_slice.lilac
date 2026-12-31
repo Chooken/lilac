@@ -3,7 +3,6 @@
 /// view, and dropping one drops neither the elements nor the memory.
 /// Every index is checked, and one out of range panics.
 UnsafeSlice[T]: structure {
-
     private {
         ptr: unsafe ref T
         count: Int
@@ -11,7 +10,6 @@ UnsafeSlice[T]: structure {
         /// The address of element `index`; panics unless
         /// `0 <= index < count`.
         element: function (self: readonly UnsafeSlice[T], index: Int) address: ref unknown {
-
             if index >= self.count {
                 @check_failed($"Tried to get index {index} when the slice only has {self.count}.")
             }
@@ -25,20 +23,28 @@ UnsafeSlice[T]: structure {
 
         /// Panics unless this view's elements fit in `slice` from
         /// element `offset` on.
-        check_fits: function (self: readonly UnsafeSlice[T], slice: UnsafeSlice[T], offset: Int) nothing {
-
+        check_fits: function (
+            self: readonly UnsafeSlice[T],
+            slice: UnsafeSlice[T],
+            offset: Int
+        ) nothing {
             if offset < 0 {
-                @check_failed($"Tried to offset slice by {offset}. You can't have a negative offset.")
+                @check_failed(
+                    $"Tried to offset slice by {offset}. You can't have a negative offset."
+                )
             }
 
             if self.count > slice.count - offset {
-                @check_failed($"Tried to copy from a slice with {self.count} items to a slice with {slice.count} with an offset of {offset}.")
+                @check_failed(
+                    $"Tried to copy from a slice with {self.count} items to a slice with {slice.count} with an offset of {offset}."
+                )
             }
         }
     }
 
     /// The view of the `count` `T`s from `ptr`.
-    new: function (ptr: ref T, count: Int) UnsafeSlice[T] => UnsafeSlice[T] { ptr = ref ptr, count = count }
+    new: function (ptr: ref T, count: Int) UnsafeSlice[T] =>
+        UnsafeSlice[T] { ptr = ref ptr, count = count }
 
     /// How many elements the view holds.
     get_count: function (self: readonly UnsafeSlice[T]) Int => self.count
@@ -62,12 +68,14 @@ UnsafeSlice[T]: structure {
     /// Element `index` without a check, for code that has just made one. Any
     /// other index is memory that isn't this view's.
     unsafe_get: function (self: readonly UnsafeSlice[T], index: Int) ref T =>
-        @ptr_add(ref self.ptr as ref unknown, index.wrapping_multiply(@size_of(T)) as @bit_native) as ref T
+        @ptr_add(
+            ref self.ptr as ref unknown,
+            index.wrapping_multiply(@size_of(T)) as @bit_native
+        ) as ref T
 
     /// The view of the elements `range` covers; panics unless it lies
     /// inside this one.
     slice: function (self: readonly UnsafeSlice[T], range: Range) slice: UnsafeSlice[T] {
-
         if range.max() > self.count {
             @check_failed($"Tried to get range {range} when the slice only has {self.count}.")
         }
@@ -77,7 +85,10 @@ UnsafeSlice[T]: structure {
         }
 
         slice = UnsafeSlice[T] {
-            ptr = @ptr_add(ref self.ptr as ref unknown, (@size_of(T) * range.min()) as @bit_native) as ref T
+            ptr = @ptr_add(
+                ref self.ptr as ref unknown,
+                (@size_of(T) * range.min()) as @bit_native
+            ) as ref T
             count = range.length()
         }
     }
@@ -88,7 +99,6 @@ UnsafeSlice[T]: structure {
     /// written without dropping what was there, and the two views must
     /// not overlap. Panics unless the elements fit.
     copy_to: function (self: readonly UnsafeSlice[T], slice: UnsafeSlice[T], offset: Int) nothing {
-
         self.check_fits(slice, offset)
 
         if @copies_bits(T) {
@@ -101,12 +111,9 @@ UnsafeSlice[T]: structure {
         }
 
         index: Int = 0
-
         loop if index < self.count {
-
             @write(ref slice.get(offset + index), self.read(index))
             index += 1
-
         }
     }
 
@@ -117,7 +124,6 @@ UnsafeSlice[T]: structure {
     /// drop it. The target slots must be empty. Panics unless the
     /// elements fit.
     move_to: function (self, slice: UnsafeSlice[T], offset: Int) nothing {
-
         self.check_fits(slice, offset)
 
         @memmove(
@@ -132,9 +138,7 @@ UnsafeSlice[T]: structure {
             out.write_bytes("[")
 
             index: Int = 0
-
             loop if index < self.count {
-
                 if index != 0 {
                     out.write_bytes(", ")
                 }

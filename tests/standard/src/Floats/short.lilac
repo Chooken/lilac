@@ -43,7 +43,10 @@ test "more digits than are worked out quickly go on just the same" {
         $"{fixed(1152921504606846976.0, 0)} {fixed(1e18, 1)} {fixed(-1e-30, 3)}",
         "1152921504606846976 1000000000000000000.0 -0.000"
     )
-    expect_text($"{fixed(9.996, 2)} {scientific(9.996, 2)} {fixed(0.5, 0)} {fixed(1.5, 0)}", "10.00 1.00e1 0 2")
+    expect_text(
+        $"{fixed(9.996, 2)} {scientific(9.996, 2)} {fixed(0.5, 0)} {fixed(1.5, 0)}",
+        "10.00 1.00e1 0 2"
+    )
 }
 
 test "the quick way of reading leaves mistakes to the careful one" {
@@ -55,7 +58,10 @@ test "the quick way of reading leaves mistakes to the careful one" {
         $"{problem("1.5x")} {problem("1.5e3.0")} {problem("1e309")} {problem("-1e400")} {problem("1 ")}",
         "Trailing Trailing Overflow Overflow Trailing"
     )
-    expect_text($"{problem("1_000.2_5e1_0")} {problem("+1.5")} {problem("1e-400")}", "10002500000000 1.5 0")
+    expect_text(
+        $"{problem("1_000.2_5e1_0")} {problem("+1.5")} {problem("1e-400")}",
+        "10002500000000 1.5 0"
+    )
 }
 
 test "only digits are taken for digits, wherever another byte is" {
@@ -69,9 +75,10 @@ test "only digits are taken for digits, wherever another byte is" {
             }
 
             text.get(place) = byte.to_uint8_wrapping()
+
             is_number: Bool = byte >= 0x30 and byte <= 0x39
                 or place > 0 and place < 7 and byte == 0x2E
-                // Before that the exponent is too large.
+            // Before that the exponent is too large.
                 or place > 3 and place < 7 and (byte == 0x65 or byte == 0x45)
                 or place == 0 and (byte == 0x2B or byte == 0x2D)
                 or place > 0 and byte == 0x5F
@@ -92,7 +99,8 @@ test "only digits are taken for digits, wherever another byte is" {
 private {
     fixed: function (value: Float64, precision: Uint32) Fixed => value.fixed(precision)
 
-    scientific: function (value: Float64, precision: Uint32) Scientific => value.scientific(precision)
+    scientific: function (value: Float64, precision: Uint32) Scientific =>
+        value.scientific(precision)
 
     // What reading `text` gives, or what is wrong with it.
     problem: function (text: String) said: String {

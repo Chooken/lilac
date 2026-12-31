@@ -19,7 +19,6 @@ using Standard.Os as Os
 /// holds the lock leaves it broken: whoever takes it then panics and names that
 /// thread.
 RawMutex: structure {
-
     private {
         /// `unlocked`, or `locked`, with `contended` where some thread may be
         /// waiting and `kept` where a contained thread has it. Or `broken`,
@@ -46,6 +45,7 @@ RawMutex: structure {
             self.lock_and_keep()
             return
         }
+
         self.lock_briefly()
     }
 
@@ -54,9 +54,11 @@ RawMutex: structure {
     /// that the thread ends there: the lock would then be held forever.
     lock_briefly: function (self: readonly RawMutex) nothing {
         me: @bit32 = self.check_not_owner()
+
         if @atomic_compare_swap_acquire_32(ref self.state_cell(), unlocked, locked) != unlocked {
             self.lock_contended()
         }
+
         self.set_owner(me)
     }
 
@@ -65,6 +67,7 @@ RawMutex: structure {
     try_lock: function (self: readonly RawMutex) acquired: Bool {
         prepare_to_hold()
         acquired = self.try_lock_briefly()
+
         if acquired {
             self.keep()
         }
@@ -74,6 +77,7 @@ RawMutex: structure {
     try_lock_briefly: function (self: readonly RawMutex) acquired: Bool {
         found: @bit32 = @atomic_compare_swap_acquire_32(ref self.state_cell(), unlocked, locked)
         acquired = found == unlocked
+
         if acquired {
             self.set_owner(thread_id())
         } else if has(found, broken) {
@@ -87,9 +91,11 @@ RawMutex: structure {
         prepare_to_hold()
         me: @bit32 = self.check_not_owner()
         acquired = true
+
         if @atomic_compare_swap_acquire_32(ref self.state_cell(), unlocked, locked) != unlocked {
             acquired = self.lock_contended_until(deadline_after(nanos))
         }
+
         if acquired {
             self.set_owner(me)
             self.keep()
@@ -103,9 +109,12 @@ RawMutex: structure {
             if @atomic_load_relaxed_32(ref self.owner) != thread_id() {
                 @panic("unlocked a lock this thread does not hold")
             }
+
             @atomic_store_relaxed_32(ref self.owner_cell(), 0x0)
         }
+
         left: @bit32 = @atomic_swap_release_32(ref self.state_cell(), unlocked)
+
         if left != locked {
             self.end_hold(left)
         }
@@ -113,18 +122,21 @@ RawMutex: structure {
 
     /// Whether some thread holds the lock right now. Only a hint: it may
     /// change before the caller looks at the answer.
-    is_locked: function (self: readonly RawMutex) Bool => has(@atomic_load_relaxed_32(ref self.state), locked)
+    is_locked: function (self: readonly RawMutex) Bool =>
+        has(@atomic_load_relaxed_32(ref self.state), locked)
 
     /// Whether a contained thread ended by a panic while it held the lock, so
     /// that taking it panics.
-    is_broken: function (self: readonly RawMutex) Bool => has(@atomic_load_relaxed_32(ref self.state), broken)
+    is_broken: function (self: readonly RawMutex) Bool =>
+        has(@atomic_load_relaxed_32(ref self.state), broken)
 
     private {
-
         // The words, to change through a `readonly`: a lock is how several
         // threads take turns.
-        state_cell: function (self: readonly RawMutex) ref @bit32 => ref self.state as ref unknown as ref @bit32
-        owner_cell: function (self: readonly RawMutex) ref @bit32 => ref self.owner as ref unknown as ref @bit32
+        state_cell: function (self: readonly RawMutex) ref @bit32 =>
+            ref self.state as ref unknown as ref @bit32
+        owner_cell: function (self: readonly RawMutex) ref @bit32 =>
+            ref self.owner as ref unknown as ref @bit32
 
         /// `lock` while there are contained threads.
         lock_and_keep: function (self: readonly RawMutex) nothing {
@@ -160,6 +172,7 @@ RawMutex: structure {
             if has(left, kept) {
                 let_go(@ptr_to_address(ref self.state as ref unknown))
             }
+
             if has(left, contended) {
                 if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
                     begin_wake(@ptr_to_address(ref self.state as ref unknown))
@@ -176,6 +189,7 @@ RawMutex: structure {
         /// Panics if a contained thread left the lock broken.
         check_whole: function (self: readonly RawMutex) nothing {
             state: @bit32 = @atomic_load_acquire_32(ref self.state)
+
             if has(state, broken) {
                 panic_broken(number_of(state))
             }
@@ -187,12 +201,15 @@ RawMutex: structure {
             // Not before it sleeps: a thread that spins is at work.
             wait: LockWait = LockWait.NONE
             state: @bit32 = self.spin()
+
             if state == unlocked {
                 state = @atomic_compare_swap_acquire_32(ref self.state_cell(), unlocked, locked)
+
                 if state == unlocked {
                     return
                 }
             }
+
             loop {
                 if self.takes_or_waits(ref state) {
                     if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
@@ -203,6 +220,7 @@ RawMutex: structure {
 
                     return
                 }
+
                 if has(state, contended) {
                     if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
                         wait.sleeps(@ptr_to_address(ref self.state as ref unknown))
@@ -224,20 +242,25 @@ RawMutex: structure {
         /// the thread may sleep on it.
         takes_or_waits: function (self: readonly RawMutex, state: ref @bit32) taken: Bool {
             taken = false
+
             if has(state, broken) {
                 panic_broken(number_of(state))
             }
+
             if has(state, contended) {
                 return
             }
+
             // Taking the lock as `contended` keeps the mark that someone may
             // wait, so the unlock wakes them.
             wanted: @bit32 = @bit_or_32(state, held_contended)
             found: @bit32 = @atomic_compare_swap_acquire_32(ref self.state_cell(), state, wanted)
+
             if found != state {
                 state = found
                 return
             }
+
             taken = state == unlocked
             state = wanted
         }
@@ -247,12 +270,15 @@ RawMutex: structure {
             wait: LockWait = LockWait.NONE
             acquired = true
             state: @bit32 = self.spin()
+
             if state == unlocked {
                 state = @atomic_compare_swap_acquire_32(ref self.state_cell(), unlocked, locked)
+
                 if state == unlocked {
                     return
                 }
             }
+
             loop {
                 if self.takes_or_waits(ref state) {
                     if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
@@ -263,10 +289,13 @@ RawMutex: structure {
 
                     return
                 }
+
                 if not has(state, contended) {
                     continue
                 }
+
                 now: @bit64 = Os.monotonic_nanos()
+
                 if @i_greater_than_or_equal_u_64(now, deadline) {
                     // Leaving `contended` in the state costs at most one
                     // spare wake.
@@ -300,11 +329,14 @@ RawMutex: structure {
         /// returns the state it last read.
         spin: function (self: readonly RawMutex) state: @bit32 {
             count: @bit32 = 0x0
+
             loop {
                 state = @atomic_load_relaxed_32(ref self.state)
+
                 if not has(state, locked) or has(state, contended) or count == spin_limit {
                     return
                 }
+
                 @spin_hint()
                 count = @i_add_32(count, 0x1)
             }
@@ -314,8 +346,10 @@ RawMutex: structure {
         /// lock, and returns its id (`0` in Release).
         check_not_owner: function (self: readonly RawMutex) me: @bit32 {
             me = 0x0
+
             if @builtin.Build.mode == .Debug {
                 me = thread_id()
+
                 if @atomic_load_relaxed_32(ref self.owner) == me {
                     @panic("deadlock: this thread already holds the lock")
                 }
@@ -360,6 +394,7 @@ private {
     free_mutex: function (address: @bit_native) nothing {
         mutex: ref RawMutex = @address_to_ptr(address) as ref RawMutex
         mutex.set_owner(0x0)
+
         if has(@atomic_swap_release_32(ref mutex.state, unlocked), contended) {
             Os.wake_one(ref mutex.state)
         }
@@ -373,6 +408,7 @@ private {
     deadline_after: function (nanos: @bit64) deadline: @bit64 {
         now: @bit64 = Os.monotonic_nanos()
         deadline = @i_add_64(now, nanos)
+
         if @i_less_than_u_64(deadline, now) {
             deadline = 0xFFFFFFFFFFFFFFFF
         }

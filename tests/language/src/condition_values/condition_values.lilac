@@ -21,6 +21,7 @@ test "conditions are printed as Bool" {
     x: Bool = true
     y: Bool = false
     n: Int = 3
+
     expect_text($"{not x} {x and y} {x or y} {x != y}", "false false true true")
     expect_text($"{n != 3} {not (n == 3)}", "false false")
     expect_text($"{Shape.Dot == Shape.Dot} {Shape.Dot != Shape.Line(1)}", "true true")

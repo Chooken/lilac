@@ -4,7 +4,6 @@
 // the smallest squared distance in RGB, over xterm's default colors.
 
 private {
-
     /// The palette color nearest `color`: from the 6x6x6 cube (`16` on)
     /// or the gray ramp (`232` on), never the 16 basic colors, whose
     /// look the terminal's theme changes.
@@ -17,18 +16,29 @@ private {
         cube_green: Int = cube_step(green)
         cube_blue: Int = cube_step(blue)
         best: Int = 16 + 36 * cube_red + 6 * cube_green + cube_blue
-        best_distance: Int = distance(red, green, blue, cube_level(cube_red), cube_level(cube_green), cube_level(cube_blue))
+
+        best_distance: Int = distance(
+            red,
+            green,
+            blue,
+            cube_level(cube_red),
+            cube_level(cube_green),
+            cube_level(cube_blue)
+        )
 
         gray: Int = 0
         loop if gray < 24 {
             level: Int = 8 + 10 * gray
             gray_distance: Int = distance(red, green, blue, level, level, level)
+
             if gray_distance < best_distance {
                 best = 232 + gray
                 best_distance = gray_distance
             }
+
             gray += 1
         }
+
         index = best.to_uint8_wrapping()
     }
 
@@ -39,33 +49,48 @@ private {
         blue: Int = color.blue as Int
         index = 0
         best_distance: Int = -1
+
         basic: Int = 0
         loop if basic < 16 {
             level: Rgb = basic_rgb(basic)
-            basic_distance: Int = distance(red, green, blue, level.red as Int, level.green as Int, level.blue as Int)
+            basic_distance: Int = distance(
+                red,
+                green,
+                blue,
+                level.red as Int,
+                level.green as Int,
+                level.blue as Int
+            )
+
             if best_distance < 0 or basic_distance < best_distance {
                 index = basic
                 best_distance = basic_distance
             }
+
             basic += 1
         }
     }
 
     /// The basic color (0 to 15) nearest the palette color `index`.
-    palette_to_basic: function (index: Uint8) Int => if index < 16 then index as Int else nearest_basic(palette_rgb(index))
+    palette_to_basic: function (index: Uint8) Int =>
+        if index < 16 then index as Int
+        else nearest_basic(palette_rgb(index))
 
     /// The color of the palette entry `index`, by xterm's defaults.
     palette_rgb: function (index: Uint8) color: Rgb {
         number: Int = index as Int
+
         if number < 16 {
             color = basic_rgb(number)
             return
         }
+
         if number >= 232 {
             level: Uint8 = (8 + 10 * (number - 232)).to_uint8_wrapping()
             color = Rgb { red = level, green = level, blue = level }
             return
         }
+
         cube: Int = number - 16
         color = Rgb {
             red = cube_level(cube / 36).to_uint8_wrapping()
@@ -75,13 +100,24 @@ private {
     }
 
     /// The cube step (0 to 5) whose level is nearest `value`.
-    cube_step: function (value: Int) Int => if value < 48 then 0 else if value < 115 then 1 else (value - 35) / 40
+    cube_step: function (value: Int) Int =>
+        if value < 48 then 0
+        else if value < 115 then 1
+        else (value - 35) / 40
 
     /// The level of the cube step `step`: 0, 95, 135, 175, 215 or 255.
     cube_level: function (step: Int) Int => if step == 0 then 0 else 55 + 40 * step
 
     /// The squared distance between two colors.
-    distance: function (red: Int, green: Int, blue: Int, other_red: Int, other_green: Int, other_blue: Int) Int => (red - other_red) * (red - other_red) + (green - other_green) * (green - other_green) + (blue - other_blue) * (blue - other_blue)
+    distance: function (
+        red: Int,
+        green: Int,
+        blue: Int,
+        other_red: Int,
+        other_green: Int,
+        other_blue: Int
+    ) Int => (red - other_red) * (red - other_red) + (green
+            - other_green) * (green - other_green) + (blue - other_blue) * (blue - other_blue)
 
     /// The basic color `index` (0 to 15) by xterm's defaults.
     basic_rgb: function (index: Int) color: Rgb {
@@ -89,62 +125,77 @@ private {
             color = Rgb { red = 0, green = 0, blue = 0 }
             return
         }
+
         if index == 1 {
             color = Rgb { red = 205, green = 0, blue = 0 }
             return
         }
+
         if index == 2 {
             color = Rgb { red = 0, green = 205, blue = 0 }
             return
         }
+
         if index == 3 {
             color = Rgb { red = 205, green = 205, blue = 0 }
             return
         }
+
         if index == 4 {
             color = Rgb { red = 0, green = 0, blue = 238 }
             return
         }
+
         if index == 5 {
             color = Rgb { red = 205, green = 0, blue = 205 }
             return
         }
+
         if index == 6 {
             color = Rgb { red = 0, green = 205, blue = 205 }
             return
         }
+
         if index == 7 {
             color = Rgb { red = 229, green = 229, blue = 229 }
             return
         }
+
         if index == 8 {
             color = Rgb { red = 127, green = 127, blue = 127 }
             return
         }
+
         if index == 9 {
             color = Rgb { red = 255, green = 0, blue = 0 }
             return
         }
+
         if index == 10 {
             color = Rgb { red = 0, green = 255, blue = 0 }
             return
         }
+
         if index == 11 {
             color = Rgb { red = 255, green = 255, blue = 0 }
             return
         }
+
         if index == 12 {
             color = Rgb { red = 92, green = 92, blue = 255 }
             return
         }
+
         if index == 13 {
             color = Rgb { red = 255, green = 0, blue = 255 }
             return
         }
+
         if index == 14 {
             color = Rgb { red = 0, green = 255, blue = 255 }
             return
         }
+
         color = Rgb { red = 255, green = 255, blue = 255 }
     }
 }

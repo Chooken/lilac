@@ -20,7 +20,6 @@ using Standard.Sync as Sync
 /// handle to them, so it may move while lists made from it are alive.
 /// `LocalArena` is the same without the lock and the count.
 ArenaAllocator: structure {
-
     private {
         state: unsafe ref ArenaState
     }
@@ -42,12 +41,16 @@ ArenaAllocator: structure {
     new_sized: function (default_block_size: Int) allocator: ArenaAllocator {
         blocks: ArenaBlocks.new(default_block_size, @size_of(ListedArena))
         state: ref ArenaState = blocks.kept_bytes() as ref ArenaState
-        @write(ref state, ArenaState {
-            mutex = Sync.RawMutex.UNLOCKED
-            live = Sync.AtomicInt.new(0)
-            blocks = blocks
-            tracked = .None
-        })
+        @write(
+            ref state,
+            ArenaState {
+                mutex = Sync.RawMutex.UNLOCKED
+                live = Sync.AtomicInt.new(0)
+                blocks = blocks
+                tracked = .None
+            }
+        )
+
         allocator = ArenaAllocator { state = ref state }
     }
 
@@ -64,7 +67,8 @@ ArenaAllocator: structure {
     /// This arena as an `Allocator`, for `List[T].new_using` and the other
     /// owners. It points at the arena's pages, so it stays valid when the
     /// arena moves, until the arena is dropped.
-    allocator: function (self) Allocator => Allocator.unsafe_over[ArenaState](ref self.state, arena_state_table)
+    allocator: function (self) Allocator =>
+        Allocator.unsafe_over[ArenaState](ref self.state, arena_state_table)
 
     /// How many allocations are alive: made and not yet freed.
     get_live: function (self) Int => self.state.live.get()
@@ -112,7 +116,11 @@ ArenaAllocator: structure {
     /// resized to `new_count` elements, keeping the first of them; new
     /// elements are zeroed. The elements may move: use the returned slice,
     /// never `memory` again.
-    unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+    unsafe_reallocate[T]: function (
+        self,
+        memory: UnsafeSlice[T],
+        new_count: Int
+    ) allocation: UnsafeSlice[T] {
         allocation = self.allocator().unsafe_reallocate[T](memory, new_count)
     }
 
@@ -132,7 +140,13 @@ ArenaAllocator: structure {
     /// `memory` (`old_size` bytes from this arena) resized to `new_size`
     /// bytes: in place when it is the last allocation and fits, or when it
     /// shrinks, else copied to a new allocation. New bytes are zeroed.
-    reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+    reallocate_raw: function (
+        self,
+        memory: ref unknown,
+        old_size: Int,
+        new_size: Int,
+        alignment: Int
+    ) allocation: ref unknown {
         allocation = self.state.reallocate_raw(memory, old_size, new_size, alignment)
     }
 
@@ -166,6 +180,7 @@ ArenaAllocator: structure {
     /// using one is left pointing at memory the arena hands out again.
     unsafe_reset: function (self) nothing {
         self.state.mutex.lock_briefly()
+
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             count_arena_reset(ref self.state)
 
@@ -204,7 +219,6 @@ ArenaAllocator: structure {
 /// `List` or `Box` comes from it; only the `unsafe_` functions do, and
 /// `reset` frees all of it at once whatever still uses it.
 LocalArena: structure {
-
     private {
         blocks: ArenaBlocks
     }
@@ -268,7 +282,11 @@ LocalArena: structure {
     /// resized to `new_count` elements, keeping the first of them; new
     /// elements are zeroed. The elements may move: use the returned slice,
     /// never `memory` again.
-    unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+    unsafe_reallocate[T]: function (
+        self,
+        memory: UnsafeSlice[T],
+        new_count: Int
+    ) allocation: UnsafeSlice[T] {
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             say_type(@type_name(T), array_size(@size_of(T), new_count))
         }
@@ -289,10 +307,12 @@ LocalArena: structure {
     /// the request is bad or out of memory.
     allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
         check_request(size, alignment)
+
         if size == 0 {
             allocation = empty_allocation(alignment)
             return
         }
+
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             begin_local_counts(ref self.blocks)
         }
@@ -313,17 +333,26 @@ LocalArena: structure {
     /// `memory` (`old_size` bytes from this arena) resized to `new_size`
     /// bytes: in place when it is the last allocation and fits, or when it
     /// shrinks, else copied to a new allocation. New bytes are zeroed.
-    reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+    reallocate_raw: function (
+        self,
+        memory: ref unknown,
+        old_size: Int,
+        new_size: Int,
+        alignment: Int
+    ) allocation: ref unknown {
         check_request(old_size, alignment)
         check_request(new_size, alignment)
+
         if old_size == 0 {
             allocation = self.allocate_raw(new_size, alignment)
             return
         }
+
         if new_size == 0 {
             allocation = empty_allocation(alignment)
             return
         }
+
         if @atomic_load_relaxed_32(ref watching) != 0x0 {
             begin_local_counts(ref self.blocks)
         }
@@ -380,7 +409,6 @@ LocalArena: structure {
 }
 
 private {
-
     /// What an `ArenaAllocator` keeps at the start of its first block. Nobody writes `place` before
     /// the arena is listed: fresh pages say that it isn't.
     ListedArena: structure {
@@ -410,10 +438,12 @@ private {
                 allocation = empty_allocation(alignment)
                 return
             }
+
             if @builtin.Build.mode == .Debug {
                 allocation = self.allocate_tracked(size, alignment)
                 return
             }
+
             self.mutex.lock_briefly()
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
@@ -437,22 +467,32 @@ private {
             }
         }
 
-        reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+        reallocate_raw: function (
+            self,
+            memory: ref unknown,
+            old_size: Int,
+            new_size: Int,
+            alignment: Int
+        ) allocation: ref unknown {
             check_request(old_size, alignment)
             check_request(new_size, alignment)
+
             if old_size == 0 {
                 allocation = self.allocate_raw(new_size, alignment)
                 return
             }
+
             if new_size == 0 {
                 self.free_raw(memory, old_size, alignment)
                 allocation = empty_allocation(alignment)
                 return
             }
+
             if @builtin.Build.mode == .Debug {
                 allocation = self.reallocate_tracked(memory, old_size, new_size, alignment)
                 return
             }
+
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
                 list_arena(ref self)
             }
@@ -469,7 +509,12 @@ private {
             }
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
-                count_arena_resized(ref self, @ptr_to_address(allocation) != @ptr_to_address(memory), old_size, new_size)
+                count_arena_resized(
+                    ref self,
+                    @ptr_to_address(allocation) != @ptr_to_address(memory),
+                    old_size,
+                    new_size
+                )
             }
 
             self.mutex.unlock()
@@ -486,9 +531,11 @@ private {
 
         free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
             check_request(size, alignment)
+
             if size == 0 {
                 return
             }
+
             if @builtin.Build.mode == .Debug {
                 self.mutex.lock_briefly()
                 self.unlink(ref tracked_header(memory))
@@ -510,9 +557,11 @@ private {
         /// says whether `reset` asked, else a drop.
         check_none_alive: function (self, at_reset: Bool) nothing {
             count: Int = self.live.get()
+
             if count == 0 {
                 return
             }
+
             report: AliveReport {
                 count = count
                 tracked = self.tracked
@@ -536,21 +585,31 @@ private {
                 self.mutex.unlock()
                 @panic("Out of memory.")
             }
+
             allocation = @ptr_add(raw, pad as @bit_native)
             header: ref Tracked = ref tracked_header(allocation)
-            @write(ref header, Tracked {
-                previous = .None
-                next = .None
-                sites = @array(@byte_buffer, 8) {}
-            })
+            @write(
+                ref header,
+                Tracked {
+                    previous = .None
+                    next = .None
+                    sites = @array(@byte_buffer, 8) {}
+                }
+            )
+
             // Frame 0 is this function and 1 `allocate_raw`; the caller
             // of `allocate_raw` is 2.
             i: Int = 0
+
             loop {
-                if i >= 8 { break }
+                if i >= 8 {
+                    break
+                }
+
                 @array_at(ref header.sites, i as @bit_native) = @trace_site((i + 2) as @bit_native)
                 i += 1
             }
+
             self.link(ref header)
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
@@ -566,7 +625,13 @@ private {
         }
 
         /// Debug's resize: the header moves with the memory.
-        reallocate_tracked: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+        reallocate_tracked: function (
+            self,
+            memory: ref unknown,
+            old_size: Int,
+            new_size: Int,
+            alignment: Int
+        ) allocation: ref unknown {
             pad: Int = tracked_padding(new_size, alignment)
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
@@ -580,6 +645,7 @@ private {
             }
 
             self.unlink(ref tracked_header(memory))
+
             raw: ref unknown = self.blocks.reallocate(
                 @address_to_ptr(@i_sub_native(@ptr_to_address(memory), pad as @bit_native)),
                 old_size + pad,
@@ -590,11 +656,17 @@ private {
                 self.mutex.unlock()
                 @panic("Out of memory.")
             }
+
             allocation = @ptr_add(raw, pad as @bit_native)
             self.link(ref tracked_header(allocation))
 
             if @atomic_load_relaxed_32(ref watching) != 0x0 {
-                count_arena_resized(ref self, @ptr_to_address(allocation) != @ptr_to_address(memory), old_size, new_size)
+                count_arena_resized(
+                    ref self,
+                    @ptr_to_address(allocation) != @ptr_to_address(memory),
+                    old_size,
+                    new_size
+                )
             }
 
             self.mutex.unlock()
@@ -613,9 +685,11 @@ private {
         link: function (self, header: ref Tracked) nothing {
             header.previous = .None
             header.next = self.tracked
+
             if self.tracked.get() -> first: ref Tracked {
                 first.previous = Link[Tracked].to(ref header)
             }
+
             self.tracked = Link[Tracked].to(ref header)
         }
 
@@ -626,6 +700,7 @@ private {
             } else {
                 self.tracked = header.next
             }
+
             if header.next.get() -> after: ref Tracked {
                 after.previous = header.previous
             }
@@ -645,6 +720,7 @@ private {
     /// keeping it aligned to `alignment`.
     tracked_padding: function (size: Int, alignment: Int) pad: Int {
         pad = align_up(@size_of(Tracked), alignment)
+
         if size > Int.MAX - pad {
             @panic("Out of memory.")
         }
@@ -652,10 +728,15 @@ private {
 
     /// The alignment of a tracked allocation's block: its own, or its
     /// header's, the larger.
-    tracked_alignment: function (alignment: Int) Int => if alignment > @align_of(Tracked) then alignment else @align_of(Tracked)
+    tracked_alignment: function (alignment: Int) Int =>
+        if alignment > @align_of(Tracked) then alignment
+        else @align_of(Tracked)
 
     /// The `Tracked` just before `memory`.
-    tracked_header: function (memory: ref unknown) ref Tracked => @address_to_ptr(@i_sub_native(@ptr_to_address(memory), @size_of(Tracked) as @bit_native)) as ref Tracked
+    tracked_header: function (memory: ref unknown) ref Tracked => @address_to_ptr(@i_sub_native(
+        @ptr_to_address(memory),
+        @size_of(Tracked) as @bit_native
+    )) as ref Tracked
 
     /// The panic message of an arena reset or dropped with allocations
     /// alive: how many, then, in a Debug build, where the first three were
@@ -667,11 +748,13 @@ private {
 
         @format: function (self: readonly AliveReport, out: ref Formatter) nothing {
             out.write("this arena still has ")
+
             if self.count == 1 {
                 out.write("1 allocation")
             } else {
                 out.write($"{self.count} allocations")
             }
+
             if self.at_reset {
                 out.write(" alive at `reset`")
             } else {
@@ -679,27 +762,40 @@ private {
             }
 
             listed: Int = 0
+
             if @builtin.Build.mode == .Debug {
                 out.write("\n")
             }
+
             next: Link[Tracked] = self.tracked
             loop if next.get() -> header: ref Tracked {
                 if listed == 3 {
                     out.write($"and {self.count - listed} more\n")
                     break
                 }
+
                 listed += 1
                 out.write($"allocation {listed} was made:\n")
                 i: Int = 0
+
                 loop {
-                    if i >= 8 { break }
+                    if i >= 8 {
+                        break
+                    }
+
                     site: @byte_buffer = @array_at(ref header.sites, i as @bit_native)
-                    if @byte_buffer_len(site) == 0x0 { break }
+
+                    if @byte_buffer_len(site) == 0x0 {
+                        break
+                    }
+
                     out.write_bytes(site)
                     i += 1
                 }
+
                 next = header.next
             }
+
             if listed > 0 {
                 if self.at_reset {
                     out.write("`reset` was called:")

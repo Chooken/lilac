@@ -15,7 +15,8 @@ Link: structure {
     count: unsafe ref Int
     make: ref function () Int
 
-    new: function (count: ref Int, make: ref function () Int) Link => Link { count = ref count, make = make }
+    new: function (count: ref Int, make: ref function () Int) Link =>
+        Link { count = ref count, make = make }
     // Passes both on.
     again: function (count: ref Int, make: ref function () Int) Link => new(ref count, make)
 }

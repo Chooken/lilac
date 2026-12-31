@@ -1,4 +1,3 @@
-
 Utf8ErrorKind: either {
     /// A sequence stops before its last byte: the input ends, or a byte
     /// that is not a continuation byte comes too early.

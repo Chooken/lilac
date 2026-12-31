@@ -19,9 +19,11 @@ run: function (entry: ref Os.ThreadEntry) ran: Bool {
     thread: Os.Thread = Os.spawn(entry, ref held as ref unknown).get() else {
         return
     }
+
     match Os.join(thread) {
         .Some => return
     }
+
     ran = true
 }
 
@@ -30,6 +32,7 @@ cannot_lock: function (argument: ref unknown) nothing {
     if held.try_lock() -> guard: Sync.ReentrantMutexGuard[Int] {
         guard.value() += 1000
     }
+
     if held.lock_timeout(@i_mul_64(millisecond, 0xA)) -> guard: Sync.ReentrantMutexGuard[Int] {
         guard.value() += 1000
     }
@@ -46,11 +49,13 @@ test "The holding thread locks again, and the lock is held until its last unlock
     outer: Sync.ReentrantMutexGuard[Int] = held.lock()
     inner: Sync.ReentrantMutexGuard[Int] = held.lock()
     inner.value() += 1
+
     if held.try_lock() -> again: Sync.ReentrantMutexGuard[Int] {
         again.value() += 1
     } else {
         expect_with(false, $"try_lock from the holding thread failed")
     }
+
     @move(inner).unlock()
 
     // One guard left: still held.
@@ -69,10 +74,12 @@ raw_count: @bit32
 /// Adds one to `counted`, locking it again first, `depth` times deep.
 add_nested: function (depth: Int) nothing {
     guard: Sync.ReentrantMutexGuard[Int] = counted.lock()
+
     if depth > 0 {
         add_nested(depth - 1)
         return
     }
+
     guard.value() += 1
 }
 
@@ -82,6 +89,7 @@ work: function (argument: ref unknown) nothing {
         add_nested(3)
         raw.lock()
         raw.lock()
+
         // The compiler cannot see that a lock guards it (`E103`).
         guarded: ref @bit32 = ref raw_count as ref unknown as ref @bit32
         guarded = @i_add_32(guarded, 0x1)
@@ -95,23 +103,29 @@ work: function (argument: ref unknown) nothing {
 test "Under contention each count comes out exact" {
     threads: @array(Os.Thread, 4) = @array(Os.Thread, 4) {}
     running: ref @array(Os.Thread, 4) = ref threads
+
     index: @bit_native = 0x0
     loop if index != 0x4 {
         thread: Os.Thread = Os.spawn(ref work, ref counted as ref unknown).get() else {
             expect_with(false, $"a thread did not start")
             return
         }
+
         stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
+
     index = 0x0
+
     loop if index != 0x4 {
         match Os.join(@array_at(ref running, index)) {
             .Some => expect_with(false, $"a thread did not join")
         }
+
         index = @i_add_native(index, 0x1)
     }
+
     expect(not raw.is_locked())
     expect(counted.lock().value() == 40000)
     expect(raw_count as Uint32 == 80000)

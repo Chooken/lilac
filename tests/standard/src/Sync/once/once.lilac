@@ -34,17 +34,21 @@ OnceJob: structure {
 test "sixteen threads run it once" {
     expect(not setup.is_done())
     group: ThreadGroup[OnceJob] = ThreadGroup[OnceJob].new()
+
     i: Int = 0
     loop if i < 16 {
         group.start(OnceJob { seen = 0 })
         i += 1
     }
+
     jobs: List[OnceJob] = @move(group).join()
     i = 0
+
     loop if i < 16 {
         expect_equal[Int](jobs.read(i).seen, 42)
         i += 1
     }
+
     expect_equal[Int](runs.get(), 1)
     expect(setup.is_done())
 }
@@ -71,17 +75,21 @@ WordJob: structure {
 test "a lazy global is made once, when first asked for" {
     expect(not words.is_made())
     group: ThreadGroup[WordJob] = ThreadGroup[WordJob].new()
+
     i: Int = 0
     loop if i < 16 {
         group.start(WordJob { count = 0 })
         i += 1
     }
+
     jobs: List[WordJob] = @move(group).join()
     i = 0
+
     loop if i < 16 {
         expect_equal[Int](jobs.read(i).count, 2)
         i += 1
     }
+
     expect_equal[Int](made.get(), 1)
     expect_text(words.value().read(0), "a word that is long enough for the heap")
 }

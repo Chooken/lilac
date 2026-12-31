@@ -57,8 +57,8 @@ test "strings" {
 test "sorting strings" {
     names: Array[String, 30].from((index: Int) => name_of(10 + (index * 7) % 30))
     names.sort()
-    index: Int = 0
 
+    index: Int = 0
     loop if index < 30 {
         expect(names.read(index) == name_of(10 + index))
         index += 1

@@ -20,7 +20,6 @@ PathKind: either {
 /// What `path_info` found. Times are nanoseconds since 1970 began, in UTC, as
 /// `Os.wall_clock_nanos` counts them.
 PathInfo: structure {
-
     kind: PathKind
 
     /// Its size in bytes. A folder's says nothing about what is in it.
@@ -36,7 +35,6 @@ PathInfo: structure {
 /// A folder being listed, from `open_folder`. Close it once with
 /// `close_folder`.
 OpenFolder: structure {
-
     /// The Windows search handle, Linux's file descriptor or Darwin's `DIR *`.
     value: @bit_native
 
@@ -51,7 +49,6 @@ OpenFolder: structure {
 
 /// One entry of an `OpenFolder`.
 FoundEntry: structure {
-
     /// The name's bytes, until the next `next_entry` or `close_folder`.
     name: UnsafeSlice[Byte]
 
@@ -60,7 +57,6 @@ FoundEntry: structure {
 
 /// Starts listing the folder at `path`.
 open_folder: function (path: @byte_buffer) folder: OpenFolder else why: Error {
-
     tell_look(.Names, path)
     value: @bit_native = 0x0
     filled: Int = 0
@@ -82,7 +78,6 @@ open_folder: function (path: @byte_buffer) folder: OpenFolder else why: Error {
 /// The next entry of `folder` in the system's order, or `.None` after the
 /// last. Leaves out `.` and `..`.
 next_entry: function (folder: ref OpenFolder) entry: Optional[FoundEntry] else why: Error {
-
     entry = .None
 
     loop {
@@ -107,7 +102,6 @@ next_entry: function (folder: ref OpenFolder) entry: Optional[FoundEntry] else w
 
 /// Ends the listing of `folder`.
 close_folder: function (folder: OpenFolder) nothing {
-
     match PLATFORM {
         .Windows => {
             if folder.value != Windows.INVALID_HANDLE_VALUE {
@@ -128,7 +122,6 @@ close_folder: function (folder: OpenFolder) nothing {
 /// Makes the folder `path` in one that is there: `.NotFound` when that is
 /// missing, `.AlreadyExists` when anything is at `path`.
 create_folder: function (path: @byte_buffer) nothing else why: Error {
-
     tell_look(.Kind, path)
     failure: Optional[Error] = .None
 
@@ -162,7 +155,6 @@ create_folder: function (path: @byte_buffer) nothing else why: Error {
 /// Removes the empty folder at `path`: `.DirectoryNotEmpty` when something is
 /// in it.
 remove_folder: function (path: @byte_buffer) nothing else why: Error {
-
     tell_look(.Names, path)
     failure: Optional[Error] = .None
 
@@ -176,7 +168,11 @@ remove_folder: function (path: @byte_buffer) nothing else why: Error {
             failure = windows_failure(Windows.RemoveDirectoryW(ref text.wide()))
         }
         .Linux => {
-            failure = linux_failure(Linux.unlinkat(Linux.AT_FDCWD, ref text.narrow(), Linux.AT_REMOVEDIR))
+            failure = linux_failure(Linux.unlinkat(
+                Linux.AT_FDCWD,
+                ref text.narrow(),
+                Linux.AT_REMOVEDIR
+            ))
         }
         .Darwin => {
             failure = darwin_failure(MacOs.rmdir(ref text.narrow()))
@@ -196,7 +192,6 @@ remove_folder: function (path: @byte_buffer) nothing else why: Error {
 /// Renames or moves the file or folder at `from` to `to`, on the same drive. A
 /// file at `to` is replaced.
 rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error {
-
     tell_look(.Tree, from)
     tell_look(.Kind, to)
     failure: Optional[Error] = .None
@@ -213,10 +208,20 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
 
     match PLATFORM {
         .Windows => {
-            failure = windows_failure(Windows.MoveFileExW(ref source.wide(), ref target.wide(), Windows.MOVEFILE_REPLACE_EXISTING))
+            failure = windows_failure(Windows.MoveFileExW(
+                ref source.wide(),
+                ref target.wide(),
+                Windows.MOVEFILE_REPLACE_EXISTING
+            ))
         }
         .Linux => {
-            failure = linux_failure(Linux.renameat2(Linux.AT_FDCWD, ref source.narrow(), Linux.AT_FDCWD, ref target.narrow(), 0x0))
+            failure = linux_failure(Linux.renameat2(
+                Linux.AT_FDCWD,
+                ref source.narrow(),
+                Linux.AT_FDCWD,
+                ref target.narrow(),
+                0x0
+            ))
         }
         .Darwin => {
             failure = darwin_failure(MacOs.rename(ref source.narrow(), ref target.narrow()))
@@ -237,7 +242,6 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
 /// Copies the path of the folder the program works in, as UTF-8, into `buffer`,
 /// which holds `capacity` bytes: its length. `.InvalidInput` when it doesn't fit.
 current_folder: function (buffer: ref @bit8, capacity: Int) length: Int else why: Error {
-
     tell_look(.Here, "")
 
     match PLATFORM {
@@ -277,7 +281,6 @@ current_folder: function (buffer: ref @bit8, capacity: Int) length: Int else why
 
 /// What is at `path`, or at the end of the links there.
 path_info: function (path: @byte_buffer) info: PathInfo else why: Error {
-
     tell_look(.About, path)
     info = info_at(path) else fail
 }
@@ -285,16 +288,13 @@ path_info: function (path: @byte_buffer) info: PathInfo else why: Error {
 /// What kind of thing is at `path`, or at the end of the links there. For what needs no size or
 /// time: a test that asks only this doesn't run again because a file was written anew.
 path_kind: function (path: @byte_buffer) kind: PathKind else why: Error {
-
     tell_look(.Kind, path)
     info: PathInfo = info_at(path) else fail
     kind = info.kind
 }
 
 private {
-
     info_at: function (path: @byte_buffer) info: PathInfo else why: Error {
-
         text: SystemText.path(path) else -> error: Error {
             why = error
             fail
@@ -308,7 +308,11 @@ private {
                 }
             }
             .Linux => {
-                status: Linux.Statx = linux_status(Linux.AT_FDCWD, ref text.narrow(), 0x0) else -> error: Error {
+                status: Linux.Statx = linux_status(
+                    Linux.AT_FDCWD,
+                    ref text.narrow(),
+                    0x0
+                ) else -> error: Error {
                     why = error
                     fail
                 }
@@ -316,13 +320,19 @@ private {
                 created: Optional[Int64] = .None
 
                 if @bit_and_32(status.stx_mask, Linux.STATX_BTIME) != 0x0 {
-                    created = .Some(unix_nanos(status.stx_btime.tv_sec, @extend_zero(status.stx_btime.tv_nsec)))
+                    created = .Some(unix_nanos(
+                        status.stx_btime.tv_sec,
+                        @extend_zero(status.stx_btime.tv_nsec)
+                    ))
                 }
 
                 info = PathInfo {
                     kind = kind_of_mode(status.stx_mode)
                     size = Uint64 { data = status.stx_size }
-                    modified = unix_nanos(status.stx_mtime.tv_sec, @extend_zero(status.stx_mtime.tv_nsec))
+                    modified = unix_nanos(
+                        status.stx_mtime.tv_sec,
+                        @extend_zero(status.stx_mtime.tv_nsec)
+                    )
                     created = created
                 }
             }
@@ -370,8 +380,10 @@ private {
 
     NANOS_PER_SECOND: @bit64 => 0x3B9ACA00
 
-    windows_current_folder: function (buffer: ref @bit8, capacity: Int) length: Int else why: Error {
-
+    windows_current_folder: function (
+        buffer: ref @bit8,
+        capacity: Int
+    ) length: Int else why: Error {
         // At least a byte of UTF-8 for each unit, and a unit for the zero.
         units: Int = capacity + 1
         memory: ref unknown = map_pages((units * 2).data) else fail
@@ -400,7 +412,6 @@ private {
 
     /// Why a Windows call that answers a `BOOL` failed, if it did.
     windows_failure: function (ok: @bit32) failure: Optional[Error] {
-
         failure = .None
 
         if ok == Windows.FALSE {
@@ -410,7 +421,6 @@ private {
 
     /// Why a Linux system call failed, if it did.
     linux_failure: function (result: @bit_native) failure: Optional[Error] {
-
         failure = .None
 
         if Linux.is_error(result) {
@@ -420,7 +430,6 @@ private {
 
     /// Why a call that answers -1 for a failure failed, if it did.
     darwin_failure: function (result: @bit32) failure: Optional[Error] {
-
         failure = .None
 
         if result == 0xFFFFFFFF {
@@ -430,8 +439,12 @@ private {
 
     /// Opens the listing `next_entry` reads: `value` is the system's name for
     /// it, and `filled` how much of it `memory` holds already.
-    open_listing: function (path: @byte_buffer, memory: ref unknown, value: ref @bit_native, filled: ref Int) nothing else why: Error {
-
+    open_listing: function (
+        path: @byte_buffer,
+        memory: ref unknown,
+        value: ref @bit_native,
+        filled: ref Int
+    ) nothing else why: Error {
         match PLATFORM {
             .Windows => {
                 // `\\*` alone would be the whole drive.
@@ -445,7 +458,10 @@ private {
                     fail
                 }
 
-                handle: ref unknown = Windows.FindFirstFileW(ref pattern.wide(), memory as ref Windows.WIN32_FIND_DATAW)
+                handle: ref unknown = Windows.FindFirstFileW(
+                    ref pattern.wide(),
+                    memory as ref Windows.WIN32_FIND_DATAW
+                )
                 value = @ptr_to_address(handle)
                 filled = 1
 
@@ -467,7 +483,10 @@ private {
                     fail
                 }
 
-                flags: @bit32 = @bit_or_32(@bit_or_32(Linux.O_RDONLY, Linux.O_DIRECTORY), Linux.O_CLOEXEC)
+                flags: @bit32 = @bit_or_32(
+                    @bit_or_32(Linux.O_RDONLY, Linux.O_DIRECTORY),
+                    Linux.O_CLOEXEC
+                )
                 value = Linux.openat(Linux.AT_FDCWD, ref text.narrow(), flags, 0x0)
 
                 if linux_failure(value).get() -> error: Error {
@@ -496,7 +515,6 @@ private {
 
     /// The next entry of `folder`, `.` and `..` too.
     read_entry: function (folder: ref OpenFolder) entry: Optional[FoundEntry] else why: Error {
-
         entry = .None
 
         match PLATFORM {
@@ -521,8 +539,9 @@ private {
         }
     }
 
-    read_windows_entry: function (folder: ref OpenFolder) entry: Optional[FoundEntry] else why: Error {
-
+    read_windows_entry: function (
+        folder: ref OpenFolder
+    ) entry: Optional[FoundEntry] else why: Error {
         entry = .None
 
         if folder.value == Windows.INVALID_HANDLE_VALUE {
@@ -532,7 +551,6 @@ private {
         data: ref Windows.WIN32_FIND_DATAW = folder.buffer as ref Windows.WIN32_FIND_DATAW
 
         if folder.filled == 0 {
-
             if Windows.FindNextFileW(@address_to_ptr(folder.value), ref data) == Windows.FALSE {
                 code: @bit32 = Windows.GetLastError()
 
@@ -550,7 +568,12 @@ private {
         name: ref unknown = @ptr_add(folder.buffer, NAME_BUFFER_AT.data)
         units: ref @bit16 = ref @array_at(ref data.cFileName, 0x0)
 
-        length: Int = to_utf8(ref units, zero_ended_units(ref units), name as ref @bit8, NAME_BUFFER_BYTES)
+        length: Int = to_utf8(
+            ref units,
+            zero_ended_units(ref units),
+            name as ref @bit8,
+            NAME_BUFFER_BYTES
+        )
 
         entry = .Some(FoundEntry {
             name = UnsafeSlice[Byte].new(name as ref Byte, length)
@@ -558,12 +581,17 @@ private {
         })
     }
 
-    read_linux_entry: function (folder: ref OpenFolder) entry: Optional[FoundEntry] else why: Error {
-
+    read_linux_entry: function (
+        folder: ref OpenFolder
+    ) entry: Optional[FoundEntry] else why: Error {
         entry = .None
 
         if folder.position == folder.filled {
-            read: @bit_native = Linux.getdents64(@truncate(folder.value), folder.buffer, FOLDER_BUFFER_BYTES.data)
+            read: @bit_native = Linux.getdents64(
+                @truncate(folder.value),
+                folder.buffer,
+                FOLDER_BUFFER_BYTES.data
+            )
 
             if linux_failure(read).get() -> error: Error {
                 why = error
@@ -587,8 +615,11 @@ private {
 
         // Some file systems leave the kind out.
         if data.d_type == 0x0 {
-
-            if linux_status(@truncate(folder.value), name as ref @bit8, Linux.AT_SYMLINK_NOFOLLOW) -> status: Linux.Statx {
+            if linux_status(
+                @truncate(folder.value),
+                name as ref @bit8,
+                Linux.AT_SYMLINK_NOFOLLOW
+            ) -> status: Linux.Statx {
                 kind = kind_of_mode(status.stx_mode)
             }
         }
@@ -596,8 +627,9 @@ private {
         entry = .Some(FoundEntry { name = zero_ended(name), kind = kind })
     }
 
-    read_darwin_entry: function (folder: ref OpenFolder) entry: Optional[FoundEntry] else why: Error {
-
+    read_darwin_entry: function (
+        folder: ref OpenFolder
+    ) entry: Optional[FoundEntry] else why: Error {
         entry = .None
 
         // Null is the end or an error, and only `errno` says which.
@@ -623,7 +655,12 @@ private {
         if data.d_type == 0x0 {
             status: MacOs.FileStatus = empty_status()
 
-            if MacOs.fstatat(MacOs.dirfd(stream), ref name, ref status, MacOs.AT_SYMLINK_NOFOLLOW) == 0x0 {
+            if MacOs.fstatat(
+                MacOs.dirfd(stream),
+                ref name,
+                ref status,
+                MacOs.AT_SYMLINK_NOFOLLOW
+            ) == 0x0 {
                 kind = kind_of_mode(status.st_mode)
             }
         }
@@ -633,9 +670,7 @@ private {
 
     /// The text at `start`, up to the zero byte that ends it.
     zero_ended: function (start: ref unknown) text: UnsafeSlice[Byte] {
-
         count: Int = 0
-
         loop if @load_u8(start as ref @bit8, count.data) != 0x0 {
             count += 1
         }
@@ -645,7 +680,6 @@ private {
 
     /// Whether `name` is `.` or `..`, which every folder lists.
     is_dots: function (name: UnsafeSlice[Byte]) dots: Bool {
-
         count: Int = name.get_count()
         dots = false
 
@@ -659,10 +693,13 @@ private {
     /// What a Windows entry is. A reparse point is a link only by its tag:
     /// OneDrive marks ordinary files as reparse points too.
     windows_kind: function (attributes: @bit32, tag: @bit32) kind: PathKind {
-
         is_reparse: Bool = @bit_and_32(attributes, Windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0x0
 
-        if is_reparse and (tag == Windows.IO_REPARSE_TAG_SYMLINK or tag == Windows.IO_REPARSE_TAG_MOUNT_POINT) {
+        if is_reparse
+                and (
+                    tag == Windows.IO_REPARSE_TAG_SYMLINK
+                        or tag == Windows.IO_REPARSE_TAG_MOUNT_POINT
+                ) {
             kind = .Link
         } else if @bit_and_32(attributes, Windows.FILE_ATTRIBUTE_DIRECTORY) != 0x0 {
             kind = .Folder
@@ -673,11 +710,11 @@ private {
 
     /// What an entry's `d_type` says it is, on Linux and Darwin: a mode's kind,
     /// shifted down.
-    kind_of_entry: function (type: @bit8) PathKind => kind_of_mode(@truncate(@bit_shift_left_32(@extend_zero(type), MODE_KIND_SHIFT)))
+    kind_of_entry: function (type: @bit8) PathKind =>
+        kind_of_mode(@truncate(@bit_shift_left_32(@extend_zero(type), MODE_KIND_SHIFT)))
 
     /// What a mode says a path is. Linux and Darwin number these alike.
     kind_of_mode: function (mode: @bit16) kind: PathKind {
-
         bits: @bit32 = @bit_and_32(@extend_zero(mode), MODE_KIND)
 
         if bits == Linux.S_IFREG {
@@ -692,12 +729,22 @@ private {
     }
 
     windows_path_info: function (path: ref @bit16) info: PathInfo else why: Error {
-
-        share: @bit32 = @bit_or_32(@bit_or_32(Windows.FILE_SHARE_READ, Windows.FILE_SHARE_WRITE), Windows.FILE_SHARE_DELETE)
+        share: @bit32 = @bit_or_32(
+            @bit_or_32(Windows.FILE_SHARE_READ, Windows.FILE_SHARE_WRITE),
+            Windows.FILE_SHARE_DELETE
+        )
 
         // No access at all is enough to ask, so a file in use answers too. The
         // flag is what lets a folder be opened.
-        opened: ref unknown = Windows.CreateFileW(ref path, 0x0, share, null(), Windows.OPEN_EXISTING, Windows.FILE_FLAG_BACKUP_SEMANTICS, null())
+        opened: ref unknown = Windows.CreateFileW(
+            ref path,
+            0x0,
+            share,
+            null(),
+            Windows.OPEN_EXISTING,
+            Windows.FILE_FLAG_BACKUP_SEMANTICS,
+            null()
+        )
 
         if @ptr_to_address(opened) == Windows.INVALID_HANDLE_VALUE {
             why = error_of_windows(Windows.GetLastError())
@@ -718,7 +765,8 @@ private {
             nFileIndexLow = 0x0
         }
 
-        failure: Optional[Error] = windows_failure(Windows.GetFileInformationByHandle(opened, ref data))
+        failure: Optional[Error] =
+            windows_failure(Windows.GetFileInformationByHandle(opened, ref data))
         closed: @bit32 = Windows.CloseHandle(opened)
 
         if failure.get() -> error: Error {
@@ -735,8 +783,11 @@ private {
     }
 
     /// `statx` of `path` from the folder `at`.
-    linux_status: function (at: @bit32, path: ref @bit8, flags: @bit32) status: Linux.Statx else why: Error {
-
+    linux_status: function (
+        at: @bit32,
+        path: ref @bit8,
+        flags: @bit32
+    ) status: Linux.Statx else why: Error {
         mask: @bit32 = @bit_or_32(Linux.STATX_BASIC_STATS, Linux.STATX_BTIME)
 
         // 256 bytes, 8-aligned, which the kernel fills in.
@@ -753,17 +804,20 @@ private {
 
     /// A `FileStatus` for `stat` to fill in.
     empty_status: function () status: MacOs.FileStatus {
-
         // 144 bytes, 8-aligned.
         storage: @array(@bit64, 18) {}
         status = ref storage as ref unknown as ref MacOs.FileStatus
     }
 
-    wide_bits: function (high: @bit32, low: @bit32) @bit64 => @bit_or_64(@bit_shift_left_64(@extend_zero(high), 0x20), @extend_zero(low))
+    wide_bits: function (high: @bit32, low: @bit32) @bit64 =>
+        @bit_or_64(@bit_shift_left_64(@extend_zero(high), 0x20), @extend_zero(low))
 
     /// Windows counts 100-nanosecond ticks since 1601.
     windows_nanos: function (time: Windows.FILETIME) Int64 =>
-        Int64 { data = @i_mul_64(@i_sub_64(wide_bits(time.dwHighDateTime, time.dwLowDateTime), windows_epoch), 0x64) }
+        Int64 { data = @i_mul_64(
+            @i_sub_64(wide_bits(time.dwHighDateTime, time.dwLowDateTime), windows_epoch),
+            0x64
+        ) }
 
     unix_nanos: function (seconds: @bit64, nanos: @bit64) Int64 =>
         Int64 { data = @i_add_64(@i_mul_64(seconds, NANOS_PER_SECOND), nanos) }

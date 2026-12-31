@@ -5,6 +5,7 @@
 /// 1 when the system answered a question only it can.
 probe: function () answered: @bit8 {
     answered = 0x0
+
     match @builtin.Target.os {
         .Windows => {
             if Windows.IsDebuggerPresent() == 0x0 or Windows.IsDebuggerPresent() == 0x1 {

@@ -75,6 +75,7 @@ Cell: structure {
                 value += 1
             }
         }
+
         spare: ref Int = ref self.spare
         spare += 10
     }
@@ -92,11 +93,13 @@ program: function () nothing {
         sum = 0
         writes = 0
     }
+
     i: Int = 0
     loop if i < 4 {
         mapping.write(i)
         i += 1
     }
+
     add_twice(ref mapping, 10)
     print($"{mapping.get_writes()} ")
     upload.unmap(mapping)
@@ -123,6 +126,7 @@ program: function () nothing {
     }
     cell.bump()
     cell.spare_ref() += 5
+
     match cell.slot {
         .Full -> value: Int {
             print_line($"{value} {cell.spare}")

@@ -35,6 +35,7 @@ program: function () nothing {
         moved: Leaf = @read(ref second)
         print("|")
     }
+
     get_default_allocator().unsafe_deallocate[Leaf](slots)
     print("\n")
 }

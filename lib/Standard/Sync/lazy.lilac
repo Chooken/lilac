@@ -15,7 +15,6 @@ using Standard
 /// same `Lazy` (Debug builds panic). If it panics in a
 /// `Threads.ContainedThread`, the `Lazy` is broken, and asking it panics.
 Lazy[T]: structure {
-
     private {
         make: ref function () T
         raw: RawMutex
@@ -42,14 +41,17 @@ Lazy[T]: structure {
     value: function (self: readonly Lazy[T]) value: readonly T {
         if not self.is_made() {
             self.raw.lock()
+
             if not self.is_made() {
                 // The lock is held, and nobody reads `made` before `done`.
                 cell: ref Lazy[T] = ref self as ref unknown as ref Lazy[T]
                 cell.made = .Some(self.make())
                 @atomic_store_release_32(ref cell.done, 0x1)
             }
+
             self.raw.unlock()
         }
+
         if self.made.read() -> made: readonly T {
             value = ref made
         } else {

@@ -118,6 +118,7 @@ test "a negative literal takes the other operand's type" {
     x: Float32 = 2.0
     n: Int = -5
     small: Int8 = 5
+
     Testing.expect(x * -0.5 == -1.0 and -20.0 + x == -18.0 and x - -1.5 == 3.5)
     Testing.expect(n < -4 and -6 < n and -1 - n == 4 and n * -2 == 10)
     Testing.expect(small + -100 == -95)

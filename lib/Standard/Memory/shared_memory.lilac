@@ -2,7 +2,6 @@ using Standard.Sync as Sync
 using Standard.Heap as Heap
 
 SharedMemory[T]: structure {
-
     private {
         ptr: unsafe ref SharedHeader[T]
     }
@@ -12,15 +11,14 @@ SharedMemory[T]: structure {
     }
 
     new_using: function (count: Int, allocator: Heap.Allocator) result: SharedMemory[T] {
-
         header_size: Int = align_up(
-            @size_of(SharedHeader[T]), 
+            @size_of(SharedHeader[T]),
             @align_of(T)
         )
 
         result = SharedMemory[T] {
             ptr = allocator.allocate_raw(
-                header_size, 
+                header_size,
                 @align_of(T)
             ) as ref SharedHeader[T]
         }
@@ -30,7 +28,7 @@ SharedMemory[T]: structure {
             weak_references = Sync.AtomicInt.new(1)
             allocator = allocator
             data = UnsafeSlice[T].new(
-                @ptr_add(result.ptr as ref unknown, header_size) as ref T, 
+                @ptr_add(result.ptr as ref unknown, header_size) as ref T,
                 count
             )
         } as ref SharedHeader[T]
@@ -40,23 +38,24 @@ SharedMemory[T]: structure {
         slice = self.ptr.data
     }
 
-    get_reference_count: function (self: readonly SharedMemory[T]) Int => self.ptr.strong_references.get()
+    get_reference_count: function (self: readonly SharedMemory[T]) Int =>
+        self.ptr.strong_references.get()
 
-    has_single_owner: function (self: readonly SharedMemory[T]) Bool => self.ptr.strong_references.get() == 1
+    has_single_owner: function (self: readonly SharedMemory[T]) Bool =>
+        self.ptr.strong_references.get() == 1
 
     resize: function (self, new_size: Int) nothing {
-
         header_size: Int = align_up(
-            @size_of(SharedHeader[T]), 
+            @size_of(SharedHeader[T]),
             @align_of(T)
         )
 
         allocator: Heap.Allocator = self.ptr.allocator
 
         self.ptr = allocator.reallocate_raw(
-            self.ptr as ref unknown, 
-            header_size + self.ptr.data.get_count(), 
-            new_size, 
+            self.ptr as ref unknown,
+            header_size + self.ptr.data.get_count(),
+            new_size,
             @align_of(T)
         )
     }
@@ -73,6 +72,7 @@ SharedMemory[T]: structure {
 
     @on_drop: function (self) nothing {
         value: Int = self.ptr.strong_references.decrement()
+
         if value == 1 {
             release[T](self.ptr)
         }
@@ -80,15 +80,14 @@ SharedMemory[T]: structure {
 }
 
 WeakMemory[T]: structure {
-
     private {
         ptr: unsafe ref SharedHeader[T]
     }
 
     to_shared: function (self) shared: SharedMemory[T] else nothing {
         count: Int = self.ptr.strong_references.get()
-        loop {
 
+        loop {
             if count == 0 {
                 fail
             }
@@ -113,7 +112,6 @@ WeakMemory[T]: structure {
 }
 
 private {
-
     SharedHeader[T]: structure {
         strong_references: Sync.AtomicInt
         weak_references: Sync.AtomicInt
@@ -123,6 +121,7 @@ private {
 
     release[T]: function (shared_data: ref SharedHeader[T]) nothing {
         value: Int = shared_data.weak_references.decrement()
+
         if value == 1 {
             allocator: Heap.Allocator = shared_data.allocator
             allocator.unsafe_free[SharedHeader[T]](shared_data)

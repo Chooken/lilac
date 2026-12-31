@@ -176,7 +176,13 @@ private {
             self.begin_items(.Keys, self.expected, count, end)
         }
 
-        begin_items: function (self, kind: CodeLevelKind, type: TypeName, count: Int, end: String) nothing {
+        begin_items: function (
+            self,
+            kind: CodeLevelKind,
+            type: TypeName,
+            count: Int,
+            end: String
+        ) nothing {
             if count == 0 {
                 self.code.add($"{type}.new()")
                 self.push(kind, type, end)
@@ -291,13 +297,14 @@ private {
 
         of: function (text: readonly String) Quoted => Quoted { text = ref text, quote = '"' }
 
-        of_scalar: function (text: readonly String) Quoted => Quoted { text = ref text, quote = '\'' }
+        of_scalar: function (text: readonly String) Quoted =>
+            Quoted { text = ref text, quote = '\'' }
 
         @format: function (self: readonly Quoted, out: ref Formatter) nothing {
             quote: Scalar = self.quote
             out.write($"{quote}")
-            scalars: StringScalarView = self.text.scalars()
 
+            scalars: StringScalarView = self.text.scalars()
             loop if scalars.next() -> scalar: Scalar {
                 if scalar == quote or scalar == '\\' {
                     out.write($"\\{scalar}")
@@ -320,7 +327,9 @@ private {
 
     // Whether `scalar` shows as itself on a line of code.
     is_seen: function (scalar: Scalar) Bool =>
-        Unicode.scalar_width(scalar.value()) > 0 and scalar.value() != 0xA0 and scalar.value() != 0x2028
+        Unicode.scalar_width(scalar.value()) > 0
+        and scalar.value() != 0xA0
+        and scalar.value() != 0x2028
 
     code_saver: SaverTable[CodeSaving] {
         begin = ref CodeSaving.begin

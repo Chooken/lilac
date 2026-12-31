@@ -23,6 +23,7 @@ test "a null C string is empty" {
 /// The position `count` characters in.
 at: function (text: ref String, count: Int) index: StringIndex {
     index = text.start_index()
+
     step: Int = 0
     loop if step < count {
         index = text.index_after(index)

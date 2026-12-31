@@ -79,6 +79,7 @@ private {
 
     big_from_u64: function (value: @bit64) out: Big {
         out = Big { len = 0x0, limbs = @array(@bit64, 64) {} }
+
         if value != 0x0 {
             slot: ref @bit64 = ref @array_at(ref out.limbs, 0x0)
             slot = value
@@ -88,8 +89,12 @@ private {
 
     big_trim: function (b: ref Big) nothing {
         loop {
-            if b.len == 0x0 { break }
+            if b.len == 0x0 {
+                break
+            }
+
             top: @bit_native = @i_sub_native(b.len, 0x1)
+
             if @array_at(ref b.limbs, top) == 0x0 {
                 b.len = top
             } else {
@@ -103,6 +108,7 @@ private {
             bits = 0
             return
         }
+
         top_idx: @bit_native = @i_sub_native(b.len, 0x1)
         top: @bit64 = @array_at(ref b.limbs, top_idx)
         top_bits: Int32 = 64 - (@bit_leading_zeros_64(top) as Uint64).to_int32_wrapping()
@@ -114,33 +120,46 @@ private {
             order = .Less
             return
         }
+
         if @i_greater_than_u_native(a.len, b.len) {
             order = .Greater
             return
         }
+
         idx: @bit_native = a.len
+
         loop {
-            if idx == 0x0 { break }
+            if idx == 0x0 {
+                break
+            }
+
             idx = @i_sub_native(idx, 0x1)
             la: @bit64 = @array_at(ref a.limbs, idx)
             lb: @bit64 = @array_at(ref b.limbs, idx)
+
             if @i_less_than_u_64(la, lb) {
                 order = .Less
                 return
             }
+
             if @i_greater_than_u_64(la, lb) {
                 order = .Greater
                 return
             }
         }
+
         order = .Equal
     }
 
     big_add_small: function (b: ref Big, addend: @bit64) nothing {
         carry: @bit64 = addend
         idx: @bit_native = 0x0
+
         loop {
-            if carry == 0x0 or idx == b.len { break }
+            if carry == 0x0 or idx == b.len {
+                break
+            }
+
             slot: ref @bit64 = ref @array_at(ref b.limbs, idx)
             cur: @bit64 = slot
             over: @bit8 = @i_add_overflows_u_64(cur, carry)
@@ -148,6 +167,7 @@ private {
             carry = if over then 0x1 else 0x0
             idx = @i_add_native(idx, 0x1)
         }
+
         if carry != 0x0 {
             slot: ref @bit64 = ref @array_at(ref b.limbs, b.len)
             slot = carry
@@ -156,109 +176,168 @@ private {
     }
 
     big_mul_small: function (b: ref Big, factor: @bit64) nothing {
-        if b.len == 0x0 or factor == 0x1 { return }
+        if b.len == 0x0 or factor == 0x1 {
+            return
+        }
+
         if factor == 0x0 {
             b.len = 0x0
             return
         }
+
         carry: @bit64 = 0x0
         idx: @bit_native = 0x0
+
         loop {
-            if idx == b.len { break }
+            if idx == b.len {
+                break
+            }
+
             slot: ref @bit64 = ref @array_at(ref b.limbs, idx)
             cur: @bit64 = slot
             lo1: @bit64 = @i_mul_64(cur, factor)
             hi1: @bit64 = @i_multiply_high_u_64(cur, factor)
             lo2: @bit64 = @i_add_64(lo1, carry)
             over: @bit64 = if @i_add_overflows_u_64(lo1, carry) then 0x1 else 0x0
+
             slot = lo2
             carry = @i_add_64(hi1, over)
             idx = @i_add_native(idx, 0x1)
         }
+
         if carry != 0x0 {
             slot: ref @bit64 = ref @array_at(ref b.limbs, b.len)
             slot = carry
             b.len = @i_add_native(b.len, 0x1)
         }
+
         big_trim(ref b)
     }
 
     big_mul_pow10: function (b: ref Big, exponent: Int32) nothing {
         rem: Int32 = exponent
+
         loop {
-            if rem < 19 { break }
+            if rem < 19 {
+                break
+            }
+
             big_mul_small(ref b, 0x8AC7230489E80000)
             rem = rem - 19
         }
+
         loop {
-            if rem <= 0 { break }
+            if rem <= 0 {
+                break
+            }
+
             big_mul_small(ref b, 0xA)
             rem = rem - 1
         }
     }
 
     big_shl: function (b: ref Big, bits: Int32) nothing {
-        if b.len == 0x0 or bits <= 0 { return }
+        if b.len == 0x0 or bits <= 0 {
+            return
+        }
+
         whole: @bit_native = ((bits / 64) as Int).to_uint_wrapping() as @bit_native
         part: @bit64 = ((bits % 64) as Int64).to_uint64_wrapping() as @bit64
         old_len: @bit_native = b.len
+
         if part == 0x0 {
             idx: @bit_native = old_len
+
             loop {
-                if idx == 0x0 { break }
+                if idx == 0x0 {
+                    break
+                }
+
                 idx = @i_sub_native(idx, 0x1)
                 val: @bit64 = @array_at(ref b.limbs, idx)
                 @write(ref @array_at(ref b.limbs, @i_add_native(idx, whole)), val)
             }
+
             z: @bit_native = 0x0
+
             loop {
-                if z == whole { break }
+                if z == whole {
+                    break
+                }
+
                 @write(ref @array_at(ref b.limbs, z), 0x0)
                 z = @i_add_native(z, 0x1)
             }
+
             b.len = @i_add_native(old_len, whole)
             return
         }
+
         inv: @bit64 = @i_sub_64(0x40, part)
-        high: @bit64 = @bit_shift_right_u_64(@array_at(ref b.limbs, @i_sub_native(old_len, 0x1)), inv)
+        high: @bit64 = @bit_shift_right_u_64(
+            @array_at(ref b.limbs, @i_sub_native(old_len, 0x1)),
+            inv
+        )
         idx: @bit_native = old_len
+
         loop {
-            if idx == 0x0 { break }
+            if idx == 0x0 {
+                break
+            }
+
             idx = @i_sub_native(idx, 0x1)
             cur: @bit64 = @array_at(ref b.limbs, idx)
-            low_part: @bit64 = if idx == 0x0 then 0x0 else @bit_shift_right_u_64(@array_at(ref b.limbs, @i_sub_native(idx, 0x1)), inv)
+            low_part: @bit64 =
+                if idx == 0x0 then 0x0
+                else @bit_shift_right_u_64(@array_at(ref b.limbs, @i_sub_native(idx, 0x1)), inv)
             dst: ref @bit64 = ref @array_at(ref b.limbs, @i_add_native(idx, whole))
             dst = @bit_or_64(@bit_shift_left_64(cur, part), low_part)
         }
+
         z: @bit_native = 0x0
+
         loop {
-            if z == whole { break }
+            if z == whole {
+                break
+            }
+
             dst: ref @bit64 = ref @array_at(ref b.limbs, z)
             dst = 0x0
             z = @i_add_native(z, 0x1)
         }
+
         new_len: @bit_native = @i_add_native(old_len, whole)
+
         if high != 0x0 {
             top_slot: ref @bit64 = ref @array_at(ref b.limbs, new_len)
             top_slot = high
             new_len = @i_add_native(new_len, 0x1)
         }
+
         b.len = new_len
         big_trim(ref b)
     }
 
     big_shl_one: function (b: ref Big) nothing {
-        if b.len == 0x0 { return }
+        if b.len == 0x0 {
+            return
+        }
+
         carry: @bit64 = 0x0
         idx: @bit_native = 0x0
+
         loop {
-            if idx == b.len { break }
+            if idx == b.len {
+                break
+            }
+
             slot: ref @bit64 = ref @array_at(ref b.limbs, idx)
             cur: @bit64 = slot
             slot = @bit_or_64(@bit_shift_left_64(cur, 0x1), carry)
             carry = @bit_shift_right_u_64(cur, 0x3F)
             idx = @i_add_native(idx, 0x1)
         }
+
         if carry != 0x0 {
             top: ref @bit64 = ref @array_at(ref b.limbs, b.len)
             top = carry
@@ -267,56 +346,78 @@ private {
     }
 
     big_shr_one: function (b: ref Big) nothing {
-        if b.len == 0x0 { return }
+        if b.len == 0x0 {
+            return
+        }
+
         carry: @bit64 = 0x0
         idx: @bit_native = b.len
+
         loop {
-            if idx == 0x0 { break }
+            if idx == 0x0 {
+                break
+            }
+
             idx = @i_sub_native(idx, 0x1)
             slot: ref @bit64 = ref @array_at(ref b.limbs, idx)
             cur: @bit64 = slot
             slot = @bit_or_64(@bit_shift_right_u_64(cur, 0x1), @bit_shift_left_64(carry, 0x3F))
             carry = @bit_and_64(cur, 0x1)
         }
+
         big_trim(ref b)
     }
 
     big_sub_assign: function (a: ref Big, b: ref Big) nothing {
         borrow: @bit8 = 0x0
         idx: @bit_native = 0x0
+
         loop {
-            if idx == a.len { break }
+            if idx == a.len {
+                break
+            }
+
             la: @bit64 = @array_at(ref a.limbs, idx)
-            lb: @bit64 = if @i_less_than_u_native(idx, b.len) then @array_at(ref b.limbs, idx) else 0x0
+            lb: @bit64 =
+                if @i_less_than_u_native(idx, b.len) then @array_at(ref b.limbs, idx)
+                else 0x0
             d1: @bit64 = @i_sub_64(la, lb)
             u1: @bit8 = @i_sub_overflows_u_64(la, lb)
             bbit: @bit64 = if borrow then 0x1 else 0x0
             d2: @bit64 = @i_sub_64(d1, bbit)
             u2: @bit8 = @i_sub_overflows_u_64(d1, bbit)
             slot: ref @bit64 = ref @array_at(ref a.limbs, idx)
+
             slot = d2
             borrow = u1 or u2
             idx = @i_add_native(idx, 0x1)
         }
+
         big_trim(ref a)
     }
 
     big_div_rem_10: function (b: ref Big) rem: @bit64 {
         rem = 0x0
         idx: @bit_native = b.len
+
         loop {
-            if idx == 0x0 { break }
+            if idx == 0x0 {
+                break
+            }
+
             idx = @i_sub_native(idx, 0x1)
             cur: @bit64 = @array_at(ref b.limbs, idx)
             hi: @bit64 = @bit_or_64(@bit_shift_left_64(rem, 0x20), @bit_shift_right_u_64(cur, 0x20))
             q_hi: @bit64 = @i_div_u_64(hi, 0xA)
             rem = @i_mod_u_64(hi, 0xA)
+
             lo: @bit64 = @bit_or_64(@bit_shift_left_64(rem, 0x20), @bit_and_64(cur, 0xFFFFFFFF))
             q_lo: @bit64 = @i_div_u_64(lo, 0xA)
             rem = @i_mod_u_64(lo, 0xA)
             slot: ref @bit64 = ref @array_at(ref b.limbs, idx)
             slot = @bit_or_64(@bit_shift_left_64(q_hi, 0x20), q_lo)
         }
+
         big_trim(ref b)
     }
 
@@ -325,50 +426,83 @@ private {
             out.write_bytes("0")
             return
         }
+
         work: Big = value
         buf: @array(@bit8, 512) {}
         first: ref @bit8 = ref @array_at(ref buf, 0x0)
         pos: @bit_native = 0x200
+
         loop {
-            if work.len == 0x0 { break }
+            if work.len == 0x0 {
+                break
+            }
+
             d: @bit8 = @truncate(big_div_rem_10(ref work))
             pos = @i_sub_native(pos, 0x1)
             @store_u8(ref first, pos, @i_add_8(0x30, d))
         }
+
         at: ref @bit8 = @ptr_add(ref first as ref unknown, pos) as ref @bit8
         out.write_bytes(@byte_buffer_from(ref at, @i_sub_native(0x200, pos)))
     }
 
     // Writes `count` copies of the digit `d` (0 to 9), 32 at a time.
     write_repeated: function (out: ref Formatter, d: @bit8, count: Int64) nothing {
-        if count <= 0 { return }
+        if count <= 0 {
+            return
+        }
+
         chunk: @array(@bit8, 32) {}
         first: ref @bit8 = ref @array_at(ref chunk, 0x0)
         idx: @bit_native = 0x0
+
         loop {
-            if idx == 0x20 { break }
+            if idx == 0x20 {
+                break
+            }
+
             @store_u8(ref first, idx, @i_add_8(0x30, d))
             idx = @i_add_native(idx, 0x1)
         }
+
         left: Int64 = count
+
         loop {
-            if left <= 0 { break }
+            if left <= 0 {
+                break
+            }
+
             n: Int64 = left.min(32)
-            out.write_bytes(@byte_buffer_from(ref first, (n.to_int32_wrapping() as Int) as @bit_native))
+            out.write_bytes(@byte_buffer_from(
+                ref first,
+                (n.to_int32_wrapping() as Int) as @bit_native
+            ))
             left = left - n
         }
     }
 
     // Writes `count` copies of the digit `d` as the digits at positions
     // `at`, `at + 1`, ..., with the decimal point before position `point`.
-    write_digit_run: function (out: ref Formatter, d: @bit8, count: Int64, at: Int64, point: Int64) nothing {
-        if count <= 0 { return }
+    write_digit_run: function (
+        out: ref Formatter,
+        d: @bit8,
+        count: Int64,
+        at: Int64,
+        point: Int64
+    ) nothing {
+        if count <= 0 {
+            return
+        }
+
         if at < point and at + count > point {
             write_repeated(ref out, d, point - at)
             out.write_bytes(".")
             write_repeated(ref out, d, at + count - point)
         } else {
-            if at == point { out.write_bytes(".") }
+            if at == point {
+                out.write_bytes(".")
+            }
+
             write_repeated(ref out, d, count)
         }
     }
@@ -376,30 +510,61 @@ private {
     // Writes the digit `pending` waiting at position `at` and the `nines`
     // 9s after it, or, when `carry`, the digit plus one and `nines` 0s.
     // Position -1 is `whole`, the integer part of a fixed format.
-    write_pending: function (out: ref Formatter, whole: @bit64, pending: @bit8, at: Int64, nines: Int64, carry: @bit8, point: Int64) nothing {
+    write_pending: function (
+        out: ref Formatter,
+        whole: @bit64,
+        pending: @bit8,
+        at: Int64,
+        nines: Int64,
+        carry: @bit8,
+        point: Int64
+    ) nothing {
         bump: @bit8 = if carry then 0x1 else 0x0
+
         if at < 0 {
             write_unsigned(ref out, @i_add_64(whole, @extend_zero(bump)), 0xA)
         } else {
             write_digit_run(ref out, @i_add_8(pending, bump), 1, at, point)
         }
+
         write_digit_run(ref out, if carry then 0x0 else 0x9, nines, at + 1, point)
     }
 
-    decode_float_bits: function (raw: @bit64, width: @bit32) (sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, lowest_e: Int32, mant_bits: Int32) {
+    decode_float_bits: function (raw: @bit64, width: @bit32) (
+        sign: @bit8,
+        is_inf: @bit8,
+        is_nan: @bit8,
+        is_zero: @bit8,
+        f: @bit64,
+        e: Int32,
+        lowest_e: Int32,
+        mant_bits: Int32
+    ) {
         prec: Int32 = if width == 16 then 11 else if width == 32 then 24 else 53
         mant_bits = prec - 1
         exp_bits: Int32 = (width as Uint32).to_int32_wrapping() - prec
         bias: Int32 = @bit_shift_left_32(0x1, (exp_bits - 1) as @bit32) as Int32 - 1
         exp_mask: @bit64 = @i_sub_64(@bit_shift_left_64(0x1, (exp_bits as Int64) as @bit64), 0x1)
         mant_mask: @bit64 = @i_sub_64(@bit_shift_left_64(0x1, (mant_bits as Int64) as @bit64), 0x1)
-        sign = if @bit_and_64(@bit_shift_right_u_64(raw, @i_sub_64(@extend_zero(width), 0x1)), 0x1) != 0x0 then 0x1 else 0x0
-        biased: @bit64 = @bit_and_64(@bit_shift_right_u_64(raw, (mant_bits as Int64) as @bit64), exp_mask)
+
+        sign =
+            if @bit_and_64(
+                @bit_shift_right_u_64(raw, @i_sub_64(@extend_zero(width), 0x1)),
+                0x1
+            ) != 0x0
+                then 0x1
+            else 0x0
+
+        biased: @bit64 = @bit_and_64(
+            @bit_shift_right_u_64(raw, (mant_bits as Int64) as @bit64),
+            exp_mask
+        )
         frac: @bit64 = @bit_and_64(raw, mant_mask)
         is_inf = biased == exp_mask and frac == 0x0
         is_nan = biased == exp_mask and frac != 0x0
         is_zero = biased == 0x0 and frac == 0x0
         lowest_e = 1 - bias - mant_bits
+
         if biased == 0x0 {
             f = frac
             e = lowest_e
@@ -410,17 +575,31 @@ private {
     }
 
     write_float_shortest: function (out: ref Formatter, raw: @bit64, width: @bit32) nothing {
-        sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, lowest_e: Int32, mant_bits: Int32 = decode_float_bits(raw, width)
+        sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, lowest_e: Int32, mant_bits: Int32 =
+            decode_float_bits(raw, width)
+
         if is_nan {
             out.write_bytes("nan")
             return
         }
+
         if is_inf {
-            if sign { out.write_bytes("-inf") } else { out.write_bytes("inf") }
+            if sign {
+                out.write_bytes("-inf")
+            } else {
+                out.write_bytes("inf")
+            }
+
             return
         }
+
         if is_zero {
-            if sign { out.write_bytes("-0") } else { out.write_bytes("0") }
+            if sign {
+                out.write_bytes("-0")
+            } else {
+                out.write_bytes("0")
+            }
+
             return
         }
 
@@ -430,26 +609,48 @@ private {
         write_shortest_decimal(ref out, sign, digits, power)
     }
 
-    write_float_scientific: function (out: ref Formatter, raw: @bit64, width: @bit32, precision: @bit32) nothing {
-        sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, _le: Int32, _mb: Int32 = decode_float_bits(raw, width)
+    write_float_scientific: function (
+        out: ref Formatter,
+        raw: @bit64,
+        width: @bit32,
+        precision: @bit32
+    ) nothing {
+        sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, _le: Int32, _mb: Int32 =
+            decode_float_bits(raw, width)
+
         if is_nan {
             out.write_bytes("nan")
             return
         }
+
         if is_inf {
-            if sign { out.write_bytes("-inf") } else { out.write_bytes("inf") }
+            if sign {
+                out.write_bytes("-inf")
+            } else {
+                out.write_bytes("inf")
+            }
+
             return
         }
+
         if is_zero {
-            if sign { out.write_bytes("-") }
+            if sign {
+                out.write_bytes("-")
+            }
+
             out.write_bytes("0")
             write_digit_run(ref out, 0x0, (precision as Uint32) as Int64, 1, 1)
             out.write_bytes("e0")
             return
         }
+
         if not write_scientific_quickly(ref out, sign, f, e, precision) {
             @unlikely()
-            if sign { out.write_bytes("-") }
+
+            if sign {
+                out.write_bytes("-")
+            }
+
             write_scientific_exactly(ref out, f, e, (precision as Uint32) as Int64)
         }
     }
@@ -462,22 +663,37 @@ private {
     // expansion is finite: once the remainder is zero every later digit is
     // 0, so any precision is exact.
 
-    write_scientific_exactly: function (out: ref Formatter, f: @bit64, e: Int32, prec: Int64) nothing {
+    write_scientific_exactly: function (
+        out: ref Formatter,
+        f: @bit64,
+        e: Int32,
+        prec: Int64
+    ) nothing {
         r: Big = big_from_u64(f)
-        if e > 0 { big_shl(ref r, e) }
+
+        if e > 0 {
+            big_shl(ref r, e)
+        }
+
         s: Big = big_from_u64(0x1)
-        if e < 0 { big_shl(ref s, -e) }
+
+        if e < 0 {
+            big_shl(ref s, -e)
+        }
 
         f_bits: Int32 = 64 - (@bit_leading_zeros_64(f) as Uint64).to_int32_wrapping()
         bit_len: Int32 = e + f_bits
         k: Int32 = ((bit_len - 1) * 30103).div_floor(100000)
+
         if k >= 0 {
             big_mul_pow10(ref s, k)
         } else {
             big_mul_pow10(ref r, -k)
         }
+
         s10: Big = s
         big_mul_small(ref s10, 0xA)
+
         if big_cmp(ref r, ref s10) != .Less {
             s = s10
             k = k + 1
@@ -492,14 +708,23 @@ private {
         pending_at: Int64 = 0
         nines: Int64 = 0
         made: Int64 = 0
+
         loop {
-            if made == total or r.len == 0x0 { break }
+            if made == total or r.len == 0x0 {
+                break
+            }
+
             d: @bit8 = 0x0
+
             loop {
-                if big_cmp(ref r, ref s) == .Less { break }
+                if big_cmp(ref r, ref s) == .Less {
+                    break
+                }
+
                 big_sub_assign(ref r, ref s)
                 d = @i_add_8(d, 0x1)
             }
+
             if made == 0 {
                 pending = d
             } else if d == 0x9 {
@@ -510,7 +735,9 @@ private {
                 pending_at = made
                 nines = 0
             }
+
             made = made + 1
+
             if made < total {
                 big_mul_small(ref r, 0xA)
             }
@@ -521,6 +748,7 @@ private {
         cmp_mid: Ordering = big_cmp(ref twice_r, ref s)
         last_odd: @bit8 = nines > 0 or @bit_and_8(pending, 0x1) == 0x1
         carry: @bit8 = cmp_mid == .Greater or (cmp_mid == .Equal and last_odd)
+
         if carry and pending == 0x9 {
             // Every digit was a 9: 9.99... rounds to 1.00... at the next power.
             write_digit_run(ref out, 0x1, 1, 0, 1)
@@ -529,30 +757,53 @@ private {
         } else {
             write_pending(ref out, 0x0, pending, pending_at, nines, carry, 1)
         }
+
         write_digit_run(ref out, 0x0, total - made, made, 1)
         out.write_bytes("e")
         write_signed(ref out, (k as Int64) as @bit64)
     }
 
-    write_float_fixed: function (out: ref Formatter, raw: @bit64, width: @bit32, precision: @bit32) nothing {
-        sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, _le: Int32, _mb: Int32 = decode_float_bits(raw, width)
+    write_float_fixed: function (
+        out: ref Formatter,
+        raw: @bit64,
+        width: @bit32,
+        precision: @bit32
+    ) nothing {
+        sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, _le: Int32, _mb: Int32 =
+            decode_float_bits(raw, width)
+
         if is_nan {
             out.write_bytes("nan")
             return
         }
+
         if is_inf {
-            if sign { out.write_bytes("-inf") } else { out.write_bytes("inf") }
+            if sign {
+                out.write_bytes("-inf")
+            } else {
+                out.write_bytes("inf")
+            }
+
             return
         }
+
         if is_zero {
-            if sign { out.write_bytes("-") }
+            if sign {
+                out.write_bytes("-")
+            }
+
             out.write_bytes("0")
             write_digit_run(ref out, 0x0, (precision as Uint32) as Int64, 0, 0)
             return
         }
+
         if not write_fixed_quickly(ref out, sign, f, e, precision) {
             @unlikely()
-            if sign { out.write_bytes("-") }
+
+            if sign {
+                out.write_bytes("-")
+            }
+
             write_fixed_exactly(ref out, f, e, (precision as Uint32) as Int64)
         }
     }
@@ -567,8 +818,12 @@ private {
         }
 
         shift: Int32 = -e
-        whole_u64: @bit64 = if shift >= 64 then 0x0 else @bit_shift_right_u_64(f, (shift as Int64) as @bit64)
-        frac_bits: @bit64 = if shift >= 64 then f else @i_sub_64(f, @bit_shift_left_64(whole_u64, (shift as Int64) as @bit64))
+        whole_u64: @bit64 =
+            if shift >= 64 then 0x0
+            else @bit_shift_right_u_64(f, (shift as Int64) as @bit64)
+        frac_bits: @bit64 =
+            if shift >= 64 then f
+            else @i_sub_64(f, @bit_shift_left_64(whole_u64, (shift as Int64) as @bit64))
         rem: Big = big_from_u64(frac_bits)
         den: Big = big_from_u64(0x1)
         big_shl(ref den, shift)
@@ -579,15 +834,24 @@ private {
         pending_at: Int64 = -1
         nines: Int64 = 0
         made: Int64 = 0
+
         loop {
-            if made == prec or rem.len == 0x0 { break }
+            if made == prec or rem.len == 0x0 {
+                break
+            }
+
             big_mul_small(ref rem, 0xA)
             d: @bit8 = 0x0
+
             loop {
-                if big_cmp(ref rem, ref den) == .Less { break }
+                if big_cmp(ref rem, ref den) == .Less {
+                    break
+                }
+
                 big_sub_assign(ref rem, ref den)
                 d = @i_add_8(d, 0x1)
             }
+
             if d == 0x9 {
                 nines = nines + 1
             } else {
@@ -596,44 +860,60 @@ private {
                 pending_at = made
                 nines = 0
             }
+
             made = made + 1
         }
 
         twice_rem: Big = rem
         big_shl_one(ref twice_rem)
         cmp_mid: Ordering = big_cmp(ref twice_rem, ref den)
-        pending_odd: @bit8 = if pending_at < 0 then @bit_and_64(whole_u64, 0x1) == 0x1 else @bit_and_8(pending, 0x1) == 0x1
+        pending_odd: @bit8 =
+            if pending_at < 0 then @bit_and_64(whole_u64, 0x1) == 0x1
+            else @bit_and_8(pending, 0x1) == 0x1
         last_odd: @bit8 = nines > 0 or pending_odd
         carry: @bit8 = cmp_mid == .Greater or (cmp_mid == .Equal and last_odd)
+
         write_pending(ref out, whole_u64, pending, pending_at, nines, carry, 0)
         write_digit_run(ref out, 0x0, prec - made, made, 0)
     }
 
     // ---- Number parsing ---------------------------------------------------
 
-    parse_int_raw: function (text: @byte_buffer, allow_neg: @bit8, min_mag: @bit64, max: @bit64) (value: @bit64, negative: @bit8) else error: ParseError {
+    parse_int_raw: function (
+        text: @byte_buffer,
+        allow_neg: @bit8,
+        min_mag: @bit64,
+        max: @bit64
+    ) (value: @bit64, negative: @bit8) else error: ParseError {
         len: @bit_native = @byte_buffer_len(text)
+
         if len == 0x0 {
             error = .Empty
             fail
         }
+
         ptr: ref @bit8 = ref @byte_buffer_ptr(text)
         at: @bit_native = 0x0
         negative = 0x0
         first_ch: @bit8 = @load_u8(ref ptr, 0x0)
+
         if first_ch == 0x2D {
             negative = 0x1
             at = 0x1
         } else if first_ch == 0x2B {
             at = 0x1
         }
+
         if at == len {
             error = .InvalidDigit
             fail
         }
+
         base: @bit64 = 0xA
+
         if @i_less_than_u_native(@i_add_native(at, 0x1), len) and @load_u8(ref ptr, at) == 0x30 {
             prefix: @bit8 = @load_u8(ref ptr, @i_add_native(at, 0x1))
+
             if prefix == 0x78 or prefix == 0x58 {
                 base = 0x10
                 at = @i_add_native(at, 0x2)
@@ -642,111 +922,172 @@ private {
                 at = @i_add_native(at, 0x2)
             }
         }
+
         if at == len {
             error = .InvalidDigit
             fail
         }
+
         acc: @bit64 = 0x0
         saw_digit: @bit8 = 0x0
         overflowed: @bit8 = 0x0
+
         loop {
-            if at == len { break }
+            if at == len {
+                break
+            }
+
             ch: @bit8 = @load_u8(ref ptr, at)
+
             if ch == 0x5F {
                 if not saw_digit or @i_add_native(at, 0x1) == len {
                     error = .InvalidDigit
                     fail
                 }
+
                 at = @i_add_native(at, 0x1)
                 continue
             }
+
             digit: @bit64 = 0xFF
+
             if @i_greater_than_or_equal_u_8(ch, 0x30) and @i_less_than_or_equal_u_8(ch, 0x39) {
                 digit = @extend_zero(@i_sub_8(ch, 0x30))
-            } else if @i_greater_than_or_equal_u_8(ch, 0x61) and @i_less_than_or_equal_u_8(ch, 0x66) {
+            } else if @i_greater_than_or_equal_u_8(ch, 0x61) and @i_less_than_or_equal_u_8(
+                ch,
+                0x66
+            ) {
                 digit = @extend_zero(@i_add_8(@i_sub_8(ch, 0x61), 0xA))
-            } else if @i_greater_than_or_equal_u_8(ch, 0x41) and @i_less_than_or_equal_u_8(ch, 0x46) {
+            } else if @i_greater_than_or_equal_u_8(ch, 0x41) and @i_less_than_or_equal_u_8(
+                ch,
+                0x46
+            ) {
                 digit = @extend_zero(@i_add_8(@i_sub_8(ch, 0x41), 0xA))
             }
+
             if @i_greater_than_or_equal_u_64(digit, base) {
                 error = .InvalidDigit
                 fail
             }
+
             saw_digit = 0x1
-            if @i_mul_overflows_u_64(acc, base) { overflowed = 0x1 }
+
+            if @i_mul_overflows_u_64(acc, base) {
+                overflowed = 0x1
+            }
+
             prod: @bit64 = @i_mul_64(acc, base)
-            if @i_add_overflows_u_64(prod, digit) { overflowed = 0x1 }
+
+            if @i_add_overflows_u_64(prod, digit) {
+                overflowed = 0x1
+            }
+
             acc = @i_add_64(prod, digit)
             at = @i_add_native(at, 0x1)
         }
+
         if not saw_digit {
             error = .InvalidDigit
             fail
         }
+
         if overflowed {
             error = .Overflow
             fail
         }
+
         if negative {
             if not allow_neg and acc != 0x0 {
                 error = .Overflow
                 fail
             }
+
             if allow_neg and @i_greater_than_u_64(acc, min_mag) {
                 error = .Overflow
                 fail
             }
+
             value = @i_negate_64(acc)
         } else {
             if @i_greater_than_u_64(acc, max) {
                 error = .Overflow
                 fail
             }
+
             value = acc
         }
     }
 
-    parse_signed_int: function (text: @byte_buffer, min_mag: @bit64, max: @bit64) value: @bit64 else error: ParseError {
+    parse_signed_int: function (
+        text: @byte_buffer,
+        min_mag: @bit64,
+        max: @bit64
+    ) value: @bit64 else error: ParseError {
         raw: @bit64, _: @bit8 = parse_int_raw(text, 0x1, min_mag, max) else -> err: ParseError {
             error = err
             fail
         }
+
         value = raw
     }
 
-    parse_unsigned_int: function (text: @byte_buffer, max: @bit64) value: @bit64 else error: ParseError {
+    parse_unsigned_int: function (
+        text: @byte_buffer,
+        max: @bit64
+    ) value: @bit64 else error: ParseError {
         raw: @bit64, _: @bit8 = parse_int_raw(text, 0x0, 0x0, max) else -> err: ParseError {
             error = err
             fail
         }
+
         value = raw
     }
 
     lower_ascii: function (ch: @bit8) @bit8 =>
-        if @i_greater_than_or_equal_u_8(ch, 0x41) and @i_less_than_or_equal_u_8(ch, 0x5A) then @i_add_8(ch, 0x20) else ch
+        if @i_greater_than_or_equal_u_8(ch, 0x41) and @i_less_than_or_equal_u_8(ch, 0x5A)
+            then @i_add_8(ch, 0x20)
+        else ch
 
-    matches_word: function (ptr: readonly @bit8, at: @bit_native, len: @bit_native, word: @byte_buffer) matched: @bit8 {
+    matches_word: function (
+        ptr: readonly @bit8,
+        at: @bit_native,
+        len: @bit_native,
+        word: @byte_buffer
+    ) matched: @bit8 {
         wlen: @bit_native = @byte_buffer_len(word)
+
         if @i_less_than_u_native(@i_sub_native(len, at), wlen) {
             matched = 0x0
             return
         }
+
         wptr: ref @bit8 = ref @byte_buffer_ptr(word)
         idx: @bit_native = 0x0
+
         loop {
-            if idx == wlen { break }
+            if idx == wlen {
+                break
+            }
+
             if lower_ascii(@load_u8(ref ptr, @i_add_native(at, idx))) != @load_u8(ref wptr, idx) {
                 matched = 0x0
                 return
             }
+
             idx = @i_add_native(idx, 0x1)
         }
+
         matched = 0x1
     }
 
-    scale_pair: function (num: readonly Big, den: readonly Big, exponent: Int32) (snum: Big, sden: Big) {
+    scale_pair: function (
+        num: readonly Big,
+        den: readonly Big,
+        exponent: Int32
+    ) (snum: Big, sden: Big) {
         snum = num
         sden = den
+
         if exponent >= 0 {
             big_shl(ref sden, exponent)
         } else {
@@ -754,7 +1095,10 @@ private {
         }
     }
 
-    parse_float_bits: function (text: @byte_buffer, width: @bit32) bits: @bit64 else error: ParseError {
+    parse_float_bits: function (
+        text: @byte_buffer,
+        width: @bit32
+    ) bits: @bit64 else error: ParseError {
         if parse_float_quickly(text, width) -> found: @bit64 {
             bits = found
         } else {
@@ -765,22 +1109,29 @@ private {
 
     // Any text: with underscores or words, with something wrong in it, or with so many digits that
     // only large integers say which float is nearest.
-    parse_float_carefully: function (text: @byte_buffer, width: @bit32) bits: @bit64 else error: ParseError {
+    parse_float_carefully: function (
+        text: @byte_buffer,
+        width: @bit32
+    ) bits: @bit64 else error: ParseError {
         len: @bit_native = @byte_buffer_len(text)
+
         if len == 0x0 {
             error = .Empty
             fail
         }
+
         ptr: ref @bit8 = ref @byte_buffer_ptr(text)
         at: @bit_native = 0x0
         negative: @bit8 = 0x0
         first_ch: @bit8 = @load_u8(ref ptr, 0x0)
+
         if first_ch == 0x2D {
             negative = 0x1
             at = 0x1
         } else if first_ch == 0x2B {
             at = 0x1
         }
+
         if at == len {
             error = .InvalidDigit
             fail
@@ -791,31 +1142,44 @@ private {
         exp_bits: Int32 = (width as Uint32).to_int32_wrapping() - prec
         bias: Int32 = @bit_shift_left_32(0x1, (exp_bits - 1) as @bit32) as Int32 - 1
         exp_mask: @bit64 = @i_sub_64(@bit_shift_left_64(0x1, (exp_bits as Int64) as @bit64), 0x1)
-        sign_bit: @bit64 = if negative then @bit_shift_left_64(0x1, @i_sub_64(@extend_zero(width), 0x1)) else 0x0
-        inf_bits: @bit64 = @bit_or_64(sign_bit, @bit_shift_left_64(exp_mask, (mant_bits as Int64) as @bit64))
-        nan_bits: @bit64 = @bit_or_64(inf_bits, @bit_shift_left_64(0x1, ((mant_bits - 1) as Int64) as @bit64))
+        sign_bit: @bit64 =
+            if negative then @bit_shift_left_64(0x1, @i_sub_64(@extend_zero(width), 0x1))
+            else 0x0
+        inf_bits: @bit64 = @bit_or_64(
+            sign_bit,
+            @bit_shift_left_64(exp_mask, (mant_bits as Int64) as @bit64)
+        )
+        nan_bits: @bit64 = @bit_or_64(
+            inf_bits,
+            @bit_shift_left_64(0x1, ((mant_bits - 1) as Int64) as @bit64)
+        )
 
         if matches_word(ptr, at, len, "infinity") {
             if @i_add_native(at, 0x8) != len {
                 error = .Trailing
                 fail
             }
+
             bits = inf_bits
             return
         }
+
         if matches_word(ptr, at, len, "inf") {
             if @i_add_native(at, 0x3) != len {
                 error = .Trailing
                 fail
             }
+
             bits = inf_bits
             return
         }
+
         if matches_word(ptr, at, len, "nan") {
             if @i_add_native(at, 0x3) != len {
                 error = .Trailing
                 fail
             }
+
             bits = nan_bits
             return
         }
@@ -825,20 +1189,28 @@ private {
         dcount: Int32 = 0
         exp10: Int32 = 0
         saw_whole: @bit8 = 0x0
+
         loop {
-            if at == len { break }
+            if at == len {
+                break
+            }
+
             ch: @bit8 = @load_u8(ref ptr, at)
+
             if ch == 0x5F {
                 if not saw_whole {
                     error = .InvalidDigit
                     fail
                 }
+
                 at = @i_add_native(at, 0x1)
                 continue
             }
+
             if @i_greater_than_or_equal_u_8(ch, 0x30) and @i_less_than_or_equal_u_8(ch, 0x39) {
                 saw_whole = 0x1
                 d: @bit8 = @i_sub_8(ch, 0x30)
+
                 if dcount > 0 or d != 0x0 {
                     if dcount < 780 {
                         @store_u8(ref dfirst, (dcount as Int) as @bit_native, d)
@@ -846,20 +1218,24 @@ private {
                     } else {
                         if d != 0x0 {
                             @store_u8(ref dfirst, 780, 0x1)
+
                             // The 1 is a digit of its own, after which so many less are missing.
                             if dcount == 780 {
                                 dcount = 781
                                 exp10 = exp10 - 1
                             }
                         }
+
                         exp10 = exp10 + 1
                     }
                 }
+
                 at = @i_add_native(at, 0x1)
             } else {
                 break
             }
         }
+
         if not saw_whole {
             error = .InvalidDigit
             fail
@@ -868,20 +1244,28 @@ private {
         if at != len and @load_u8(ref ptr, at) == 0x2E {
             at = @i_add_native(at, 0x1)
             saw_frac: @bit8 = 0x0
+
             loop {
-                if at == len { break }
+                if at == len {
+                    break
+                }
+
                 ch: @bit8 = @load_u8(ref ptr, at)
+
                 if ch == 0x5F {
                     if not saw_frac {
                         error = .InvalidDigit
                         fail
                     }
+
                     at = @i_add_native(at, 0x1)
                     continue
                 }
+
                 if @i_greater_than_or_equal_u_8(ch, 0x30) and @i_less_than_or_equal_u_8(ch, 0x39) {
                     saw_frac = 0x1
                     d: @bit8 = @i_sub_8(ch, 0x30)
+
                     if dcount == 0 and d == 0x0 {
                         exp10 = exp10 - 1
                     } else if dcount < 780 {
@@ -893,11 +1277,13 @@ private {
                         dcount = 781
                         exp10 = exp10 - 1
                     }
+
                     at = @i_add_native(at, 0x1)
                 } else {
                     break
                 }
             }
+
             if not saw_frac {
                 error = .InvalidDigit
                 fail
@@ -907,40 +1293,53 @@ private {
         if at != len and (@load_u8(ref ptr, at) == 0x65 or @load_u8(ref ptr, at) == 0x45) {
             at = @i_add_native(at, 0x1)
             exp_neg: @bit8 = 0x0
+
             if at != len and @load_u8(ref ptr, at) == 0x2D {
                 exp_neg = 0x1
                 at = @i_add_native(at, 0x1)
             } else if at != len and @load_u8(ref ptr, at) == 0x2B {
                 at = @i_add_native(at, 0x1)
             }
+
             saw_exp: @bit8 = 0x0
             written: Int32 = 0
+
             loop {
-                if at == len { break }
+                if at == len {
+                    break
+                }
+
                 ch: @bit8 = @load_u8(ref ptr, at)
+
                 if ch == 0x5F {
                     if not saw_exp {
                         error = .InvalidDigit
                         fail
                     }
+
                     at = @i_add_native(at, 0x1)
                     continue
                 }
+
                 if @i_greater_than_or_equal_u_8(ch, 0x30) and @i_less_than_or_equal_u_8(ch, 0x39) {
                     saw_exp = 0x1
                     d: Int32 = (@i_sub_8(ch, 0x30) as Uint8) as Int32
+
                     if written < 1000000 {
                         written = written * 10 + d
                     }
+
                     at = @i_add_native(at, 0x1)
                 } else {
                     break
                 }
             }
+
             if not saw_exp {
                 error = .InvalidDigit
                 fail
             }
+
             if exp_neg {
                 exp10 = exp10 - written
             } else {
@@ -954,8 +1353,12 @@ private {
         }
 
         loop {
-            if dcount <= 0 { break }
+            if dcount <= 0 {
+                break
+            }
+
             last_pos: @bit_native = ((dcount - 1) as Int) as @bit_native
+
             if @load_u8(ref dfirst, last_pos) == 0x0 {
                 dcount = dcount - 1
                 exp10 = exp10 + 1
@@ -963,6 +1366,7 @@ private {
                 break
             }
         }
+
         if dcount == 0 {
             bits = sign_bit
             return
@@ -971,10 +1375,12 @@ private {
         magnitude: Int32 = dcount + exp10
         high_mag: Int32 = ((bias + 1) * 30103 + 99999) / 100000 + 1
         low_mag: Int32 = -((prec - (1 - bias)) * 30103 / 100000) - 2
+
         if magnitude - 1 > high_mag {
             error = .Overflow
             fail
         }
+
         if magnitude < low_mag {
             bits = sign_bit
             return
@@ -982,24 +1388,34 @@ private {
 
         num: Big = big_zero()
         idx: Int32 = 0
+
         loop {
-            if idx == dcount { break }
+            if idx == dcount {
+                break
+            }
+
             chunk_scale: @bit64 = 0x1
             chunk_val: @bit64 = 0x0
             step: Int32 = 0
+
             loop {
-                if step == 19 or idx == dcount { break }
+                if step == 19 or idx == dcount {
+                    break
+                }
+
                 d: @bit64 = @extend_zero(@load_u8(ref dfirst, (idx as Int) as @bit_native))
                 chunk_scale = @i_mul_64(chunk_scale, 0xA)
                 chunk_val = @i_add_64(@i_mul_64(chunk_val, 0xA), d)
                 idx = idx + 1
                 step = step + 1
             }
+
             big_mul_small(ref num, chunk_scale)
             big_add_small(ref num, chunk_val)
         }
 
         den: Big = big_from_u64(0x1)
+
         if exp10 >= 0 {
             big_mul_pow10(ref num, exp10)
         } else {
@@ -1017,38 +1433,54 @@ private {
         big_shl(ref step_big, mant_bits)
         q: @bit64 = 0x0
         bit: Int32 = mant_bits
+
         loop {
-            if bit < 0 { break }
+            if bit < 0 {
+                break
+            }
+
             if big_cmp(ref rem, ref step_big) != .Less {
                 big_sub_assign(ref rem, ref step_big)
                 q = @bit_or_64(q, @bit_shift_left_64(0x1, (bit as Int64) as @bit64))
             }
+
             if bit > 0 {
                 big_shr_one(ref step_big)
             }
+
             bit = bit - 1
         }
 
         big_shl_one(ref rem)
         cmp_mid: Ordering = big_cmp(ref rem, ref div)
+
         if cmp_mid == .Greater or (cmp_mid == .Equal and @bit_and_64(q, 0x1) == 0x1) {
             q = @i_add_64(q, 0x1)
         }
 
         hidden: @bit64 = @bit_shift_left_64(0x1, (mant_bits as Int64) as @bit64)
+
         if q == @bit_shift_left_64(hidden, 0x1) {
             q = hidden
             exponent = exponent + 1
         }
+
         if exponent > bias - mant_bits {
             error = .Overflow
             fail
         }
+
         if @i_less_than_u_64(q, hidden) {
             bits = @bit_or_64(sign_bit, q)
         } else {
             biased_out: @bit64 = ((exponent + mant_bits + bias) as Int64) as @bit64
-            bits = @bit_or_64(sign_bit, @bit_or_64(@bit_shift_left_64(biased_out, (mant_bits as Int64) as @bit64), @i_sub_64(q, hidden)))
+            bits = @bit_or_64(
+                sign_bit,
+                @bit_or_64(
+                    @bit_shift_left_64(biased_out, (mant_bits as Int64) as @bit64),
+                    @i_sub_64(q, hidden)
+                )
+            )
         }
     }
 }

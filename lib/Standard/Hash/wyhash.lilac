@@ -3,7 +3,6 @@
 /// `hash`, or in pieces with `new`, `update` and `final`: the same bytes
 /// with the same seed hash the same however they are cut.
 Wyhash: structure {
-
     private {
         SECRET_0: @bit64 => 0xa0761d6478bd642f
         SECRET_1: @bit64 => 0xe7037ed1a0b428db
@@ -33,7 +32,10 @@ Wyhash: structure {
             buffer_length = 0
         }
 
-        @array_at(ref hasher.state, 0) = @bit_xor_64(seed, mix(@bit_xor_64(seed, SECRET_0), SECRET_1))
+        @array_at(ref hasher.state, 0) = @bit_xor_64(
+            seed,
+            mix(@bit_xor_64(seed, SECRET_0), SECRET_1)
+        )
         @array_at(ref hasher.state, 1) = @array_at(ref hasher.state, 0)
         @array_at(ref hasher.state, 2) = @array_at(ref hasher.state, 0)
     }
@@ -114,13 +116,16 @@ Wyhash: structure {
             hasher.small_key(input)
         } else {
             index: Int = 0
+
             if input.get_count() >= 48 {
                 loop if index + 48 < input.get_count() {
                     hasher.round(input.slice(Range.of(index, index + 48)))
                     index += 48
                 }
+
                 hasher.final0()
             }
+
             hasher.final1(input, index)
         }
 
@@ -135,9 +140,11 @@ Wyhash: structure {
         mix(@bit_xor_64(word, SECRET_0), @bit_xor_64(seed, SECRET_1))
 
     private {
-
         /// The buffer as a slice.
-        buffer_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0) as ref unknown as ref Byte, 48)
+        buffer_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.buffer, 0x0) as ref unknown as ref Byte,
+            48
+        )
 
         /// Byte `at` of `input`.
         read1: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {
@@ -167,14 +174,24 @@ Wyhash: structure {
 
             if count >= 4 {
                 end: Int = count - 4
-                quarter: Int = @bit_shift_left_native(@bit_shift_right_native(count as @bit_native, 3), 2)
+                quarter: Int = @bit_shift_left_native(
+                    @bit_shift_right_native(count as @bit_native, 3),
+                    2
+                )
                 self.a = @bit_or_64(@bit_shift_left_64(read4(input, 0), 32), read4(input, quarter))
-                self.b = @bit_or_64(@bit_shift_left_64(read4(input, end), 32), read4(input, end - quarter))
+                self.b = @bit_or_64(
+                    @bit_shift_left_64(read4(input, end), 32),
+                    read4(input, end - quarter)
+                )
             } else if count > 0 {
                 self.a = @bit_or_64(
-                    @bit_or_64(@bit_shift_left_64(read1(input, 0), 16), @bit_shift_left_64(read1(input, count / 2), 8)),
+                    @bit_or_64(
+                        @bit_shift_left_64(read1(input, 0), 16),
+                        @bit_shift_left_64(read1(input, count / 2), 8)
+                    ),
                     read1(input, count - 1)
                 )
+
                 self.b = 0x0
             } else {
                 self.a = 0x0
@@ -222,7 +239,6 @@ Wyhash: structure {
         /// bytes; any before `start` were hashed already.
         final1: function (self, input: UnsafeSlice[Byte], start: Int) nothing {
             index: Int = start
-
             loop if index + 16 < input.get_count() {
                 @array_at(ref self.state, 0) = mix(
                     @bit_xor_64(read8(input, index), SECRET_1),
@@ -240,8 +256,12 @@ Wyhash: structure {
                 @bit_xor_64(self.a, SECRET_1),
                 @bit_xor_64(self.b, @array_at(ref self.state, 0))
             )
+
             result = mix(
-                @bit_xor_64(@bit_xor_64(low, SECRET_0), @extend_sign(self.total_length as @bit_native)),
+                @bit_xor_64(
+                    @bit_xor_64(low, SECRET_0),
+                    @extend_sign(self.total_length as @bit_native)
+                ),
                 @bit_xor_64(high, SECRET_1)
             )
         }

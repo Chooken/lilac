@@ -17,7 +17,7 @@ Transform2D: structure {
     position: Vector2
 
     /// Changes nothing.
-    IDENTITY: Transform2D => Transform2D { x = Vector2.X y = Vector2.Y position = Vector2.ZERO }
+    IDENTITY: Transform2D => Transform2D { x = Vector2.X, y = Vector2.Y, position = Vector2.ZERO }
 
     /// Makes things `scale` times as large, turns them by `rotation` radians, from `X`
     /// towards `Y`, then moves them by `position`.
@@ -31,11 +31,12 @@ Transform2D: structure {
     }
 
     /// `rhs` as a part of `lhs`: what `rhs` does happens first.
-    @mul: function (lhs: readonly Transform2D, rhs: readonly Transform2D) Transform2D => Transform2D {
-        x = lhs.transform_direction(rhs.x)
-        y = lhs.transform_direction(rhs.y)
-        position = lhs.transform_point(rhs.position)
-    }
+    @mul: function (lhs: readonly Transform2D, rhs: readonly Transform2D) Transform2D =>
+        Transform2D {
+            x = lhs.transform_direction(rhs.x)
+            y = lhs.transform_direction(rhs.y)
+            position = lhs.transform_point(rhs.position)
+        }
 
     /// Where it puts the place `point`.
     transform_point: function (self: readonly Transform2D, point: Vector2) Vector2 =>
@@ -48,13 +49,17 @@ Transform2D: structure {
     /// What undoes it. Fails when nothing can: a scale of 0 flattens everything.
     inverse: function (self: readonly Transform2D) undoing: Transform2D else nothing {
         axes: Matrix2 = Matrix2.new(self.x, self.y).inverse() else fail
-        undoing = Transform2D { x = axes.x y = axes.y position = -(axes * self.position) }
+        undoing = Transform2D { x = axes.x, y = axes.y, position = -(axes * self.position) }
     }
 
     /// The one `t` of the way from this to `to`: this at 0, `to` at 1. It turns the short
     /// way round and keeps its size while it does. Where either is skewed or has a scale
     /// of 0, each number goes straight to its new value instead.
-    lerp: function (self: readonly Transform2D, to: readonly Transform2D, t: Float32) between: Transform2D {
+    lerp: function (
+        self: readonly Transform2D,
+        to: readonly Transform2D,
+        t: Float32
+    ) between: Transform2D {
         between = Transform2D {
             x = self.x.lerp(to.x, t)
             y = self.y.lerp(to.y, t)
@@ -64,6 +69,7 @@ Transform2D: structure {
         from_angle: Float32, from_scale: Vector2 = self.to_parts() else {
             return
         }
+
         to_angle: Float32, to_scale: Vector2 = to.to_parts() else {
             return
         }
@@ -71,7 +77,7 @@ Transform2D: structure {
         between = Transform2D.new(
             between.position,
             from_angle.lerp_angle(to_angle, t),
-            from_scale.lerp(to_scale, t),
+            from_scale.lerp(to_scale, t)
         )
     }
 
@@ -114,11 +120,11 @@ Transform2D: structure {
         self: readonly Transform2D,
         other: readonly Transform2D,
         relative: Float32,
-        absolute: Float32,
+        absolute: Float32
     ) Bool =>
         self.x.approximately_equals(other.x, relative, absolute)
-        and self.y.approximately_equals(other.y, relative, absolute)
-        and self.position.approximately_equals(other.position, relative, absolute)
+            and self.y.approximately_equals(other.y, relative, absolute)
+            and self.position.approximately_equals(other.position, relative, absolute)
 
     @format: function (self: readonly Transform2D, out: ref Formatter) nothing {
         out.write($"[{self.x} {self.y} at {self.position}]")

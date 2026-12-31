@@ -8,6 +8,7 @@ using Standard.Collections
 lines: function (reader: Reader) text: String {
     text = $""
     buffered: BufferedReader = BufferedReader.over(reader)
+
     loop {
         line: String = $""
         buffered.read_line(ref line) else -> line_error: Optional[Error] {
@@ -16,10 +17,13 @@ lines: function (reader: Reader) text: String {
                     text.add("!|")
                     continue
                 }
+
                 expect_with(false, $"read failed: {error}")
             }
+
             break
         }
+
         text.add($"{line}|")
     }
 }
@@ -35,14 +39,17 @@ line_counts: function (bytes: UnsafeSlice[Byte]) text: String {
     text = $""
     input: MemoryReader = MemoryReader.over(bytes)
     buffered: BufferedReader = BufferedReader.over(input.reader())
+
     loop {
         line: String = $""
         buffered.read_line(ref line) else -> line_error: Optional[Error] {
             if line_error.get() -> error: Error {
                 expect_with(false, $"read failed: {error}")
             }
+
             break
         }
+
         text.add($"{line.get_count()}|")
     }
 }
@@ -65,9 +72,7 @@ dribble_read: function (dribble: ref Dribble, into: UnsafeSlice[Byte]) result: R
     result = dribble.input.read(into.slice(Range.of(0, Int.min(1, into.get_count()))))
 }
 
-dribble_table: ReaderTable[Dribble] = ReaderTable {
-    read = ref dribble_read
-}
+dribble_table: ReaderTable[Dribble] = ReaderTable { read = ref dribble_read }
 
 // A reader whose first read is cut short by a signal.
 Interrupted: structure {
@@ -75,18 +80,20 @@ Interrupted: structure {
     interrupted: Bool
 }
 
-interrupted_read: function (source: ref Interrupted, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+interrupted_read: function (
+    source: ref Interrupted,
+    into: UnsafeSlice[Byte]
+) result: Result[Int, Error] {
     if not source.interrupted {
         source.interrupted = true
         result = .Error(.Interrupted)
         return
     }
+
     result = source.input.read(into)
 }
 
-interrupted_table: ReaderTable[Interrupted] = ReaderTable {
-    read = ref interrupted_read
-}
+interrupted_table: ReaderTable[Interrupted] = ReaderTable { read = ref interrupted_read }
 
 test "read_line splits on newlines" {
     expect_text($"{lines_of("a\nb\n")}", "a|b|")
@@ -163,6 +170,7 @@ test "read_line leaves the string unchanged on a line that is not UTF-8" {
         expect_text($"{line}", "a")
         return
     }
+
     expect_with(false, $"a line that is not UTF-8 was read")
 }
 
@@ -174,6 +182,7 @@ test "read_line appends to the string" {
         expect_with(false, $"no line was read")
         return
     }
+
     expect_text($"{line}", "ab")
 }
 
@@ -181,13 +190,16 @@ test "read_line_lossy repairs a line that is not UTF-8" {
     input: MemoryReader = MemoryReader.over("a\xFFb\nc")
     buffered: BufferedReader = BufferedReader.over(input.reader())
     text: String = $""
+
     loop {
         line: String = $""
         buffered.read_line_lossy(ref line) else {
             break
         }
+
         text.add($"{line}|")
     }
+
     expect_text($"{text}", "a\xEF\xBF\xBDb|c|")
 }
 
@@ -204,11 +216,13 @@ test "a BufferedReader's reader hands out what read_line left buffered" {
         expect_with(false, $"no line was read")
         return
     }
+
     rest: String = $""
     buffered.reader().read_all_text(ref rest) else -> error: Error {
         expect_with(false, $"read failed: {error}")
         return
     }
+
     expect_text($"{line}/{rest}", "first/rest")
 }
 
@@ -223,16 +237,21 @@ test "a BufferedReader reads a large request straight through" {
         expect_with(false, $"read failed: {error}")
         return
     }
+
     expect(count == 9000)
 }
 
 test "Reader.read retries a read a signal cut short" {
     source: Interrupted = Interrupted { input = MemoryReader.over("ok"), interrupted = false }
     text: String = $""
-    Reader.over[Interrupted](ref source, ref interrupted_table).read_all_text(ref text) else -> error: Error {
+    Reader.over[Interrupted](
+        ref source,
+        ref interrupted_table
+    ).read_all_text(ref text) else -> error: Error {
         expect_with(false, $"read failed: {error}")
         return
     }
+
     expect_text($"{text}", "ok")
 }
 
@@ -244,6 +263,7 @@ test "read_all appends every byte" {
         expect_with(false, $"read failed: {error}")
         return
     }
+
     expect(Standard.Memory.equal_bytes(bytes.get_unsafe_slice(), "za\x00\xFFb"))
 }
 
@@ -255,6 +275,7 @@ test "read_all_text fails on bytes that are not UTF-8 and leaves the string unch
         expect_text($"{text}", "x")
         return
     }
+
     expect_with(false, $"bytes that are not UTF-8 were read as text")
 }
 
@@ -263,10 +284,12 @@ test "a file reads back through its reader" {
         expect_with(false, $"write failed: {error}")
         return
     }
+
     file: File = File.open("reading_file.txt") else -> error: Error {
         expect_with(false, $"open failed: {error}")
         return
     }
+
     text: String = lines(file.reader())
     expect_text($"{text}", "one|two|")
     remove_file("reading_file.txt") else {

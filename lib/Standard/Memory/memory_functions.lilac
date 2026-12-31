@@ -1,5 +1,3 @@
-
-
 /// Exchanges the values at `a` and `b`, moving each; no hook runs.
 swap[T]: function (a: ref T, b: ref T) nothing {
     c: T = @read(ref a)
@@ -7,14 +5,15 @@ swap[T]: function (a: ref T, b: ref T) nothing {
     @write(ref b, @move(c))
 }
 
-byte_buffer_to_slice: function (byte_buffer: @byte_buffer) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
-    ref @byte_buffer_ptr(byte_buffer) as ref unknown as ref Byte,
-    @byte_buffer_len(byte_buffer)
-)
+byte_buffer_to_slice: function (byte_buffer: @byte_buffer) UnsafeSlice[Byte] =>
+    UnsafeSlice[Byte].new(
+        ref @byte_buffer_ptr(byte_buffer) as ref unknown as ref Byte,
+        @byte_buffer_len(byte_buffer)
+    )
 
 slice_to_byte_buffer: function (slice: UnsafeSlice[Byte]) @byte_buffer => @byte_buffer_from(
     ref slice.base() as ref unknown as ref @bit8,
-    slice.get_count(),
+    slice.get_count()
 )
 
 /// Whether `a` and `b` hold the same bytes.
@@ -28,7 +27,6 @@ compare_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) Ordering =>
 
 /// `compare_bytes` for two that first differ at `at`.
 compare_at: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte], at: Int) ordering: Ordering {
-
     if at == a.get_count() or at == b.get_count() {
         ordering = a.get_count().compare(b.get_count())
         return
@@ -40,7 +38,6 @@ compare_at: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte], at: Int) order
 /// Where `a` and `b` first differ: the shorter's count when one starts with
 /// the other.
 first_difference: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) at: Int {
-
     count: Int = a.get_count().min(b.get_count())
     at = 0
 
@@ -71,7 +68,6 @@ first_difference: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) at: Int 
 
     // The rest as a word that starts among bytes already seen.
     if count >= WORD {
-
         if at == count {
             return
         }
@@ -90,7 +86,6 @@ first_difference: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) at: Int 
 /// Where the first byte at or after `from` that is not ASCII is; the count
 /// when all are.
 end_of_ascii: function (bytes: UnsafeSlice[Byte], from: Int) at: Int {
-
     count: Int = bytes.get_count()
     at = from
 
@@ -120,7 +115,6 @@ end_of_ascii: function (bytes: UnsafeSlice[Byte], from: Int) at: Int {
 
 /// Where the first `byte` at or after `from` is.
 find_byte: function (bytes: UnsafeSlice[Byte], byte: Byte, from: Int) at: Int else nothing {
-
     count: Int = bytes.get_count()
     sought: @bit64 = @i_mul_64(@extend_zero(byte as @bit8), 0x0101010101010101)
     at = from.max(0)
@@ -141,7 +135,6 @@ find_byte: function (bytes: UnsafeSlice[Byte], byte: Byte, from: Int) at: Int el
     }
 
     loop if at < count {
-
         if bytes.get(at) == byte {
             return
         }
@@ -155,7 +148,6 @@ find_byte: function (bytes: UnsafeSlice[Byte], byte: Byte, from: Int) at: Int el
 /// Changes the case of the ASCII letters of `bytes`, all ASCII, from `first`
 /// (`a` or `A`) to 25 after it, in the whole words; how many bytes that is.
 toggle_letter_case: function (bytes: UnsafeSlice[Byte], first: Byte) done: Int {
-
     // Added to a byte, each sets its top bit from `first` on, and from past
     // the last letter on. No byte overflows into the next: they are ASCII.
     ones: @bit64 = 0x0101010101010101
@@ -167,7 +159,10 @@ toggle_letter_case: function (bytes: UnsafeSlice[Byte], first: Byte) done: Int {
         word: @bit64 = word_at(bytes, done)
         from_first: @bit64 = @i_add_64(word, to_first)
         after: @bit64 = @i_add_64(word, past_last)
-        letters: @bit64 = @bit_and_64(@bit_and_64(from_first, @bit_not_64(after)), 0x8080808080808080)
+        letters: @bit64 = @bit_and_64(
+            @bit_and_64(from_first, @bit_not_64(after)),
+            0x8080808080808080
+        )
 
         // The two cases differ by the bit 0x20, two below the top one.
         changed: @bit64 = @bit_xor_64(word, @bit_shift_right_u_64(letters, 0x2))
@@ -181,7 +176,6 @@ toggle_letter_case: function (bytes: UnsafeSlice[Byte], first: Byte) done: Int {
 }
 
 private {
-
     /// Bytes in the words that bytes are compared in.
     WORD: Int => 8
 
@@ -196,15 +190,20 @@ private {
     }
 
     /// Which byte of `word`, not zero, is the first with a bit set.
-    first_byte_set: function (word: @bit64) Int => ((@bit_trailing_zeros_64(word) as Uint64).to_int_wrapping()) / 8
+    first_byte_set: function (
+        word: @bit64
+    ) Int => ((@bit_trailing_zeros_64(word) as Uint64).to_int_wrapping()) / 8
 }
 
 /// Where the first copy of `needle` in `haystack` at or after `from`
 /// starts: `from` itself when `needle` is empty (and `from` is inside).
 /// It looks for the first byte, then checks the last before the rest;
 /// O(n·m) at worst.
-find_bytes: function (haystack: UnsafeSlice[Byte], needle: UnsafeSlice[Byte], from: Int) at: Int else nothing {
-
+find_bytes: function (
+    haystack: UnsafeSlice[Byte],
+    needle: UnsafeSlice[Byte],
+    from: Int
+) at: Int else nothing {
     length: Int = needle.get_count()
     total: Int = haystack.get_count()
 
@@ -212,26 +211,32 @@ find_bytes: function (haystack: UnsafeSlice[Byte], needle: UnsafeSlice[Byte], fr
         if from < 0 or from > total {
             fail
         }
+
         at = from
         return
     }
 
     first: Byte = needle.get(0)
     last: Byte = needle.get(length - 1)
-    index: Int = from.max(0)
 
+    index: Int = from.max(0)
     loop if index + length <= total {
         found: Int = find_byte(haystack, first, index) else {
             fail
         }
+
         index = found
+
         if index + length > total {
             fail
         }
-        if haystack.get(index + length - 1) == last and equal_bytes(haystack.slice(Range.of(index, index + length)), needle) {
+
+        if haystack.get(index + length - 1) == last
+                and equal_bytes(haystack.slice(Range.of(index, index + length)), needle) {
             at = index
             return
         }
+
         index += 1
     }
 

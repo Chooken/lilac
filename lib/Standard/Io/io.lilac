@@ -34,13 +34,13 @@ print_error_line: function (text: Format) nothing {
 ///
 ///     loop if read_line() -> line: String { print_line($"you said {line}") }
 read_line: function () line: String else nothing {
-
     text: String.new("")
 
     standard_input().read_line_lossy(ref text) else -> line_error: Optional[Error] {
         if line_error.get() -> error: Error {
             @panic($"reading standard input failed: {error}")
         }
+
         fail
     }
 
@@ -56,6 +56,7 @@ ask: function (text: Format) line: String else nothing {
     answer: String = read_line() else {
         fail
     }
+
     line = answer
 }
 
@@ -63,7 +64,6 @@ ask: function (text: Format) line: String else nothing {
 ///
 ///     notes: String = read_file($"{folder}/notes.txt") else -> e: Error { ... }
 read_file: function (path: Format) text: String else error: Error {
-
     file: File.open(path) else -> open_error: Error {
         error = open_error
         fail
@@ -88,6 +88,7 @@ read_file: function (path: Format) text: String else error: Error {
         error = .InvalidData
         fail
     }
+
     text = valid
 }
 
@@ -98,6 +99,7 @@ write_file: function (path: Format, text: Format) nothing else error: Error {
         error = open_error
         fail
     }
+
     write_and_close(@move(file), text) else -> write_error: Error {
         error = write_error
         fail
@@ -110,6 +112,7 @@ append_file: function (path: Format, text: Format) nothing else error: Error {
         error = open_error
         fail
     }
+
     write_and_close(@move(file), text) else -> write_error: Error {
         error = write_error
         fail
@@ -118,7 +121,6 @@ append_file: function (path: Format, text: Format) nothing else error: Error {
 
 /// Removes the file at `path`.
 remove_file: function (path: Format) nothing else error: Error {
-
     buffer: PathBuffer.empty()
     buffer.format(path) else -> path_error: Error {
         error = path_error
@@ -134,12 +136,10 @@ remove_file: function (path: Format) nothing else error: Error {
 }
 
 private {
-
     /// Writes `text` to `file` through a buffer, so a format of many
     /// pieces is few system calls, then closes it: a close can report a
     /// write the system held back.
     write_and_close: function (file: File, text: Format) nothing else error: Error {
-
         write_buffered(ref file, text) else -> write_error: Error {
             error = write_error
             fail
@@ -153,7 +153,6 @@ private {
 
     /// Writes `text` to `file` through a `BufferedWriter`, and flushes it.
     write_buffered: function (file: ref File, text: Format) nothing else error: Error {
-
         buffered: BufferedWriter.over(file.writer(), false)
         writer: Writer = buffered.writer()
 
@@ -173,7 +172,6 @@ private {
     /// the stack first and goes out in one write (a panic message too).
     /// An error is dropped: there is nowhere left to report it.
     print_error_text: function (text: Format, line: Bool) nothing {
-
         buffered: BufferedWriter.over(standard_error(), false)
         writer: Writer = buffered.writer()
 
