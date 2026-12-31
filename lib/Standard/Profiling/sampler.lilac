@@ -16,8 +16,9 @@
 // ten looks had ten samples at one place. So there, and only while every processor is busy, a sample stands
 // for what the thread worked since the last one.
 //
-// On Linux one that waits for a processor is left alone, but for the one that had this thread's own: until
-// then it worked. With a single processor that is each of them.
+// Elsewhere one that waits for a processor is left alone, but for the one that had this thread's own: until
+// then it worked. With a single processor that is each of them, and on Windows this thread and one that
+// works may stay on the same processor for long, so that no look finds that one running.
 //
 // Being stopped may take a thread at most 2 of 100 of its time, whatever else the computer does. So
 // after each stop it is left alone for as long as its stops cost on average, times fifty. Not for as
@@ -101,6 +102,9 @@ private {
         lately_worked: Float
         lately_told: Float
 
+        /// `Os.thread_cycles` when it was stopped last, or found queueing.
+        cycles: @bit64
+
         /// What its stops cost on average, in nanoseconds, times `COSTS`.
         costs: Int
 
@@ -129,6 +133,9 @@ private {
         /// Nanoseconds between two looks, and the state of the chance that varies them.
         interval: Int
         chance: @bit64
+
+        /// When it began, by both clocks.
+        began: Moment
 
         /// `SampledThread.costs` over all threads, for new ones.
         costs: Int
@@ -187,6 +194,7 @@ private {
             thread_count = 0
             interval = 1000000000 / rate
             chance = @bit_or_64(now_ticks(), 0x1)
+            began = Moment.now()
             costs = USUAL_COST * COSTS
             is_full = false
             load = Os.processor_load()
@@ -398,14 +406,17 @@ private {
         since: @bit64 = sampled.looked
         sampled.looked = moment
         passed: Int = (@i_sub_64(moment, since) as Int64) as Int
-        sampled.turn = if activity.is_running then sampled.turn + passed else 0
+        made_room: Bool = activity.is_queued and has_made_room(sampled, passed)
+        is_running: Bool = activity.is_running or made_room
+        sampled.turn = if is_running then sampled.turn + passed else 0
 
         // It says nothing about the program, and being stopped would let it go before the others.
-        if activity.is_queued {
+        if activity.is_queued and not made_room {
+            // What it did before it lost its turn is over: the next look goes by what comes after this one.
+            sampled.cycles = Os.thread_cycles(sampled.thread)
             return
         }
 
-        is_running: Bool = activity.is_running
         has_worked: Bool = activity.runs != sampled.seen
         sampled.seen = activity.runs
 
@@ -469,6 +480,7 @@ private {
         // for a processor itself.
         length: @bit64 = length_of(ref sampled, stopped, since, is_running)
         ticks: @bit64 = if has_counter() then stopped.at else stopped.at_nanos
+        sampled.cycles = stopped.cycles
         pause(ref sampled, stopped.held)
         sampler().costs += stopped.held - sampler().costs / COSTS
         sampler().use.stopped += stopped.held
@@ -489,6 +501,19 @@ private {
             ticks,
             if is_running then length else 0x0
         )
+    }
+
+    /// Whether a thread that queues had its processor until this one woke up on it, on Windows: then it has
+    /// worked for most of the time that passed since the last look. One whose turn was over has not, or only
+    /// for one look. Where its cycles are no ticks of the counter nobody can say.
+    has_made_room: function (sampled: readonly SampledThread, passed: Int) Bool =>
+        Os.counts_work_in_ticks() and has_counter() and cycles_since(sampled) >= passed / 2
+
+    /// How long it has worked since it was stopped last or found queueing, in nanoseconds, by the count of its cycles.
+    cycles_since: function (sampled: readonly SampledThread) nanos: Int {
+        scale: TickScale = TickScale.between(sampler().began, Moment.now())
+        cycles: @bit64 = @i_sub_64(Os.thread_cycles(sampled.thread), sampled.cycles)
+        nanos = scale.nanos_of((cycles as Int64) as Float)
     }
 
     /// How long a thread that runs did so since the moment `since`, until it was stopped.
@@ -643,6 +668,7 @@ private {
                 worked = 0x0
                 lately_worked = 0.0
                 lately_told = 0.0
+                cycles = Os.thread_cycles(thread)
                 costs = sampler().costs
                 alone_until = now() + vary(pause_after(sampler().costs).max(2))
                 turn = 0

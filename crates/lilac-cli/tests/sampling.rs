@@ -86,8 +86,16 @@ impl Built {
 
     /// `run`, with the first processor alone.
     fn run_on_one_core(&self, args: &[&str]) -> Output {
-        let mut command = Command::new("taskset");
-        command.args(["-c", "0"]).arg(self.dir.join("it"));
+        let mut command;
+        if cfg!(windows) {
+            // The empty text is the title of a window, which `/b` has none of.
+            command = Command::new("cmd");
+            command.args(["/c", "start", "", "/b", "/wait", "/affinity", "1"]);
+            command.arg(self.dir.join("it.exe"));
+        } else {
+            command = Command::new("taskset");
+            command.args(["-c", "0"]).arg(self.dir.join("it"));
+        }
         Self::run_command(command, args)
     }
 
@@ -169,7 +177,7 @@ fn known_shares_are_measured_right_in_release() {
 /// Whoever looks has the processor that the program worked on until then, each time.
 #[test]
 fn known_shares_are_measured_right_on_one_core() {
-    if cfg!(target_os = "linux") {
+    if cfg!(any(target_os = "linux", windows)) {
         for mode in ["--mode=debug", "--mode=release"] {
             is_right_by("known_shares", &[mode], |built| built.run_on_one_core(&[]));
         }

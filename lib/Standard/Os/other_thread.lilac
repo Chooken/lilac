@@ -77,6 +77,9 @@ StoppedThread: structure {
     /// unknown, on Windows.
     worked: @bit64
 
+    /// `thread_cycles` as it was then.
+    cycles: @bit64
+
     /// How many nanoseconds it was kept from its work. On Linux without what the signal costs.
     held: Int
 
@@ -96,6 +99,7 @@ StoppedThread: structure {
             link = 0x0
             runs = 0x0
             worked = 0x0
+            cycles = 0x0
             held = 0
             at = 0x0
             at_nanos = 0x0
@@ -194,6 +198,19 @@ thread_pause: function (thread: OtherThread) why: ThreadPause {
     match PLATFORM {
         .Linux => {
             why = linux_pause(thread)
+        }
+    }
+}
+
+/// How many cycles it has worked over all its life, up to when it had its processor last. So it is exact for one that
+/// doesn't run. They are ticks of [processor_ticks] where [counts_work_in_ticks] says so. Only Windows
+/// says it, elsewhere it is 0.
+thread_cycles: function (thread: OtherThread) cycles: @bit64 {
+    cycles = 0x0
+
+    match PLATFORM {
+        .Windows => {
+            Windows.QueryThreadCycleTime(@address_to_ptr(thread.handle), ref cycles)
         }
     }
 }
@@ -393,8 +410,13 @@ PaceTimer: structure {
 hurry_this_thread: function () nothing {
     match PLATFORM {
         .Windows => {
-            // `THREAD_PRIORITY_HIGHEST`.
-            Windows.SetThreadPriority(Windows.GetCurrentThread(), 0x2)
+            // As high as a thread is while it is stopped. With less, one that was let go would take this one's
+            // processor before it has its own priority back, and keep it from all others: for 300
+            // milliseconds, measured on two processors.
+            Windows.SetThreadPriority(
+                Windows.GetCurrentThread(),
+                Windows.THREAD_PRIORITY_TIME_CRITICAL
+            )
         }
         .Linux => {
             hurry_linux_thread()
@@ -412,8 +434,10 @@ hurry_this_thread: function () nothing {
 hurry_new_thread: function (thread: readonly Thread) nothing {
     match PLATFORM {
         .Windows => {
-            // `THREAD_PRIORITY_HIGHEST`.
-            Windows.SetThreadPriority(@address_to_ptr(thread.value), 0x2)
+            Windows.SetThreadPriority(
+                @address_to_ptr(thread.value),
+                Windows.THREAD_PRIORITY_TIME_CRITICAL
+            )
         }
     }
 }

@@ -206,6 +206,7 @@ private {
             runs = @i_add_64(activity.runs, 0x1)
         }
 
+        stopped.cycles = thread_cycles(thread)
         stopped.at = processor_ticks()
         stopped.at_nanos = monotonic_nanos()
 
