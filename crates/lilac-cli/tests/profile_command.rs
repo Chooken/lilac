@@ -670,7 +670,9 @@ fn ctrl_c_between_two_programs_starts_no_other() {
         Process.exit(0)
     }
 
-    print_error_line("another one began")
+    create_folder("another") else {
+        Process.exit(7)
+    }
 "#,
     );
     let Some(project) = Project::new("between", &code) else {
@@ -682,7 +684,9 @@ fn ctrl_c_between_two_programs_starts_no_other() {
     let said = text(&out);
     assert!(project.dir.join("pressed").is_dir(), "{said}");
     assert!(!out.status.success(), "{said}");
-    expect_all(&said, &["error: Ctrl+C came before the program began"]);
+    assert!(!project.dir.join("another").exists(), "{said}");
+    // It ends right after it pressed, and may do so before it is known to have begun.
+    expect_all(&said, &["error: Ctrl+C came "]);
 }
 
 /// The program prints, and ends by itself: here is no terminal, so what is shown
