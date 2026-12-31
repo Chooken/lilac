@@ -144,11 +144,12 @@ private {
         }
 
         if @builtin.Target.arch == .Aarch64 {
-            if not is_between_frames(ref code) {
+            caller = code_address(stopped.link)
+
+            if not is_between_frames(ref code) and not is_from_outside(stopped, caller) {
                 fail
             }
 
-            caller = code_address(stopped.link)
             return
         }
 
@@ -171,6 +172,24 @@ private {
             caller = stack_word(stopped, @i_add_native(stopped.stack, 0x8)) else fail
         } else {
             fail
+        }
+    }
+
+    /// Whether `link`, where the code goes on after the last call, is in another file than the code itself. Then
+    /// this function has called nothing since, for that would have put a place of its own there, and `link` is
+    /// its caller. One without a frame has nobody else to say so, such as most of the small ones of a C library
+    /// with a loop. When the frame says the same, it is this function's own and counts once.
+    is_from_outside: function (
+        stopped: readonly Os.StoppedThread,
+        link: @bit_native
+    ) is_caller: Bool {
+        file: Int = file_of(link)
+        is_caller = file != 0 and file != file_of(stopped.code)
+
+        if is_caller {
+            if stack_word(stopped, @i_add_native(stopped.frame(), 0x8)) -> known: @bit_native {
+                is_caller = code_address(known) != link
+            }
         }
     }
 
