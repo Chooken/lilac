@@ -148,6 +148,11 @@ private {
         id: @bit64 = Os.current_thread_id()
         work_lock.lock_briefly()
 
+        // The recording may have begun just now, while this thread was on its way here, and what it did before
+        // that is none of the recording's.
+        before_it: Os.WorkCounts = Os.WorkCounts.NONE
+        before_it.worked = Os.own_work()
+
         if work().is_on {
             // One that had this number ended, and nobody saw it.
             before: @bit_native = take_alive(id)
@@ -156,7 +161,7 @@ private {
                 give_place_back(before)
             }
 
-            add_alive(id, Os.WorkCounts.NONE)
+            add_alive(id, before_it)
         }
 
         work_lock.unlock()

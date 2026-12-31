@@ -64,25 +64,42 @@ program_counts: function () counts: WorkCounts {
     }
 }
 
-/// The counts of the thread that calls it.
-own_counts: function () counts: WorkCounts {
-    counts = WorkCounts.NONE
+/// [WorkCounts.worked] of the thread that calls it, which costs less than all of them.
+own_work: function () worked: Optional[Int] {
+    worked = .None
 
     match PLATFORM {
         .Windows => {
-            counts.worked = windows_thread_work(Windows.GetCurrentThread())
+            worked = windows_thread_work(Windows.GetCurrentThread())
         }
         .Linux => {
-            linux_usage(Linux.RUSAGE_THREAD, ref counts)
-            counts.worked = .Some(counted(linux_clock(Linux.CLOCK_THREAD_CPUTIME_ID)))
-            counts.waited_for_core = linux_queued(current_thread_id())
+            worked = .Some(counted(linux_clock(Linux.CLOCK_THREAD_CPUTIME_ID)))
         }
         .Darwin => {
             work: @bit64 = MacOs.clock_gettime_nsec_np(MacOs.CLOCK_THREAD_CPUTIME_ID)
 
             if work != 0x0 {
-                counts.worked = .Some(counted(work))
+                worked = .Some(counted(work))
             }
+        }
+    }
+}
+
+/// The counts of the thread that calls it.
+own_counts: function () counts: WorkCounts {
+    counts = WorkCounts.NONE
+
+    match PLATFORM {
+        .Linux => {
+            linux_usage(Linux.RUSAGE_THREAD, ref counts)
+        }
+    }
+
+    counts.worked = own_work()
+
+    match PLATFORM {
+        .Linux => {
+            counts.waited_for_core = linux_queued(current_thread_id())
         }
     }
 }

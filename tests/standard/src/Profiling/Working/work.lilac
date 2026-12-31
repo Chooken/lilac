@@ -385,7 +385,7 @@ test "a thread that ends with a panic has said what it did" {
 Restless: structure {
     run: function (self) nothing {
         index: Int = 0
-        loop if index < 200 {
+        loop if index < 1000 {
             Thread[Short].start(Short {}).join()
             index += 1
         }
@@ -402,7 +402,7 @@ test "recordings begin and end while threads do" {
     }
 
     round: Int = 0
-    loop if round < 40 {
+    loop if round < 200 {
         recording: Profiling.Recording = Profiling.start()
         check_sums(recording.work())
         round += 1

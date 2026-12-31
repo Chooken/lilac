@@ -49,7 +49,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What.** `recording.work()` says how long each thread had a core, how many page faults there were, and how often a thread lost its core, by the system's own count. Printed, it is a
   table. A thread that ended is in it. What the system doesn't say is `.None`: Windows has only the times, and the page faults of the program.
 - **In a file too**, and `Profile`'s `SavedProfile` has a field more, `work`.
-- **Below**, `Os` has `program_counts`, `own_counts` and `thread_counts`, and `process_work`.
+- **Below**, `Os` has `program_counts`, `own_counts`, `own_work` and `thread_counts`, and `process_work`.
 - **Tests.** `tests/standard`'s `Profiling.Working`, `tests/profile` (`Reading/work.lilac`), and `shared_library.rs`.
 
 ## `Profile` answers a window's questions (33.8)
