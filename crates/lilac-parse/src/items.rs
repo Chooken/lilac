@@ -1309,17 +1309,7 @@ impl Parser {
             let first = self.pos;
             let recoveries = self.recoveries;
             if self.peek().kind == TokenKind::Colon && starts_type(self.peek_at(1).kind) {
-                self.name_is_missing(diags, "parameter name");
-                self.bump();
-                let ty = self.parse_type(diags);
-                self.part(Part::Type);
-                self.done(NodeKind::Slot, first);
-                self.part(Part::Parameter);
-                params.push(Param {
-                    name: String::new(),
-                    span: ty.span,
-                    ty,
-                });
+                params.push(self.parse_nameless_param(diags));
                 if self.peek().kind == TokenKind::Comma {
                     self.bump();
                     continue;
@@ -1555,6 +1545,22 @@ impl Parser {
                 self.recover();
                 Ok(Some(FuncBody::Inline(self.parse_expr(diags)?)))
             }
+        }
+    }
+
+    /// `: Type` in a list of parameters.
+    fn parse_nameless_param(&mut self, diags: &mut lilac_error::Diags) -> Param {
+        let first = self.pos;
+        self.name_is_missing(diags, "parameter name");
+        self.bump();
+        let ty = self.parse_type(diags);
+        self.part(Part::Type);
+        self.done(NodeKind::Slot, first);
+        self.part(Part::Parameter);
+        Param {
+            name: String::new(),
+            span: ty.span,
+            ty,
         }
     }
 
