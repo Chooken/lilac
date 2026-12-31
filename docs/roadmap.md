@@ -388,7 +388,7 @@ self-hosting, or holds it up. Each step begins with a look at how others do it, 
 | **35.7 Checking what was downloaded** (M) | A library | SHA-256, signatures, and comparing without telling by the time it takes |
 | **35.8 Regular expressions** (M) | A library | Never slow on a bad text: no way to make one take exponential time |
 | **35.9 SQLite** (S) | A library | Bindings and a safe layer |
-| **35.10 Encryption for HTTPS** (XL) | `Standard`, below HTTP | TLS of our own, in Lilac, so that nothing has to be installed (wanted). A mistake here is one that nobody sees, so the plan says first what is taken from each system, which published test vectors and other programs it is tested against, and who else looks at it |
+| **35.10 Encryption for HTTPS** (L) | `Standard`, below HTTP | A proven C library, linked in and shipped with Lilac for every target, so that nothing has to be installed. A program that doesn't use it has none of it. It has to work without a C runtime (Mbed TLS is the first to look at), and `lilac.toml` has to let a library bring a static one, which SQLite can use too. Trusted certificates come from the system. A hole found in it means a new version of ours, quickly |
 | **35.11 Interfaces for the web** (L) | A library | Pages made of parts, as React does it. After HTTP, which it is a good test for. To be thought about then |
 
 Then logging, CSV, pictures and sound files, when a program needs one.
