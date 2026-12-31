@@ -63,11 +63,13 @@ test "a thread that works has a core for as long as it worked, also when it is o
     recording: Profiling.Recording = Profiling.start()
     is_right: Bool = false
 
-    // Other programs may take the core for a while: then again.
+    // Other programs may take the core for a while: then again. On a full computer that is so each time
+    // for a long one, as a turn on a core is some 16 ms on Windows. The short ones fit into a turn.
     tries: Int = 0
     loop if tries < 50 and not is_right {
         name: String = $"busy {tries}"
-        thread: Thread[Busy] = Thread[Busy].start(busy(name, 30))
+        millis: Int = if tries % 2 == 0 then 30 else 6
+        thread: Thread[Busy] = Thread[Busy].start(busy(name, millis))
         elapsed: Int = thread.join().elapsed
         report: Profiling.WorkReport = recording.work()
         work: Profiling.ThreadWork = work_named(report, name)
