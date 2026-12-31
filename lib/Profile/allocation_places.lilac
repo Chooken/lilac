@@ -93,6 +93,7 @@ AllocationPlaces: structure {
 
 /// What one function allocated of one type.
 AllocationPlace: structure {
+    /// The function, and the line in it. A function that allocates at two lines is two places.
     place: CallPlace
     /// How much. Its call is one of those that are added up here.
     amounts: Profiling.AllocationSite

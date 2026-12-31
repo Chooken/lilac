@@ -320,6 +320,7 @@ FunctionDetail: structure {
 LinkedFunction: structure {
     /// Its number, as in [FunctionTime.number].
     number: Int
+    /// Its name, as in [FunctionTime.name].
     name: String
     /// Of a caller: how many nanoseconds the other function worked itself when it was called from here. Of a
     /// callee: how many this one worked itself.

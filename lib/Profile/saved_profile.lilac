@@ -100,6 +100,7 @@ ProgramFacts: structure {
     /// samples miss some. None where the system doesn't say.
     worked: Optional[Int]
 
+    /// Those of a program that nothing is known of.
     UNKNOWN: ProgramFacts => ProgramFacts {
         system = ""
         processor = ""

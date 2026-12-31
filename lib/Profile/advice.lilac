@@ -130,6 +130,7 @@ Advice: structure {
 
 /// A line of a source file.
 SourcePlace: structure {
+    /// Its path, as the program's debug information has it.
     file: String
     /// From 1.
     line: Int

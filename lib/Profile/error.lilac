@@ -46,7 +46,9 @@ SymbolError: either {
 
 /// A file that can't be read, and why.
 UnreadFile: structure {
+    /// Where it was looked for.
     path: String
+    /// What the system said.
     error: Io.Error
 }
 

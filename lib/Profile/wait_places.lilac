@@ -65,6 +65,7 @@ WaitPlaces: structure {
 
 /// Something that threads waited for, with the functions. In an f-string it is some lines for people.
 NamedWait: structure {
+    /// What it is, how often it was waited for, and how long.
     what: Profiling.WaitPlace
     /// The longest that a thread waited for it at once. None but for a lock, a signal or a channel, since
     /// only those are told apart.
@@ -93,6 +94,7 @@ NamedWait: structure {
 /// A place in the code, the threads that were there, and how long they made others wait, or waited
 /// themselves.
 NamedBlame: structure {
+    /// The function, and the line in it.
     place: CallPlace
     /// The names of the threads, none for the time that nobody is known for.
     threads: List[String]

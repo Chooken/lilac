@@ -182,7 +182,9 @@ Changes: structure {
 
 /// A function in both versions. One that only one of them has took no time in the other.
 FunctionChange: structure {
+    /// Its name as in the source, or [NOT_YOURS].
     name: String
+    /// How long it took in each version.
     time: Difference
 }
 
@@ -191,6 +193,7 @@ NOT_YOURS: String => "(none of your functions)"
 
 /// How long a function took in both versions, by the mean of all runs.
 Difference: structure {
+    /// In nanoseconds.
     before: Float
     after: Float
     /// How far the true change may be from [Difference.change], on either side: in 95 of 100

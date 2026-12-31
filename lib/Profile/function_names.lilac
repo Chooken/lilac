@@ -58,6 +58,8 @@ FunctionNames: structure {
 
     /// Those of a recording that is no [SavedProfile]. `written_at` is a moment at which the program already
     /// ran, in nanoseconds since 1970 began, or 0: a file without an identity that is newer isn't believed.
+    ///
+    /// It reads the program and its libraries for itself, so make one and keep it.
     new: function (written_at: Int64, folder: readonly String) FunctionNames =>
         FunctionNames.with(written_at, folder, ReadNames.new())
 

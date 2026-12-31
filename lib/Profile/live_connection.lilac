@@ -240,6 +240,7 @@ LiveError: either {
     NotYours
     /// It has ended.
     HasEnded
+    /// The system refused it, for this reason.
     Failed: Os.Error
 
     @format: function (self: readonly LiveError, out: ref Formatter) nothing {
