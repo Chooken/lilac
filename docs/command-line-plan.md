@@ -1,6 +1,7 @@
 # Command line options
 
-> **Proposed** (2027-01-01), as step 35.1 of the [roadmap](roadmap.md). Nothing is built.
+> **Agreed** (2027-01-01), as step 35.1 of the [roadmap](roadmap.md): help from `///`, `UNNAMED` and `LETTERS`, and the name
+> `CommandLine`. Nothing is built yet.
 
 A program says which options it takes, and gets them as an ordinary value: checked, with help and good errors. It is what
 the docs and the book show. `main` takes nothing, and `Process.arguments()` stays for whoever wants the raw text (decided).
