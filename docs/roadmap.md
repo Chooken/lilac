@@ -382,12 +382,14 @@ self-hosting, or holds it up. Each step begins with a look at how others do it, 
 | **35.1 Command line options** (M) | `Standard` (decided) | A program says which options it takes, and gets their values, the help text and errors with "did you mean". It is what the docs and the book show for a program's arguments. `main` takes none, or everyone would think that is the way to read them. `Process.arguments()` stays for whoever wants to read the raw text, and its doc points to the parser (decided) |
 | **35.2 Packages** (L) | `lilac` | Dependencies with versions in `lilac.toml`, a file that keeps what was picked, and a check that a download is what it was |
 | **35.3 Networking** (M) | `Standard` | TCP, UDP, and looking up an address |
-| **35.4 HTTP** (XL) | `Standard` (decided) | A client, and a server that is a pleasure to write a web backend with: routes, JSON to and from a program's own structures, files, and shutting down cleanly. Windows and macOS bring encryption. Linux doesn't, and we don't write our own: to decide. How many connections a server holds with a thread for each is measured before its shape is settled, since that decides whether async input and output (below) comes first |
+| **35.4 HTTP** (XL) | `Standard` (decided) | A client, and a server that is a pleasure to write a web backend with: routes, JSON to and from a program's own structures, files, and shutting down cleanly. The goal is tens of thousands of connections at once, so its first step is a look at how the best servers do that on each system (`io_uring`, completion ports, `kqueue`), and async input and output (below) comes with it. **Nobody installs anything for encryption: `lilac build` is all it takes** (decided). How: 35.10 |
 | **35.5 Dates, times and time zones** (M) | `Standard` | |
 | **35.6 Compression** (M) | `Standard`, since HTTP needs it | Deflate, gzip and zip, which packages want too |
 | **35.7 Checking what was downloaded** (M) | A library | SHA-256, signatures, and comparing without telling by the time it takes |
 | **35.8 Regular expressions** (M) | A library | Never slow on a bad text: no way to make one take exponential time |
 | **35.9 SQLite** (S) | A library | Bindings and a safe layer |
+| **35.10 Encryption for HTTPS** (XL) | `Standard`, below HTTP | TLS of our own, in Lilac, so that nothing has to be installed (wanted). A mistake here is one that nobody sees, so the plan says first what is taken from each system, which published test vectors and other programs it is tested against, and who else looks at it |
+| **35.11 Interfaces for the web** (L) | A library | Pages made of parts, as React does it. After HTTP, which it is a good test for. To be thought about then |
 
 Then logging, CSV, pictures and sound files, when a program needs one.
 
@@ -399,7 +401,7 @@ Agreed as worth having, or left possible. Each says what would start it.
 |---|---|
 | **LIR by index** (L): numbers in place of names inside the compiler | a profile shows that names cost much; 22.1's did not |
 | **A second backend.** Its first step is moving the pure float and memory routines out of LLVM text (L); 12.3 does part of that | someone wants one |
-| **Async input and output**, as tasks with their own stacks, not `async`/`await` (`docs/threads-plan.md`) | a server with tens of thousands of connections |
+| **Async input and output**, as tasks with their own stacks, not `async`/`await` (`docs/threads-plan.md`) | 35.4 begins: its server is to hold tens of thousands of connections |
 | **"stack overflow in thread …"** in place of a plain crash | the crash confuses someone |
 | **Trying every state of a small model**, as `channel_model.rs` does for `Sync.Channel`, as a library for tests | a program has rules between threads or doors that a test keeps missing |
 | **Tasks as a race**, where the first to finish cancels the others | a program waits for the quickest of several |
