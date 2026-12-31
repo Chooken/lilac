@@ -28,6 +28,7 @@ The goals behind it:
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
+| 35 | Libraries people look for first: 35.1, command line options, comes before the compiler in Lilac | nothing | XL |
 | 34 | Programs in a web browser | nothing for 34.1; optional, whenever wanted | L |
 
 Sizes (S, M, L, XL) compare steps with each other.

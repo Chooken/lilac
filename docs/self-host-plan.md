@@ -11,14 +11,15 @@ Changing the colour of a button in Waffle should cost about as much as checking 
 that draws it, writing that part again and linking. Typing `player.` should cost about as much as finding
 the type of `player`.
 
-What it is for, in order (the first decided 2026-12-31):
+What it is for. The first two count most (decided 2026-12-31):
 
-1. **Lilac shown in a large program.** It is the largest test Lilac has: it finds mistakes in the language,
-   and what is slow in it gets quicker for everyone.
-2. **Edits that cost what they touch**, in Waffle, in `lilac build --watch` and in an editor.
-3. **A better shape**, now that we know what Lilac needs.
-4. **A compiler that is a library**, so that Waffle can hold one, as `lilac` and the
-   language server do.
+- **A compiler thought out again, now that we know what Lilac needs from one.** Above all, edits that cost what
+  they touch: in Waffle, in `lilac build --watch` and in an editor. That has to be in its shape from
+  the first line, which the Rust compiler's isn't.
+- **Lilac shown in a large program.** It is the largest test Lilac has: it finds mistakes in the language,
+  and what is slow in it gets quicker for everyone.
+- **A compiler that is a library**, so that Waffle can hold one, as `lilac` and the
+  language server do.
 
 ## The rules
 
