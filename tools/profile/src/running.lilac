@@ -130,7 +130,7 @@ start_unless_stopped: function (
     loop if child.is_running() {
         if was_stopped() {
             child.kill()
-            problem = STOPPED_EARLY
+            problem = STOPPED_AT_BEGINNING
             fail
         }
 
@@ -144,6 +144,10 @@ start_unless_stopped: function (
 
 private {
     STOPPED_EARLY: String => "Ctrl+C came before the program began, so there is nothing to show"
+
+    /// It may have printed something already.
+    STOPPED_AT_BEGINNING: String =>
+        "Ctrl+C came right as the program began, before there was anything to show"
 
     is_stopped: Sync.AtomicBool = Sync.AtomicBool.new(false)
 
