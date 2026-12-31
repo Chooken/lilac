@@ -1,9 +1,9 @@
 # Lilac roadmap
 
 > Everything still to do, and nothing that is done (last tidied on
-> 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 28 and 31, plus the finished steps of 11, 16,
-> 17, 29, 30, 32 and 33. Steps keep their numbers when they move there.
+> 2027-01-01). [The record of what is finished](roadmap-done.md) has stages
+> 0 to 10, 12 to 15 and 20 to 33, plus the finished steps of 11, 16 and
+> 17. Steps keep their numbers when they move there.
 
 The goals behind it:
 
@@ -20,53 +20,19 @@ The goals behind it:
 
 | Stage | What | Needs | Size |
 |---|---|---|---|
-| 11 | CI passes on every system | one more run | M |
-| 29 | Debug, Release and `Map` are quick | nothing | L |
-| 30 | A panic can stay in its thread, and programs can start others | nothing | L |
-| 32 | An API for tools that read and change code: the rest of Waffle's side | nothing | M |
-| 33 | Profiling, from Waffle, for every program | 30.2 and 30.3 | XL |
+| 11 | CI passes on every system | a green run | S |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
 | 35 | Libraries people look for first: 35.1, command line options, comes before the compiler in Lilac | nothing | XL |
-| 34 | Programs in a web browser | nothing for 34.1; optional, whenever wanted | L |
+| 36 | Programs in a web browser | nothing for 36.1; optional, whenever wanted | L |
 
 Sizes (S, M, L, XL) compare steps with each other.
 
-**11 needs only a push.** Code for Linux and macOS is written on Windows, so
-CI is what shows it working.
-
 17 and 18 wait for hardware.
 
-**30, 32 and 33 are next.** None of them needs anybody.
-[The compiler in Lilac](self-host-plan.md) comes after these, and needs 29 to 31 first.
-
-## Ground rules
-
-- A step is one commit (or a few) that passes the `AGENTS.md` gates, and
-  `AGENTS.md` and `SPEC.md` change in the step that changes what they say.
-- A bug fix lands with a test that failed before it.
-- A step that fixes something the book works around also fixes the book:
-  the listing and the prose.
-- A change to `Standard` is logged in `docs/standard-changes.md`. One
-  that renames or changes a signature also updates `libraries/`,
-  `examples/`, Waffle, and the guide's engine
-  (`docs/graphics-engine/tools/engine`), which is Waffle's copy.
-- Snapshots (`tests/ui/*.lir`, `*.ll`) stay byte-identical except where a
-  step says otherwise. A re-bless is its own commit.
-- A step that claims a speed-up is measured before and after
-  (`lilac check --timings`, release compiler, `Standard` mounted).
-- The compiler names no library type, function or convention.
-- `Standard` is friendly, safe and quick for most work, and forces nobody to do things its way. The
-  layer below stays public (`Standard.Os`, `Process.arguments()`), and the docs show the good way first.
-- No new warnings. Optional advice is a faded editor hint.
-- A plan never picks an error number. The step that adds the error takes
-  the next free one in `lilac_error::codes`.
-- An intrinsic is one operation that every processor has its own
-  instruction for (arithmetic, atomics, vectors), or something only the
-  compiler knows (sizes, layouts, reflection). What belongs to one
-  operating system or one processor goes in a library, as an `extern` or
-  an assembly function.
+**Next is 35.1**, then [the compiler in Lilac](self-host-plan.md). All it needed from here is done. The rest
+of 35 can be built beside it.
 
 ---
 
@@ -74,33 +40,9 @@ CI is what shows it working.
 
 ### 11.1 One passing run (M)
 
-`.github/workflows/ci.yml` has run five times, last on 2026-12-22 at commit
-`a40e15b5`, and has never passed. In that run, `cargo test` failed on
-Windows, Linux and macOS, and the iOS job failed at "Link for a device".
-Formatting and clippy passed.
-
-**Started** (2026-12-24). Of the 42 failures in that run, most came from a few
-causes, each fixed since:
-
-- GNU `ld` read the `@` of a hook's symbol as a version, so nothing linked
-  through a C compiler on Linux. ELF objects spell it `$` now.
-- Native Linux programs in Release lacked `bcmp`, which the optimizer calls.
-- `--libc` programs on Linux didn't link C's math library.
-- SDL's frameworks for iOS lacked CoreMedia.
-- The rest were tests that assumed Windows, this machine's line endings, or a
-  quick computer. The two macOS crashes were a test taking memory that macOS
-  still used.
-
-CI also names the failing tests on the run's page now, where no sign-in is
-needed, and uses actions that run on Node.js 24.
-
-The run of `eaf738ad` passed on Windows, Linux and iOS, with nothing skipped on
-the first two. On macOS one test program failed, since it expected the words of
-Intel's assembler. That is fixed, and waits for the next run.
-
-The next run also has to show what was written since: starting a thread through
-`Os.Linux.clone_thread` (12.4), lldb's values on Linux and macOS (13.4), and
-`ObjC`'s tests on a Mac (17.2).
+Windows, Linux and iOS have each passed, but not all in one run, and macOS hasn't yet. Windows and iOS did in the run
+of `51e102a6` (2026-12-31). Linux and macOS hung there, most likely both for one reason: a second live viewer waited for ever behind one that read nothing. That is repaired in `dc1a4213`, and a test
+that hangs is named now (`scripts/ci/run_tests.py`).
 
 **Done when** one run is green on every job.
 
@@ -108,41 +50,6 @@ The next run also has to show what was written since: starting a thread through
 
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
-
-## Stage 29: Debug, Release and `Map` are quick
-
-Measured on 2026-12-29, on a machine in use, with loops like a compiler's (`docs/self-host-plan.md`, "What was measured
-first").
-
-29.1, a quicker `Map`, 29.2, quicker Debug programs, and 29.3, Release builds on every core, [are done](roadmap-done.md).
-
-## Stage 30: A panic can stay in its thread
-
-The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". It changes the decision of 2026-12-21 for a thread that asks for it. Any
-other panic still ends the program.
-
-30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, 30.4, any type saves itself, 30.5, bytes that survive a change, 30.6, quicker floats as text, and 30.7, Waffle on `Standard.Bytes` and `Standard.Json`, [are done](roadmap-done.md).
-
-## Stage 23: Tests that needn't run again
-
-All of it [is done](roadmap-done.md).
-
-## Stage 32: An API for tools that read and change code
-
-The plan is `docs/code-api-plan.md`, and all of its steps are [done](roadmap-done.md), Waffle's move (32.7), what a mistake costs (32.8), where it is (32.9) and how much memory the library takes (32.10) among them. What is left is
-in Waffle: its cards still change code in their own way (`src/Flow/editing.lilac`), in place of asking for it (32.4) (M).
-
----
-
-## Stage 33: Profiling
-
-The plan is `docs/profiling-plan.md`. Waffle measures functions, memory and named parts of a frame, on Windows. That moves to `Standard`, for
-every program and system, and `lilac profile` runs a program and says where its time went. Waffle keeps what is about games, and ships its
-window as a viewer for any Lilac program. Named parts, how much memory there is, which function each thread is in, who allocates and who waits, the reader and
-`lilac profile` are [done](roadmap-done.md) (33.1 to 33.6), and so are looking at a program while it runs (33.7) and how much each thread worked (33.9). What is left is Waffle's side (M).
-
-The processor's own counters (instructions, cache misses, wrong guesses at branches) are off the list (2026-12-30): Windows gives them to administrators only, macOS has two of the
-four, and many Linux systems refuse them. **Instructions and cycles for `--compare` come when somebody measures on a Mac or on Linux.** What was found is in the plan.
 
 ---
 
@@ -333,7 +240,7 @@ Do it when a bug in unsafe code costs real time.
 
 ---
 
-## Stage 34: Programs in a web browser
+## Stage 36: Programs in a web browser
 
 Optional, like Android: whenever somebody wants it. It doesn't wait for
 [the compiler in Lilac](self-host-plan.md), since nearly all of it is in `Standard` and in
@@ -343,7 +250,7 @@ What there is (tried on 2026-12-31): the compiler writes objects for `wasm32-unk
 function without a library, linked by hand with LLVM's `wasm-ld`, ran in Node. `lilac build` refuses to link one,
 and a program with `Standard` stops at "`Standard.Os` needs a C library on a target with no OS".
 
-### 34.1 A program without graphics on a page (M)
+### 36.1 A program without graphics on a page (M)
 
 - **Research first**: what a page gives and in which form (plain JavaScript imports, WASI, Emscripten's),
   how Rust, Zig and Odin do it, and debug information in browsers.
@@ -356,7 +263,7 @@ and a program with `Standard` stops at "`Standard.Os` needs a C library on a tar
 - **An address has 32 bits there** and `Int` has 64: `tests/standard` and `tests/language` run in Node, in Debug and Release. (A
   check of `tests/standard` has 15 errors now, constants of more than 32 bits in a `@bit_native`.)
 
-### 34.2 Without threads (M)
+### 36.2 Without threads (M)
 
 - Most pages have none: a browser only allows them to a page whose server sends two special headers. So a build
   has them or hasn't, and `Standard` and `Sync` are right in both: a lock that nobody can hold is free, and
@@ -365,7 +272,7 @@ and a program with `Standard` stops at "`Standard.Os` needs a C library on a tar
 - A page mustn't be kept waiting, so nothing sleeps on its main thread. A program gives back control after each
   frame, as `SDL.run_app` has it on iOS.
 
-### 34.3 SDL on a page (M)
+### 36.3 SDL on a page (M)
 
 Waits until a release of SDL has its WebGPU part, which came into SDL's main branch as an experiment in November 2026.
 Then Waffle can begin.
@@ -399,6 +306,8 @@ Agreed as worth having, or left possible. Each says what would start it.
 
 | What | Starts when |
 |---|---|
+| **Renaming on Waffle's cards what other files use too**: it is refused now, and the files are named | somebody misses it |
+| **Instructions and cycles in `lilac profile --compare`** (`docs/profiling-plan.md`; Windows gives them to administrators only) | somebody measures on a Mac or on Linux |
 | **LIR by index** (L): numbers in place of names inside the compiler | a profile shows that names cost much; 22.1's did not |
 | **A second backend.** Its first step is moving the pure float and memory routines out of LLVM text (L); 12.3 does part of that | someone wants one |
 | **Async input and output**, as tasks with their own stacks, not `async`/`await` (`docs/threads-plan.md`) | 35.4 begins: its server is to hold tens of thousands of connections |

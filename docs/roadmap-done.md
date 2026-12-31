@@ -3797,6 +3797,17 @@ what it called, and the tree of functions from the outside in and turned round. 
 - **It costs nothing** for a program that never records, and 38 µs and 6 for each thread when somebody looks.
 - **The processor's counters** (instructions, cache misses), which were this step, are left out: a normal program gets none on Windows.
 
+### 33.10 Waffle's window (done 2027-01-01)
+
+Waffle's profiler is a viewer for every Lilac program now, `waffle-profiler`, and a panel in its editor, both over `lib/Profile`. It opens a
+saved profile, watches a program that runs, keeps the last five recordings, and has what a game wants on top: frames and the graphics card.
+It is described in Waffle's `docs/profiler.md`.
+
+### 32.11 Waffle's cards ask for their changes (done 2027-01-01)
+
+The cards change code through `lilac/change` and `lilac/accepts`. A value, a setting or a function gets another name there. One that other files
+use keeps its own, and they are named. Scenes find a renamed setting's values by the script's `RENAMED`, which the editor writes.
+
 ### A temporary of an arm lasts as long as what borrows it
 
 `print_line(if name == "" then "nobody" else make_name())` read freed memory: the arm made the `String` and a format with its address, dropped the
