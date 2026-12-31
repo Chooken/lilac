@@ -377,7 +377,15 @@ test "a part that goes on is in each stretch, though nothing else was noted for 
     // It fills more blocks after that, so the one from before has an end.
     measure_many(20000)
     outer.end()
-    read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "outer") == 1)
+
+    // Until its end came: a look that came sooner may be from before the stretch.
+    read_until(
+        ref connection,
+        ref profile,
+        ref all,
+        (seen) Bool => ended_count_of(seen, "outer") == 1
+    )
+
     start: Int = beginning_of(profile.timeline(0, Int.MAX), "outer") + 150000000
     quiet: Profiling.Timeline = profile.timeline(start, start + 1000000)
     expect_equal(quiet.names.get(quiet.parts.get(0).name).name, "outer")
