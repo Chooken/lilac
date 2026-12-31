@@ -106,9 +106,10 @@ test "a file that isn't here is named, with the reason" {
 }
 
 test "a library of macOS' own is no missing file" {
+    // Names that no Mac has: some of the real ones are files there all the same, and those are read.
     List[String] {
-        "/usr/lib/system/libsystem_kernel.dylib",
-        "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit"
+        "/usr/lib/system/libsystem_not_there.dylib",
+        "/System/Library/Frameworks/NotThere.framework/Versions/C/NotThere"
     }.view().for_each((path) {
         profile: SavedProfile = with_samples(
             List[Profiling.ThreadSample] { sample(0, 0, 100) },
