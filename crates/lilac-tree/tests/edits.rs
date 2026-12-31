@@ -2,10 +2,17 @@
 //!
 //! A program is made up here as statements that each know who they are, and changed at
 //! random, so what is the same afterwards is known and not worked out.
+//!
+//! `LILAC_SEED=<number>` makes up other programs, and `LILAC_ROUNDS=<number>` as many times as many.
 
 use std::collections::HashMap;
 
 use lilac_tree::{Known, NodeKind};
+
+/// What `LILAC_SEED` and `LILAC_ROUNDS` say: other made-up code than usual, and how many times as much.
+fn asked(name: &str, otherwise: u64) -> u64 {
+    std::env::var(name).map_or(otherwise, |text| text.parse().expect("a number"))
+}
 
 /// Numbers that only look like chance, the same ones on every run.
 struct Dice(u64);
@@ -271,7 +278,8 @@ struct Count {
 /// statements that were there before and after.
 fn run(steps: usize) -> Count {
     let mut count = Count::default();
-    for seed in 1..=400 {
+    let first = asked("LILAC_SEED", 0) * 1_000_000 + 1;
+    for seed in first..first + 400 * asked("LILAC_ROUNDS", 1) {
         let mut program = Program::new(seed * 7919);
         let (text, mut before) = program.write();
         let mut known = reading(text);

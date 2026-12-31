@@ -3240,6 +3240,10 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   - What begins with its `:` has no name (`lacks_name`), and the mark is its own: `name_is_missing`.
   - A declaration whose header is wrong has all its nodes, and is an `ItemKind::Error` (`wrong_header`), so
     that nobody goes by its types.
+  - The way back is `last_read` and `read_before`, never `pos - 1`, which may be a brace that was passed over. `peek_at` counts
+    missing braces as `peek` does.
+  - `LILAC_SEED=<number>` and `LILAC_ROUNDS=<number>` have the tests with made-up code (`mistakes.rs`, and those of `lilac-lex`, `lilac-tree`
+    and `lilac-format`) make other code, and more: run them so for some minutes after a change here.
   - After a change, run `LILAC_MISTAKES=<file> cargo test -p lilac-parse --test mistakes -- --nocapture` before and after
     it and compare the two files: 47,000 made-up mistakes, each with what it cost. `recovery.rs` has the cases to read.
 - Lex errors (`E000`) never stop the lexer, and one typo is one error.

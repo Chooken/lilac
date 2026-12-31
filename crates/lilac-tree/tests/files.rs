@@ -1,4 +1,6 @@
 //! All of a file is in its tree, whatever is in the file.
+//!
+//! `LILAC_SEED=<number>` makes up other broken code, and `LILAC_ROUNDS=<number>` as many times as much.
 
 use std::path::{Path, PathBuf};
 
@@ -36,6 +38,8 @@ fn files() -> Vec<(PathBuf, String)> {
         }
     }
     assert!(files.len() > 500, "{} files", files.len());
+    // Each system lists them in an order of its own.
+    files.sort();
     files
 }
 
@@ -102,6 +106,11 @@ fn every_file_comes_back_byte_for_byte() {
     println!("{bytes} bytes");
 }
 
+/// What `LILAC_SEED` and `LILAC_ROUNDS` say: other made-up code than usual, and how many times as much.
+fn asked(name: &str, otherwise: u64) -> u64 {
+    std::env::var(name).map_or(otherwise, |text| text.parse().expect("a number"))
+}
+
 /// Numbers that look like chance and are the same each time.
 struct Random(u64);
 
@@ -117,7 +126,6 @@ impl Random {
 /// Files with pieces taken out, put in and moved, as they are while somebody types.
 #[test]
 fn broken_code_comes_back_too() {
-    let mut random = Random(0x51AB_33C9_0D21_77E5);
     let signs = [
         "{",
         "}",
@@ -145,8 +153,14 @@ fn broken_code_comes_back_too() {
         "@",
         "#",
     ];
-    let files: Vec<String> = files().into_iter().map(|(_, text)| text).collect();
-    for _ in 0..3000 {
+    // Git chooses the line ends for each system.
+    let files = files().into_iter();
+    let files: Vec<String> = files.map(|(_, text)| text.replace("\r\n", "\n")).collect();
+    let seed = asked("LILAC_SEED", 0);
+    let count = usize::try_from(3000 * asked("LILAC_ROUNDS", 1)).expect("small");
+    let broken = |at: usize| {
+        let own = (seed << 32 | at as u64) + 1;
+        let mut random = Random(own.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let text = &files[random.below(files.len())];
         let mut letters: Vec<char> = text.chars().take(6000).collect();
         for _ in 0..=random.below(6) {
@@ -169,13 +183,32 @@ fn broken_code_comes_back_too() {
             }
         }
         let text: String = letters.into_iter().collect();
-        for tree in [
-            Tree::read(&text),
-            Tree::read_loose(&text, Loose::Statements),
-            Tree::read_loose(&text, Loose::Values),
-        ] {
-            assert!(comes_back(&text, &tree), "{text}");
+        if random.below(2) == 0 {
+            text
+        } else {
+            text.replace('\n', "\r\n")
         }
+    };
+    let wrong = lilac_span::parallel::each(
+        count,
+        || (),
+        |(), at| {
+            let text = broken(at);
+            let read = std::panic::catch_unwind(|| {
+                [
+                    Tree::read(&text),
+                    Tree::read_loose(&text, Loose::Statements),
+                    Tree::read_loose(&text, Loose::Values),
+                ]
+                .iter()
+                .all(|tree| comes_back(&text, tree))
+            });
+            (!read.unwrap_or(false)).then_some(text)
+        },
+    );
+    let wrong: Vec<String> = wrong.into_iter().flatten().collect();
+    if let Some(first) = wrong.iter().min_by_key(|text| text.len()) {
+        panic!("{} of {count} fail, the shortest:\n{first}", wrong.len());
     }
 }
 

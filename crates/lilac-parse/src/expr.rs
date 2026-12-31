@@ -441,7 +441,7 @@ impl Parser {
             }
             TokenKind::LParen => {
                 if self.closure_outside_call(diags, token.span) {
-                    self.pos -= 1;
+                    self.pos = self.last_read();
                     return self.parse_function_value(diags, token.span);
                 }
                 let expr = self.with_struct_lit(true, |p| p.parse_expr(diags))?;
@@ -488,7 +488,7 @@ impl Parser {
             self.file,
         );
         // `@` and the name were read.
-        let first = self.pos - 2;
+        let first = self.read_before(self.last_read());
         let ty = self.parse_array_type(diags, &token)?;
         self.done(NodeKind::Type, first);
         self.part(Part::Type);
@@ -516,8 +516,8 @@ impl Parser {
             nodes: self.nodes.as_ref().map_or(0, Vec::len),
             recoveries,
         };
-        let names_field = self.peek_at(0).kind == TokenKind::Ident
-            && matches!(self.peek_at(1).kind, TokenKind::Eq | TokenKind::Comma);
+        let names_field = self.peek_at(1).kind == TokenKind::Ident
+            && matches!(self.peek_at(2).kind, TokenKind::Eq | TokenKind::Comma);
         if self.missing_brace().is_some() && !names_field {
             // Whatever it opens, it is no literal.
             let behind = self.tokens.get(self.pos).unwrap_or(&self.eof);

@@ -670,11 +670,12 @@ impl Parser {
         diags: &mut lilac_error::Diags,
         open: Span,
     ) -> bool {
-        self.pos -= 1;
+        let open_at = self.last_read();
+        let behind = std::mem::replace(&mut self.pos, open_at);
         let after = self.after_group(0);
         let is_empty = self.peek_at(1).kind == TokenKind::RParen;
         let body = after.map(|after| self.peek_at(after).kind);
-        self.pos += 1;
+        self.pos = behind;
 
         let is_closure =
             body == Some(TokenKind::FatArrow) || (is_empty && body == Some(TokenKind::LBrace));

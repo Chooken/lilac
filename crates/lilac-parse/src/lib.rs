@@ -491,10 +491,8 @@ impl Parser {
     }
 
     fn peek_at(&self, ahead: usize) -> &Token {
-        if self.braces.is_some() {
-            let behind = self.tokens.get(self.pos..).unwrap_or_default().iter();
-            let mut behind = behind.filter(|token| token.kind != TokenKind::StrayBrace);
-            return behind.nth(ahead).unwrap_or(&self.eof);
+        if let Some(braces) = &self.braces {
+            return self.peek_past_braces(braces, ahead);
         }
         self.tokens.get(self.pos + ahead).unwrap_or(&self.eof)
     }
@@ -870,7 +868,7 @@ impl Parser {
 
     fn prev_span(&self) -> Span {
         self.tokens
-            .get(self.pos.saturating_sub(1))
+            .get(self.last_read())
             .map_or_else(Span::dummy, |token| token.span)
     }
 }

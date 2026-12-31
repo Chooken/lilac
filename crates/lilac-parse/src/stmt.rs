@@ -574,7 +574,7 @@ impl Parser {
                     split_tag(&mut qualifier)
                 };
                 let tag = if let Some(tag) = swallowed {
-                    self.shorten_type(self.pos - 2);
+                    self.shorten_type(self.read_before(self.last_read()));
                     self.name_done(self.last_read());
                     tag
                 } else {

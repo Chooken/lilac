@@ -685,7 +685,7 @@ impl Parser {
         if self.peek().kind == TokenKind::At {
             let at = self.bump();
             let ident = self.expect(diags, TokenKind::Ident, "hook name after `@`")?;
-            self.name_done(self.pos - 2);
+            self.name_done(self.read_before(self.last_read()));
             let name = format!("@{}", ident.text);
             return Ok((name, join_spans(at.span, ident.span)));
         }

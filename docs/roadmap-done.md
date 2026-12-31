@@ -3478,6 +3478,9 @@ The memory was measured on Windows only. The calls that have Linux and macOS giv
 - **What an `extern` function gives is in `outs()`**, where it was taken for its body.
 - **Of a line that several statements or a brace are on, only the statement moves**, with its comments. `if a } else {` leaves `} else {`, as far in as the `if` it ends.
 - **Of 50,706 made-up mistakes** (32.8) 244 have fewer errors than before and 5 have one more: 45,995 errors in all, where it was 46,234.
+- **A `}` too many right behind a `(` no longer stops the parser** (found by CI's Mac): `a: Int = (})`. It went back one token for the `(` and stood at the brace that it had
+  passed over. Now there is one way to go back, and looking ahead sees missing braces as going there does. The tests with made-up code try the same on every system, and other
+  code with `LILAC_SEED`.
 
 ### 32.5 Trying a function (L)
 

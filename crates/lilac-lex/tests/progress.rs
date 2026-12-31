@@ -10,6 +10,7 @@
 //!
 //! Inputs are random strings over an alphabet weighted towards what the
 //! lexer branches on, from a fixed seed, so a failure reproduces exactly.
+//! `LILAC_SEED=<number>` takes others, and `LILAC_ROUNDS=<number>` as many times as many.
 
 use lilac_error::Diagnostic;
 use lilac_lex::Lexer;
@@ -107,10 +108,16 @@ fn check_progress(src: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What `LILAC_SEED` and `LILAC_ROUNDS` say: other made-up code than usual, and how many times as much.
+fn asked(name: &str, otherwise: u64) -> u64 {
+    std::env::var(name).map_or(otherwise, |text| text.parse().expect("a number"))
+}
+
 /// Runs the property over `CASES` inputs built from `pieces`.
 fn check_random_inputs(seed: u64, pieces: &[&str]) {
+    let seed = seed.wrapping_add(asked("LILAC_SEED", 0) << 1);
     let mut rng = Rng(seed);
-    for case in 0..CASES {
+    for case in 0..CASES as u64 * asked("LILAC_ROUNDS", 1) {
         let mut src = String::new();
         for _ in 0..rng.below(MAX_PIECES + 1) {
             src += pieces[rng.below(pieces.len())];

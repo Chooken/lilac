@@ -229,6 +229,28 @@ fn a_literal_with_a_mistake_keeps_the_rest() {
     );
 }
 
+/// A `}` too many may stand right behind a `(` that the parser goes back to.
+#[test]
+fn an_extra_brace_behind_a_parenthesis() {
+    let closure = [
+        "2: a closure here starts with `function`",
+        "2: this `}` closes nothing",
+    ];
+    for (line, errors) in [
+        ("a: Int = (}1) + 2", &["2: this `}` closes nothing"][..]),
+        ("a: Int = (})", &["2: expected expression, found `)`"]),
+        ("a: Int = (}) => 1", &closure),
+        ("a: Int = (}n) => n", &closure),
+    ] {
+        let read = read(&format!(
+            "f: function () nothing {{\n    {line}\n    z()\n}}\n"
+        ));
+        assert_eq!(read.errors, errors, "{line}");
+        assert!(read.has(NodeKind::Variable, line), "{line}");
+        assert!(read.has(NodeKind::Call, "z()"), "{line}");
+    }
+}
+
 /// What is around a wrong declaration is right, and what is after it is not taken for a part of it.
 #[test]
 fn a_wrong_member_is_the_only_wrong_one() {

@@ -1,5 +1,7 @@
 //! The formatter on all the Lilac code in the repository, on the same code with
 //! its layout scrambled, and on made-up programs.
+//!
+//! `LILAC_SEED=<number>` scrambles and makes up others, and `LILAC_ROUNDS=<number>` as many times as many.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -41,6 +43,17 @@ fn files() -> Vec<PathBuf> {
     files.sort();
     assert!(files.len() > 900, "only {} files", files.len());
     files
+}
+
+/// What `LILAC_SEED` and `LILAC_ROUNDS` say: other made-up code than usual, and how many times as much.
+fn asked(name: &str, otherwise: u64) -> u64 {
+    std::env::var(name).map_or(otherwise, |text| text.parse().expect("a number"))
+}
+
+/// The seeds of this run: `count` of them for each round.
+fn seeds(count: usize) -> (u64, usize) {
+    let rounds = usize::try_from(asked("LILAC_ROUNDS", 1)).expect("small");
+    (asked("LILAC_SEED", 0) << 32, count * rounds)
 }
 
 /// The same numbers for the same seed.
@@ -122,13 +135,20 @@ fn scrambled(text: &str, random: &mut Random) -> String {
 #[test]
 fn scrambled_files_settle() {
     let files = files();
+    let (first, count) = seeds(files.len());
     let results = lilac_span::parallel::each(
-        files.len(),
+        count,
         || (),
         |(), at| {
-            let file = &files[at];
-            let text = std::fs::read_to_string(file).expect("UTF-8");
-            let mut random = Random(text.len() as u64);
+            let file = &files[at % files.len()];
+            // Git chooses the line ends for each system, and the lengths are the seeds.
+            let mut text = std::fs::read_to_string(file).expect("UTF-8");
+            text = text.replace("\r\n", "\n");
+            let round = (at / files.len()) as u64;
+            let mut random = Random(first + (round << 32) + text.len() as u64);
+            if random.below(2) == 0 {
+                text = text.replace('\n', "\r\n");
+            }
             let name = file.display().to_string();
             settles(&scrambled(&text, &mut random), &name)
         },
@@ -295,12 +315,14 @@ impl Maker {
 
 #[test]
 fn made_up_programs_settle() {
+    let (first, made) = seeds(3_000);
     let results = lilac_span::parallel::each(
-        3_000,
+        made,
         || (),
-        |(), seed| {
+        |(), at| {
+            let seed = first + at as u64;
             let mut maker = Maker {
-                random: Random(seed as u64),
+                random: Random(seed),
                 text: String::new(),
             };
             for index in 0..3 {
@@ -315,5 +337,5 @@ fn made_up_programs_settle() {
         },
     );
     let count = results.iter().filter(|parses| **parses).count();
-    assert!(count > 2_500, "only {count} parse");
+    assert!(count > made / 6 * 5, "only {count} parse");
 }

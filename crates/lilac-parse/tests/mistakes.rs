@@ -3,6 +3,8 @@
 //!
 //! It takes every third file. `LILAC_MISTAKES=<file>` takes all, and writes what each mistake cost, to compare
 //! two parsers.
+//!
+//! `LILAC_SEED=<number>` makes other mistakes, and `LILAC_ROUNDS=<number>` as many times as many.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
@@ -27,7 +29,9 @@ fn files() -> Vec<(PathBuf, String)> {
                     folders.push(path);
                 }
             } else if path.extension().is_some_and(|end| end == "lilac") {
-                files.push((path.clone(), std::fs::read_to_string(&path).expect("reads")));
+                // Git chooses the line ends for each system, and the lengths are the seeds.
+                let text = std::fs::read_to_string(&path).expect("reads");
+                files.push((path, text.replace("\r\n", "\n")));
             }
         }
     }
@@ -137,6 +141,18 @@ struct Mistake {
     start: usize,
     end: usize,
     text: &'static str,
+}
+
+/// What `LILAC_SEED` and `LILAC_ROUNDS` say: other made-up code than usual, and how many times as much.
+fn asked(name: &str, otherwise: u64) -> u64 {
+    std::env::var(name).map_or(otherwise, |text| text.parse().expect("a number"))
+}
+
+/// Which numbers `text` gets in each round.
+fn seeds(text: &str) -> impl Iterator<Item = u64> {
+    let first = asked("LILAC_SEED", 0);
+    let length = text.len() as u64;
+    (first..first + asked("LILAC_ROUNDS", 1)).map(move |seed| length + (seed << 32))
 }
 
 /// Numbers that are the same each time.
@@ -337,8 +353,8 @@ fn a_mistake_costs_only_what_it_is_in() {
         if whole.errors > 0 || whole.tokens.len() < 20 {
             continue;
         }
-        let mut random = Random(text.len() as u64);
-        for mistake in mistakes(&text, &whole, &mut random) {
+        let made = seeds(&text).flat_map(|seed| mistakes(&text, &whole, &mut Random(seed)));
+        for mistake in made {
             let cost = cost(&text, &whole, &mistake);
             assert!(
                 cost.errors > 0 || cost.is_balanced,
@@ -433,15 +449,17 @@ fn a_program_that_parses_does_not_go_by_its_lines_beginnings() {
         if whole.errors > 0 {
             continue;
         }
-        let mut random = Random(text.len() as u64);
-        let mut scrambled = String::new();
-        for line in text.lines() {
-            scrambled.extend(std::iter::repeat_n(' ', random.below(12)));
-            scrambled.push_str(line.trim_start());
-            scrambled.push('\n');
+        for seed in seeds(&text) {
+            let mut random = Random(seed);
+            let mut scrambled = String::new();
+            for line in text.lines() {
+                scrambled.extend(std::iter::repeat_n(' ', random.below(12)));
+                scrambled.push_str(line.trim_start());
+                scrambled.push('\n');
+            }
+            let read = read(&scrambled);
+            assert_eq!(read.errors, 0, "{}", path.display());
+            assert!(kinds(&read) == kinds(&whole), "{}", path.display());
         }
-        let read = read(&scrambled);
-        assert_eq!(read.errors, 0, "{}", path.display());
-        assert!(kinds(&read) == kinds(&whole), "{}", path.display());
     }
 }

@@ -2824,3 +2824,101 @@ fn generic_arguments_that_are_values() {
         );
     }
 }
+
+/// Code in which the parser goes back over tokens that it read.
+const GOES_BACK: &str = "@note: function (a: Int) nothing {}
+
+main: function () nothing {
+    a: Int = (1) + (b)
+    c: List[Int].new(3)
+    d: Shapes.Box.make[Int](4)
+    e: @array(Int, 4) = @array(Int, 4) {}
+    f: function (n: Int) nothing { w(n) }
+    each((n) => (n) + 1)
+    match a {
+        Kind.Small => w(1)
+        Kind.Large -> size: Int => w(size)
+    }
+}
+";
+
+/// A `}` that opens nothing is passed over, and what stands around it is read as if it weren't there.
+#[test]
+fn a_brace_passed_over_changes_nothing_else() {
+    let read = |text: &str| {
+        let (tokens, errors) = lilac_lex::Lexer::lex_all(text, FileId(0));
+        assert!(errors.is_empty(), "{text}");
+        let mut diags = lilac_error::Diags::new();
+        let mut parser = Parser::new(tokens, FileId(0)).with_nodes();
+        let nodes = parser.parse_program(&mut diags).nodes;
+        (parser, nodes, diags.diagnostics().len())
+    };
+    let (whole, nodes, errors) = read(GOES_BACK);
+    assert_eq!(errors, 0);
+
+    let mut passed = 0;
+    for (behind, token) in whole.tokens.iter().enumerate() {
+        let (before, after) = GOES_BACK.split_at(token.span.hi.0 as usize);
+        let text = format!("{before} }} {after}");
+        let (parser, found, errors) = read(&text);
+        let is_passed = parser
+            .tokens
+            .get(behind + 1)
+            .is_some_and(|token| token.kind == TokenKind::StrayBrace);
+        if !is_passed {
+            continue;
+        }
+        passed += 1;
+        assert_eq!(errors, 1, "{text}");
+        // Its place among the tokens without the brace.
+        let place = |at: u32| at - u32::from(at as usize > behind + 1);
+        let found: Vec<_> = found
+            .iter()
+            .map(|node| (node.kind, node.part, place(node.first), place(node.end)))
+            .collect();
+        let wanted: Vec<_> = nodes
+            .iter()
+            .map(|node| (node.kind, node.part, node.first, node.end))
+            .collect();
+        assert_eq!(found, wanted, "{text}");
+    }
+    assert!(passed > 60, "only {passed}");
+}
+
+/// Looking ahead gives what going there gives, with braces that are missing and others that are too many.
+#[test]
+fn looking_ahead_is_going_there() {
+    let whole = lilac_lex::Lexer::lex_all(GOES_BACK, FileId(0)).0;
+    let mut missing = 0;
+    for token in &whole {
+        let (lo, hi) = (token.span.lo.0 as usize, token.span.hi.0 as usize);
+        let is_brace = matches!(token.kind, TokenKind::LBrace | TokenKind::RBrace);
+        let texts = [
+            format!("{} }} {}", &GOES_BACK[..hi], &GOES_BACK[hi..]),
+            format!("{} {{ {}", &GOES_BACK[..hi], &GOES_BACK[hi..]),
+            format!("{}{}", &GOES_BACK[..lo], &GOES_BACK[hi..]),
+        ];
+        for text in &texts[..if is_brace { 3 } else { 2 }] {
+            let mut parser = Parser::new(lilac_lex::Lexer::lex_all(text, FileId(0)).0, FileId(0));
+            while parser.peek().kind != TokenKind::Eof {
+                missing += usize::from(parser.missing_brace().is_some());
+                let ahead: Vec<Token> = (0..4).map(|ahead| parser.peek_at(ahead).clone()).collect();
+                let begin = parser.place();
+                for token in ahead {
+                    assert_eq!(
+                        (token.kind, token.span),
+                        (parser.peek().kind, parser.peek().span),
+                        "{text}"
+                    );
+                    parser.step();
+                }
+                (parser.pos, parser.taken) = (begin.0, begin);
+                let is_there = parser.missing_brace().is_none();
+                let span = parser.peek().span;
+                parser.step();
+                assert!(!is_there || parser.prev_span() == span, "{text}");
+            }
+        }
+    }
+    assert!(missing > 25, "only {missing}");
+}

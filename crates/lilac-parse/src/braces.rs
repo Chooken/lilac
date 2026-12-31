@@ -314,6 +314,37 @@ impl Parser {
         (missing.opens && taken == missing.closes).then_some(&missing.open)
     }
 
+    /// [`Parser::peek_at`] in a file with missing or extra braces: the first are there, the others not.
+    pub(crate) fn peek_past_braces<'a>(
+        &'a self,
+        braces: &'a Braces,
+        mut ahead: usize,
+    ) -> &'a Token {
+        let mut already = self.taken_here();
+        for at in self.pos..=self.tokens.len() {
+            if let Some(missing) = braces.get(&at) {
+                let closes = missing.closes.saturating_sub(already);
+                if ahead < closes {
+                    return &missing.close;
+                }
+                ahead -= closes;
+                if missing.opens && already <= missing.closes {
+                    if ahead == 0 {
+                        return &missing.open;
+                    }
+                    ahead -= 1;
+                }
+            }
+            already = 0;
+            match self.tokens.get(at) {
+                Some(token) if token.kind == TokenKind::StrayBrace => {}
+                Some(token) if ahead == 0 => return token,
+                _ => ahead = ahead.saturating_sub(1),
+            }
+        }
+        &self.eof
+    }
+
     /// How many of the missing braces here were taken.
     pub(crate) fn taken_here(&self) -> usize {
         if self.taken.0 == self.pos {

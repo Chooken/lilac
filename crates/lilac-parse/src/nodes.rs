@@ -199,7 +199,11 @@ impl Parser {
 
     /// Behind the last token that was read: braces that were passed over since are of nothing.
     fn end_here(&self) -> usize {
-        let mut end = self.pos;
+        self.end_before(self.pos)
+    }
+
+    /// Behind the last token before `end` that is no brace the parser passed over.
+    fn end_before(&self, mut end: usize) -> usize {
         let is_stray = |at: usize| {
             let token = self.tokens.get(at);
             token.is_some_and(|token| token.kind == TokenKind::StrayBrace)
@@ -212,7 +216,13 @@ impl Parser {
 
     /// The place of the last token that was read.
     pub(crate) fn last_read(&self) -> usize {
-        self.end_here().saturating_sub(1)
+        self.read_before(self.pos)
+    }
+
+    /// The place of the last token before `at` that was read. It may be further back than one: this is the
+    /// only way to go backwards.
+    pub(crate) fn read_before(&self, at: usize) -> usize {
+        self.end_before(at).saturating_sub(1)
     }
 
     /// Notes that the tokens from `first` to here are a `kind`.
@@ -334,7 +344,7 @@ impl Parser {
     /// The type just read held what is behind it: it ends at `end` instead, and so does
     /// the slot around it.
     pub(crate) fn shorten_type(&mut self, end: usize) {
-        let was = index(self.pos);
+        let was = index(self.end_here());
         if let Some(nodes) = &mut self.nodes {
             for node in nodes.iter_mut().rev().take_while(|node| node.end == was) {
                 node.end = index(end);
@@ -349,7 +359,7 @@ impl Parser {
         while at > 1 && self.tokens[at - 1].span.hi.0 != name.hi.0 {
             at -= 1;
         }
-        let first = at.saturating_sub(2);
+        let first = self.read_before(self.read_before(at));
         if self.nodes.is_none() {
             return first;
         }
