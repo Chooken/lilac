@@ -73,10 +73,21 @@ impl Built {
         Some(Self { dir })
     }
 
-    /// Runs it, and fails when it takes too long.
     fn run(&self, args: &[&str]) -> Output {
         let exe = self.dir.join(format!("it{}", std::env::consts::EXE_SUFFIX));
-        let mut program = Command::new(exe)
+        Self::run_command(Command::new(exe), args)
+    }
+
+    /// `run`, with the first processor alone.
+    fn run_on_one_core(&self, args: &[&str]) -> Output {
+        let mut command = Command::new("taskset");
+        command.args(["-c", "0"]).arg(self.dir.join("it"));
+        Self::run_command(command, args)
+    }
+
+    /// Runs it, and fails when it takes too long.
+    fn run_command(mut command: Command, args: &[&str]) -> Output {
+        let mut program = command
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -119,14 +130,18 @@ fn shares_are_right(args: &[&str]) {
 }
 
 fn is_right(program: &str, args: &[&str]) {
+    is_right_by(program, args, |built| built.run(&[]));
+}
+
+fn is_right_by(program: &str, args: &[&str], run: impl Fn(&Built) -> Output) {
     let Some(built) = Built::new(program, args) else {
         return;
     };
-    let first = built.run(&[]);
+    let first = run(&built);
     if first.status.success() {
         return;
     }
-    let second = built.run(&[]);
+    let second = run(&built);
     assert!(
         second.status.success(),
         "{args:?}:\n{}\nand again:\n{}",
@@ -143,6 +158,28 @@ fn known_shares_are_measured_right_in_debug() {
 #[test]
 fn known_shares_are_measured_right_in_release() {
     shares_are_right(&["--mode=release"]);
+}
+
+/// Whoever looks has the processor that the program worked on until then, each time.
+#[test]
+fn known_shares_are_measured_right_on_one_core() {
+    if cfg!(target_os = "linux") {
+        for mode in ["--mode=debug", "--mode=release"] {
+            is_right_by("known_shares", &[mode], |built| built.run_on_one_core(&[]));
+        }
+    }
+}
+
+/// A thread that sleeps most of the time is measured as well as one that always works. Not yet on Windows,
+/// where every wait ends on one beat, nor on one core, where whoever looks can come too late:
+/// `docs/profiling-plan.md` has the numbers.
+#[test]
+fn short_bursts_are_measured_right() {
+    if !cfg!(windows) {
+        for mode in ["--mode=debug", "--mode=release"] {
+            is_right("bursts", &[mode]);
+        }
+    }
 }
 
 /// `Profile` finds the names again, and gives each function its share: a function that was inlined

@@ -1,0 +1,119 @@
+// A thread that works for a millisecond and then sleeps, again and again, as one that answers requests
+// does. Each burst has two halves of the same work, each shorter than the time between two looks. So each
+// half has half of the samples' time, and all of it together is what the thread worked, though most looks
+// find it asleep. `crates/lilac-cli/tests/sampling.rs` runs it.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Threads
+
+BURSTS: Int => 2000
+
+/// How much each half does. By a clock it would be over sooner when another program took the core.
+STEPS: Int => 500000
+
+value: thread_local Float = 1.5
+
+spin: function (steps: Int) nothing {
+    index: Int = 0
+    loop if index < steps {
+        value = value * 0.9999999 + 0.5
+        index += 1
+    }
+}
+
+// What comes after the call keeps it from being a jump.
+
+first_half: function () nothing {
+    spin(STEPS)
+    value += 1.0
+}
+
+second_half: function () nothing {
+    spin(STEPS)
+    value += 1.0
+}
+
+Worker: structure {
+    run: function (self) nothing {
+        index: Int = 0
+        loop if index < BURSTS {
+            // Windows ends a sleep, and every other wait, on one beat of half a millisecond. So whoever looks
+            // would come at the same few places of each burst, if all began on it.
+            if @builtin.Target.os == .Windows {
+                spin(index * 7919 % 1000 * STEPS / 1000)
+            }
+
+            {
+                _part: Profiling.Part = Profiling.measure("first")
+                first_half()
+            }
+
+            {
+                _part: Profiling.Part = Profiling.measure("second")
+                second_half()
+            }
+
+            sleep(1)
+            index += 1
+        }
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    Thread[Worker].start(Worker {}).join()
+    work: Profiling.WorkReport = recording.work()
+    timeline: Profiling.Timeline = recording.timeline()
+
+    worked: Int = 0
+    work.threads.view().for_each((thread) {
+        if not thread.is_main {
+            worked += thread.work.worked.get_or(0)
+        }
+    })
+
+    first: Int = 0
+    second: Int = 0
+    // Those of what is around the two halves count as well.
+    all: Int = 0
+    timeline.samples.view().for_each((sample) {
+        if not timeline.tracks.read(sample.track).is_main {
+            all += sample.length
+        }
+    })
+
+    // Both lists are in the order of time.
+    index: Int = 0
+    timeline.samples.view().for_each((sample) {
+        loop if index < timeline.parts.get_count()
+                and timeline.parts.read(index).began + timeline.parts.read(index).length
+                < sample.at {
+            index += 1
+        }
+
+        if index < timeline.parts.get_count() and timeline.parts.read(index).began <= sample.at {
+            if timeline.names.read(timeline.parts.read(index).name).name == "first" {
+                first += sample.length
+            } else {
+                second += sample.length
+            }
+        }
+    })
+
+    share: Float = second as Float / (first + second).max(1) as Float * 100.0
+    covered: Float = all as Float / worked.max(1) as Float * 100.0
+    print_line($"the second half has {share.fixed(1)} of 100, wanted 50")
+    print_line($"the samples say {covered.fixed(1)} of 100 of what it worked")
+
+    if (share - 50.0).abs() > 6.0 or (covered - 100.0).abs() > 15.0 {
+        Process.exit(1)
+    }
+
+    print_line("right")
+}

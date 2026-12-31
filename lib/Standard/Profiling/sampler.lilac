@@ -5,9 +5,19 @@
 // until the thread stood still, so all samples together say how long each function worked. One that waits is only looked at when
 // it did something since: that says where it waits, and stands for no time.
 //
-// On macOS a thread that waits for a processor looks like one that runs. So a sample there stands for
-// what the thread worked meanwhile, by the kernel's account of it. By the clock, one that waited for
-// ten looks had ten samples at one place.
+// On a full computer whoever looks comes late himself, and then finds a thread at work more often than it
+// is (measured: samples that said twice to three times what the thread worked). So the samples of a
+// thread are made shorter, all by the same part, until they say together what it worked lately by the
+// system's count. That alone would be no length for a sample: what is worked after a stop would be lost,
+// and the end of each short burst of work would have too much (66 of 100 for the second of two equal halves).
+// On Windows nobody says how much it worked.
+//
+// On macOS a thread that waits for a processor looks like one that runs. By the clock, one that waited for
+// ten looks had ten samples at one place. So there, and only while every processor is busy, a sample stands
+// for what the thread worked since the last one.
+//
+// On Linux one that waits for a processor is left alone, but for the one that had this thread's own: until
+// then it worked. With a single processor that is each of them.
 //
 // Being stopped may take a thread at most 2 of 100 of its time, whatever else the computer does. So
 // after each stop it is left alone for as long as its stops cost on average, times fifty. Not for as
@@ -72,11 +82,20 @@ private {
         runs: @bit64
         is_settling: Bool
 
+        /// `Os.ThreadActivity.runs` at the last look, and whether it could have run then and had no
+        /// processor.
+        seen: @bit64
+        is_queued: Bool
+
         /// Until when its time is in samples, or was found to be none of its work.
         looked: @bit64
 
         /// `Os.StoppedThread.worked` when it was stopped last.
         worked: @bit64
+
+        /// How long it worked lately, and how long its samples say so by the clock.
+        lately_worked: Float
+        lately_told: Float
 
         /// What its stops cost on average, in nanoseconds, times `COSTS`.
         costs: Int
@@ -298,7 +317,6 @@ private {
     /// long again.
     pause: function (sampled: ref SampledThread, cost: Int) nothing {
         sampled.costs += cost - sampled.costs / COSTS
-        sampled.alone_until = now() + vary(pause_after(sampled.costs).max(2))
     }
 
     wait_until: function (timer: readonly Os.PaceTimer, moment: Int) nothing {
@@ -344,6 +362,11 @@ private {
             return
         }
 
+        // After every look, whatever it finds. Were it only after a stop, one that sleeps would be looked at
+        // more often than one that works: each time that it wakes up its beginning would be seen, and the rest
+        // would fall into the pause (measured: 67 of 100 for the first of two equal halves).
+        sampled.alone_until = (moment as Int64) as Int + vary(pause_after(sampled.costs).max(2))
+
         since: @bit64 = sampled.looked
         sampled.looked = moment
         passed: Int = (@i_sub_64(moment, since) as Int64) as Int
@@ -354,7 +377,18 @@ private {
             return
         }
 
-        if not activity.is_running {
+        is_running: Bool = activity.is_running
+        has_worked: Bool = activity.runs != sampled.seen
+        sampled.seen = activity.runs
+
+        if not is_running and not has_worked and sampled.is_queued {
+            // It still waits for a processor.
+            return
+        }
+
+        sampled.is_queued = false
+
+        if not is_running {
             // It has only answered since.
             if sampled.is_settling
                     and @i_less_than_u_64(
@@ -368,6 +402,19 @@ private {
 
             if activity.runs == sampled.runs {
                 return
+            }
+
+            match Os.thread_pause(sampled.thread) {
+                // To answer it would need its turn, and all others would be looked at only after that.
+                .Queues => {
+                    sampled.is_queued = true
+                    return
+                }
+                // It worked until this thread woke up on its processor.
+                .MadeRoom => {
+                    is_running = true
+                }
+                .Waits => {}
             }
         }
 
@@ -392,13 +439,13 @@ private {
         // Nothing happened in it while it stood still, so that is the sample's time, and the end of
         // what it stands for. Before and after that it worked, for as long as this thread had to wait
         // for a processor itself.
-        length: @bit64 = length_of(ref sampled, stopped, since)
+        length: @bit64 = length_of(ref sampled, stopped, since, is_running)
         ticks: @bit64 = if has_counter() then stopped.at else stopped.at_nanos
         pause(ref sampled, stopped.held)
         sampler().costs += stopped.held - sampler().costs / COSTS
         sampler().use.stopped += stopped.held
 
-        if not activity.is_running {
+        if not is_running {
             sampled.is_settling = stopped.runs == 0x0
             sampled.runs = if sampled.is_settling then activity.runs else stopped.runs
         } else if length == 0x0 {
@@ -412,7 +459,7 @@ private {
             ref sampled,
             ref stopped,
             ticks,
-            if activity.is_running then length else 0x0
+            if is_running then length else 0x0
         )
     }
 
@@ -420,7 +467,8 @@ private {
     length_of: function (
         sampled: ref SampledThread,
         stopped: readonly Os.StoppedThread,
-        since: @bit64
+        since: @bit64,
+        is_running: Bool
     ) length: @bit64 {
         // Linux says it by another clock, which may be a little behind.
         if @i_less_than_u_64(sampled.looked, stopped.at_nanos) {
@@ -429,15 +477,44 @@ private {
 
         length = at_least_one(@i_sub_64(sampled.looked, since))
 
-        if stopped.worked != 0x0 {
-            worked: @bit64 = @i_sub_64(stopped.worked, sampled.worked)
+        // Nobody knows how much it had worked before it was looked at first.
+        if stopped.worked == 0x0 or sampled.worked == 0x0 {
             sampled.worked = stopped.worked
+            return
+        }
 
+        worked: @bit64 = @i_sub_64(stopped.worked, sampled.worked)
+        sampled.worked = stopped.worked
+        sampled.lately_worked += (worked as Int64) as Float
+
+        if not is_running {
+            return
+        }
+
+        sampled.lately_told += (length as Int64) as Float
+
+        if RUNS_IN_QUEUE and sampler().is_full {
             if @i_less_than_u_64(worked, length) {
                 length = worked
             }
+        } else if sampled.lately_worked < sampled.lately_told {
+            part: Float = sampled.lately_worked / sampled.lately_told
+            length = at_least_one(
+                ((length as Int64) as Float * part).to_int_truncated() as Int64 as @bit64
+            )
+        }
+
+        if sampled.lately_told > LATELY {
+            sampled.lately_worked /= 2.0
+            sampled.lately_told /= 2.0
         }
     }
+
+    /// Whether the system says of a thread that waits for a processor that it runs.
+    RUNS_IN_QUEUE: Bool => @builtin.Target.os == .MacOs or @builtin.Target.os == .Ios
+
+    /// Nanoseconds of a thread's samples after which older ones count half.
+    LATELY: Float => 500000000.0
 
     /// 0 says that a thread waited. Where a clock ticks seldom, one that works may have done so for
     /// no tick yet.
@@ -532,8 +609,12 @@ private {
                 number = number_of_thread(thread.id)
                 runs = 0x0
                 is_settling = false
+                seen = 0x0
+                is_queued = false
                 looked = (now() as Int64) as @bit64
                 worked = 0x0
+                lately_worked = 0.0
+                lately_told = 0.0
                 costs = sampler().costs
                 alone_until = now() + vary(pause_after(sampler().costs).max(2))
                 turn = 0

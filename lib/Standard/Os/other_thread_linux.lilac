@@ -159,6 +159,52 @@ private {
         nanos = @i_add_64(@i_mul_64(time.tv_sec, nanos_per_second), time.tv_nsec)
     }
 
+    /// The time that a thread has worked says that it doesn't run, and this says why.
+    linux_pause: function (thread: OtherThread) why: ThreadPause {
+        path: NumberedPath = path_of_thread(thread.id, "/stat")
+        reader: NumberReader = NumberReader.START
+        state: Byte = 0
+        processor: Int = -1
+
+        // The name in brackets can have anything in it. After that come the state, `R` for one that runs or
+        // could, and numbers: the 36th is the processor that it was on last.
+        read_bytes_of(
+            path.text() as @byte_buffer,
+            (byte) {
+                if byte == CLOSING {
+                    reader = NumberReader.START
+                    return
+                }
+
+                if reader.word == 0 and byte != SPACE {
+                    state = byte
+                }
+
+                if reader.take(byte) {
+                    if reader.word == 36 {
+                        processor = reader.value
+                    }
+
+                    reader.pass()
+                }
+            }
+        ) else {
+            why = .Waits
+            return
+        }
+
+        own: @bit32 = 0xFFFFFFFF
+        Linux.getcpu(ref own, null())
+
+        why = if state != RUNNABLE
+                then .Waits
+            else if processor == number_as_int(own)
+                then .MadeRoom
+            else .Queues
+    }
+
+    RUNNABLE: Byte => 82
+
     linux_copy: function (
         thread: ref OtherThread,
         into: ref unknown,
@@ -187,6 +233,10 @@ private {
         stopped.link = answer.link
         @array_at(ref stopped.registers, 0x4) = answer.stack
         @array_at(ref stopped.registers, 0x5) = answer.frame
+
+        if thread_work(thread.id) -> worked: @bit64 {
+            stopped.worked = worked
+        }
     }
 
     /// When a thread was asked, and how long it took until the answer was here, by both clocks. So one
@@ -549,4 +599,32 @@ private {
 
     hex_digit: function (byte: Byte) Uint =>
         if byte >= LETTER_A then byte as Uint - 87 else byte as Uint - 48
+
+    /// Only a program with special rights may go before others. But any may ask for short turns, and who
+    /// wants little has its turn sooner. Without that, on one processor a thread that works for less than a
+    /// millisecond would be done before it is looked at.
+    hurry_linux_thread: function () nothing {
+        shares: Linux.sched_attr = Linux.sched_attr {
+            size = 0x0
+            sched_policy = 0x0
+            sched_flags = 0x0
+            sched_nice = 0x0
+            sched_priority = 0x0
+            sched_runtime = 0x0
+            sched_deadline = 0x0
+            sched_period = 0x0
+        }
+
+        size: @bit32 = @truncate(@size_of(Linux.sched_attr))
+
+        // All else stays as it is. `SCHED_OTHER` is 0.
+        if Linux.is_error(Linux.sched_getattr(0x0, ref shares, size, 0x0))
+                or shares.sched_policy != 0x0 {
+            return
+        }
+
+        shares.size = size
+        shares.sched_runtime = 0x186A0
+        Linux.sched_setattr(0x0, ref shares, 0x0)
+    }
 }

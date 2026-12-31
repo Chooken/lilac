@@ -33,12 +33,24 @@ ThreadActivity: structure {
     is_running: Bool
 
     /// Whether it would run if there were a processor for it. Only Windows says that apart: for macOS
-    /// such a thread runs, and for Linux it doesn't.
+    /// such a thread runs, and for Linux it doesn't: [thread_pause] says it there.
     is_queued: Bool
 
     /// Goes up when it runs. One that doesn't run, with the same number as before, hasn't run
     /// meanwhile.
     runs: @bit64
+}
+
+/// Why a thread doesn't run.
+ThreadPause: either {
+    /// It has nothing to do, or can't go on yet.
+    Waits
+
+    /// It could run, and no processor is free.
+    Queues
+
+    /// It could run, and whoever asks has its processor. It is there again once that one waits.
+    MadeRoom
 }
 
 /// A thread that was stopped for a moment, as it was then.
@@ -62,7 +74,7 @@ StoppedThread: structure {
     runs: @bit64
 
     /// How many nanoseconds it had worked on a processor until then, over all its life. 0 for
-    /// unknown: only macOS needs it, where one that waits for a processor counts as running.
+    /// unknown, on Windows.
     worked: @bit64
 
     /// How many nanoseconds it was kept from its work. On Linux without what the signal costs.
@@ -171,6 +183,18 @@ thread_activity: function (thread: OtherThread) activity: ThreadActivity else no
         }
     } else {
         fail
+    }
+}
+
+/// Why a thread that isn't running doesn't, on Linux, where that costs some microseconds. Ask only of one
+/// that did something since it was asked last. Elsewhere [thread_activity] says all that is known.
+thread_pause: function (thread: OtherThread) why: ThreadPause {
+    why = .Waits
+
+    match PLATFORM {
+        .Linux => {
+            why = linux_pause(thread)
+        }
     }
 }
 
@@ -371,6 +395,9 @@ hurry_this_thread: function () nothing {
         .Windows => {
             // `THREAD_PRIORITY_HIGHEST`.
             Windows.SetThreadPriority(Windows.GetCurrentThread(), 0x2)
+        }
+        .Linux => {
+            hurry_linux_thread()
         }
         .Darwin => {
             // `QOS_CLASS_USER_INTERACTIVE`.

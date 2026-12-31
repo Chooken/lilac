@@ -42,6 +42,28 @@ clone: function (flags: @bit_native, stack: ref unknown, parent_tid: ref unknown
 
 set_tid_address: function (tidptr: ref unknown) @bit_native => system_call(call_number(218, 96), @ptr_to_address(tidptr), 0x0, 0x0, 0x0, 0x0, 0x0)
 
+/// Writes the number of the processor that this thread is on to `cpu`. `node` may be null.
+getcpu: function (cpu: ref @bit32, node: ref unknown) @bit_native => system_call(call_number(309, 168), @ptr_to_address(ref cpu as ref unknown), @ptr_to_address(node), 0x0, 0x0, 0x0, 0x0)
+
+/// How the system shares a processor out to a thread.
+sched_attr: structure {
+    size: @bit32
+    sched_policy: @bit32
+    sched_flags: @bit64
+    sched_nice: @bit32
+    sched_priority: @bit32
+    sched_runtime: @bit64
+    sched_deadline: @bit64
+    sched_period: @bit64
+}
+
+/// Of thread `pid` (0: the caller). `size` is that of `attr`, and `flags` is 0.
+sched_getattr: function (pid: @bit32, attr: ref sched_attr, size: @bit32, flags: @bit32) @bit_native => system_call(call_number(315, 275), @extend_sign(pid), @ptr_to_address(ref attr as ref unknown), @extend_zero(size), @extend_zero(flags), 0x0, 0x0)
+
+/// For an ordinary thread `sched_runtime` is how long its turns are, in nanoseconds from 100,000 on. Before
+/// Linux 6.12 that says nothing.
+sched_setattr: function (pid: @bit32, attr: ref sched_attr, flags: @bit32) @bit_native => system_call(call_number(314, 274), @extend_sign(pid), @ptr_to_address(ref attr as ref unknown), @extend_zero(flags), 0x0, 0x0, 0x0)
+
 sched_yield: function () @bit_native => system_call(call_number(24, 124), 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
 
 /// Fills `mask` with the processors thread `pid` (0: the caller) may run

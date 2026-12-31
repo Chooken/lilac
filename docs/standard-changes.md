@@ -42,6 +42,11 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   which file code is from (`find_code`), name this thread (`name_this_thread`) and wait for a millisecond (`PaceTimer`).
 - **Mended.** On Linux, waiting for a key with a time limit became waiting without one when a signal came. And a recording took more and more memory while somebody
   looked at it, whatever `most_memory` said: now it is twice that at most.
+- **Mended on Linux.** A program on one core had hardly a sample with a length, since whoever looks takes the core away. `Os.thread_pause` says now
+  why a thread doesn't run, and the thread that looks asks for short turns, so that it comes in time.
+  On every system a thread is now left alone after each look, not only after a stop: before, the beginnings of
+  short bursts of work had too large a share. On Windows, bursts that begin with the end of a wait and are shorter
+  than a millisecond still are measured roughly, since every wait there ends on one beat of half a millisecond. And a stack is copied by the kernel, which stops where memory ends.
 - **Tests.** `tests/standard`'s `Profiling` (`samples.lilac`), `crates/lilac-cli/tests/sampling.rs` with `tests/sampling`, and `shared_library.rs`.
 
 ## How much each thread worked: `Recording.work` (33.9)

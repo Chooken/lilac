@@ -355,6 +355,21 @@ others `<redacted>` (from memory, not looked up). That is about 150 lines by est
   macOS moves a thread that was stopped to the slow cores (95% of its work there, 42% without a recording). That alone doesn't explain it: a C program that stops a thread as often has the same move and is 0.4% slower. What the rest is isn't known.
   A signal in place of the stop, as on Linux, keeps the thread on its cores, but was no quicker (1.3%), and its answer takes 3.8 ms on average.
 
+**Threads that work for a moment and sleep again** (2026-12-31, `tests/sampling/bursts.lilac`: a millisecond of work in two equal halves, then a sleep). The second half should have 50 of 100:
+
+- *What the thread worked is no length for a sample* while there are free processors. Each stop would count what was worked since the last one, so what comes after it is lost and the end of a burst has too much: 63 to 66 of 100, and
+  all samples together said 36 to 39 of 100 of the work. By the clock the shares are right: 50.5 to 51.2 on Linux. Only macOS needs the other way, while all processors are busy, since there one that queues looks like one that runs.
+- *On a full computer the clock says too much.* Whoever looks is late himself, and then finds a thread at work more often than it is: two to three times what it worked. Never letting a thread's samples say more than it had worked brought the first mistake back (57 and 60 of 100).
+  Now all of a thread's samples are made shorter by the same part, by what it worked lately, so no place in a burst is favoured. On Linux they say 99.6 to 100 of 100 of the work then. Windows doesn't say what a thread worked in nanoseconds, so there it isn't done.
+- *A thread is left alone after every look*, not only after a stop. Before, one that slept was looked at more often than one that worked, so each burst was caught at its beginning. On Windows the samples then said 61 to 69 of 100 of the work, and 80 to 94 after.
+- *On one processor* whoever looks has to get it first. On Linux 6.12 and later it asks for short turns (`sched_setattr`), and an older system takes no notice. Bursts of a millisecond had 53.6 to 56.4 there
+  with that, and those of a quarter of one 72 to 74, so one core isn't in the test.
+- *On Windows* every wait ends on one beat of half a millisecond. A burst that begins with the end of a wait is looked at in the same two or three places each time: 0, 0.5 and 1.0 ms after its beginning. In the test that made 31 to 42 of 100,
+  so there a part of less than a millisecond right after a wait can be off by a third. Two halves of 3 ms had 52. Tried, and left out: a look that waits for a part of the half millisecond by chance, in a busy loop. The samples were spread out then, but the second half still had only
+  41 to 42, and it would take about a quarter of a core. [py-spy](https://docs.rs/py-spy/0.4.2/src/py_spy/timer.rs.html) varies its pauses by chance, as is done here, which can't reach below the beat, and Firefox says of its
+  [busy loop](https://bugzilla.mozilla.org/show_bug.cgi?id=1574815) what it costs (both read only in a search's summary).
+- *In a virtual machine* (WSL 2) the processor's counter and the system's clock went apart in 4 of 10 runs, by up to 25 ms in 4 s, with no profiler at all. Times of parts go by the first and lengths of samples by the second, so there they may differ by that.
+
 ## Who allocates and who waits: what others do (looked up on 2026-12-30, for step 4)
 
 **Needed:** for each allocation by whom and of what, how long it lived, and what stayed between two moments; for each wait where, for what, and who was to blame.

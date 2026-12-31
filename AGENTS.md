@@ -432,7 +432,9 @@
   processor is never stopped. How long a thread is left alone after a stop (`pause`) **may not depend on where the sample was**, or shares go wrong (`full_computer.lilac`).
   What tells one file from another at its place is `is_still_there`: beginnings alone can be the same. The looks have a lock (`lock_looks`): a library goes, and the program ends, only
   between two of them. A sample stands for the time since the last look when the thread ran, and for none when
-  it waited. On macOS a thread that waits for a processor looks like one that runs, so there it stands for what the thread worked (`StoppedThread.worked`). Its length and its time are of one moment, when the thread
+  it waited. On macOS a thread that waits for a processor looks like one that runs, so there it stands for what the thread worked (`StoppedThread.worked`)
+  while all are busy. Never otherwise: by that count short bursts get too little, and their ends too much (`bursts.lilac`). But all lengths of a thread are made shorter by one part, so that together they say what it worked lately. On Linux a look that pushes a thread off its processor finds it not running: `Os.thread_pause` says so
+  (`known_shares_are_measured_right_on_one_core`). Its length and its time are of one moment, when the thread
   stood still. Every Windows function needs an unwind table (`say_how_to_unwind`), the backend's own too.
   After a change run `tests/sampling/never_hangs.lilac` for ten minutes in both modes (its argument is seconds), and `known_shares.lilac 60000`.
 - Who allocates and who waits (33.4; `notes.lilac` in `lib/Standard`, `Profiling/{own_notes,allocation_notes,wait_notes}.lilac`): the hooks are an `if` on `noting` or
