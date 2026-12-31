@@ -400,7 +400,9 @@
   A failure is `false` in the tables and a `LoadError` in the handles. The integers' methods come from `numeric_types.pl`.
 - `Standard.Profiling` (`docs/profiling-plan.md`, `docs/profile-format.md`): a thread claims a
   `ThreadLog` with its outermost part (`has_log`) and lets it go with that one, so nothing
-  is left of a thread that ends; a contained one that panics lets it go by `leave_log`. A
+  is left of a thread that ends; a contained one that panics lets it go by `leave_log`. **Whoever writes to it is between
+  `begin_use` and `end_use`**: a part's name is put together in there, by hooks that may wait, measure or count, which use the same log.
+  What the recorder reads for itself is behind a `Quiet`, or it is a wait of the program's (on Linux a thread's name is a file). A
   record is 16 bytes, published by `Block.used`, and a full block goes behind `recorder_lock`, taken by
   `lock_briefly`: nothing there may panic or allocate, so memory is pages. Each block restates the
   open parts (`restate_open`), so any may be given up. A `Snapshot` keeps blocks from being

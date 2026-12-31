@@ -204,7 +204,7 @@ private {
         is_long: Bool = length as Uint64 as Float64 >= ticks_at(shift)
         kind: WaitReason = wait_state.kind
 
-        if not has_quiet_log() {
+        if not begin_quiet_use() {
             return
         }
 
@@ -241,7 +241,7 @@ private {
             )
         }
 
-        leave_quiet_log()
+        end_use()
     }
 
     number_of_reason: function (kind: WaitReason) number: Int {
@@ -290,7 +290,7 @@ private {
 
         call: @bit32 = own_call()
 
-        if has_quiet_log() {
+        if begin_quiet_use() {
             log: ref ThreadLog = ref log_at(state.log)
 
             if make_room(ref log, 3, ticks) {
@@ -314,26 +314,25 @@ private {
                 )
             }
 
-            leave_quiet_log()
+            end_use()
         }
 
         leave_notes()
     }
 
-    /// `has_log`, where a contained thread may not end.
-    has_quiet_log: function () has_log_now: Bool {
+    /// `begin_use`, where a contained thread may not end.
+    begin_quiet_use: function () has_log_now: Bool {
+        state.users += 1
+
         if state.log != 0x0 {
             has_log_now = has_log()
         } else {
             // `prepare_log` says whose it is now.
             has_log_now = has_room_to_hold() and claim_free_log() and prepare_log()
         }
-    }
 
-    /// No part keeps it.
-    leave_quiet_log: function () nothing {
-        if log_at(state.log).depth == 0 {
-            release_log()
+        if not has_log_now {
+            end_use()
         }
     }
 }

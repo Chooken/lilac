@@ -81,6 +81,7 @@ private {
 
     /// From now on what threads do counts. Somebody records.
     begin_work: function () nothing {
+        _quiet: Quiet = Quiet.begin()
         program: Os.WorkCounts = Os.program_counts()
         work_lock.lock_briefly()
 
@@ -162,6 +163,7 @@ private {
     }
 
     note_end: function () nothing {
+        _quiet: Quiet = Quiet.begin()
         id: @bit64 = Os.current_thread_id()
         name: Threads.ThreadName = name_of_this_thread()
         number: @bit32 = if state.recording == current_recording() then state.number else 0x0

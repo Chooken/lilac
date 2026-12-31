@@ -394,7 +394,7 @@ private {
 
         part = Part.NONE
 
-        if not has_log() {
+        if not begin_use() {
             return
         }
 
@@ -418,6 +418,7 @@ private {
         }
 
         part = Part { log = state.log, recording = log.recording, depth = depth }
+        end_use()
     }
 
     close_part: function (address: @bit_native, part_recording: @bit32, depth: Int) nothing {
@@ -438,7 +439,8 @@ private {
         add_record(ref log, Record { ticks = ticks, what = what_of(.PartEnds, depth), name = 0x0 })
         log.depth = depth - 1
 
-        if log.depth == 0 {
+        // A name's `@format` hook may measure something itself, before the part with that name is open.
+        if log.depth == 0 and state.users == 0 {
             release_log()
         }
     }
@@ -523,15 +525,11 @@ private {
 
     /// Does `work` with this thread's log, which is claimed for it when no part is open.
     with_log: function (work: scoped function (ref ThreadLog) nothing) nothing {
-        if not has_log() {
+        if not begin_use() {
             return
         }
 
         work(ref log_at(state.log))
-
-        // No part keeps it.
-        if log_at(state.log).depth == 0 {
-            release_log()
-        }
+        end_use()
     }
 }

@@ -469,7 +469,8 @@ fn it_says_whether_a_change_did_anything() {
     assert_eq!(out.status.code(), Some(1));
     expect_all(&text(&out), &["to compare with: run `lilac profile` first"]);
 
-    assert!(project.profile(&["-q"], &[]).status.success());
+    let before = project.profile(&["-q"], &[]);
+    assert!(before.status.success(), "{}", text(&before));
     project.write(&PROGRAM.replace("=> 1500000", "=> 4500000"));
     let out = project.profile(&["-q", "--compare", "--runs=6"], &[]);
     let said = text(&out);

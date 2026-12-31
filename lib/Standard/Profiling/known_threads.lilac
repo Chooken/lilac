@@ -59,6 +59,8 @@ private {
         name = Threads.current_name()
 
         if name.is_empty() {
+            // Linux has it in a file, and to read that is no wait of the program's.
+            _quiet: Quiet = Quiet.begin()
             bytes: @array(Byte, 256) = @array(Byte, 256) {}
             text: ref unknown = ref bytes as ref unknown
             name = Threads.ThreadName.of_bytes(bytes_of(text, Os.this_thread_name(text, 256)))

@@ -220,6 +220,8 @@ private {
     }
 
     look_at_threads: function (_argument: ref unknown) nothing {
+        // It reads files on Linux, which is none of what the program waits for.
+        _quiet: Quiet = Quiet.begin()
         Os.hurry_this_thread()
         timer: Os.PaceTimer = Os.PaceTimer.new()
         me: @bit64 = Os.current_thread_id()

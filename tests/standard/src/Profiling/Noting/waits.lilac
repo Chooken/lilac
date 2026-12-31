@@ -47,6 +47,113 @@ name_of: function (timeline: readonly Profiling.Timeline, track: Int) name: Stri
 
 MILLISECOND: Int => 1000000
 
+/// A name whose hook does something that is recorded too.
+BusyName: structure {
+    what: Int
+}
+
+@format: function (name: ref BusyName, out: ref Formatter) nothing {
+    if name.what == 0 {
+        // Long enough to be noted for certain.
+        sleep(20)
+    } else if name.what == 1 {
+        _part: Profiling.Part = Profiling.measure("in the name")
+    } else {
+        Profiling.count("counted in the name", 1)
+    }
+
+    out.write("busy")
+}
+
+/// Its first part has such a name.
+WithBusyName: structure {
+    name: BusyName
+
+    run: function (self) nothing {
+        _part: Profiling.Part = Profiling.measure($"{self.name} {self.name.what}")
+        _inner: Profiling.Part = Profiling.measure("inside")
+    }
+}
+
+test "what a part's name does while it is put together leaves the part its log" {
+    recording: Profiling.Recording = record_waits()
+
+    what: Int = 0
+    loop if what < 3 {
+        thread: WithBusyName = WithBusyName { name = BusyName { what = what } }
+        Thread[WithBusyName].start(thread).join()
+        what += 1
+    }
+
+    timeline: Profiling.Timeline = recording.timeline()
+    seen: Int = 0
+    inside: Int = 0
+    in_name: Int = 0
+    timeline.parts.view().for_each((part) {
+        name: String = timeline.names.read(part.name).name
+
+        if name.contains("busy ") {
+            expect_equal(part.depth, 0)
+            seen += 1
+        } else if name == "inside" {
+            expect_equal(part.depth, 1)
+            inside += 1
+        } else if name == "in the name" {
+            expect_equal(part.depth, 0)
+            in_name += 1
+        }
+    })
+
+    expect_equal(seen, 3)
+    expect_equal(inside, 3)
+    expect_equal(in_name, 1)
+    expect_equal(timeline.numbers.get_count(), 1)
+    expect(of_kind(recording.waits(), .Sleep).get_count() == 1)
+}
+
+/// Without a name, so that its first part has to ask for one.
+Nameless: structure {
+    run: function (self) nothing {
+        _part: Profiling.Part = Profiling.measure("of a nameless one")
+        _inner: Profiling.Part = Profiling.measure("inside of it")
+    }
+}
+
+test "a part that waits while it begins keeps its log" {
+    recording: Profiling.Recording = record_waits()
+
+    // Whether a wait is noted is chance: about one of some hundred that take microseconds.
+    round: Int = 0
+    loop if round < 250 {
+        threads: ThreadGroup[Nameless] = ThreadGroup[Nameless].new()
+
+        index: Int = 0
+        loop if index < 4 {
+            threads.start(Nameless {})
+            index += 1
+        }
+
+        threads.join()
+        round += 1
+    }
+
+    outer: Int = 0
+    inner: Int = 0
+    timeline: Profiling.Timeline = recording.timeline()
+    timeline.parts.view().for_each((part) {
+        name: String = timeline.names.read(part.name).name
+
+        if name == "of a nameless one" and part.depth == 0 {
+            outer += 1
+        } else if name == "inside of it" and part.depth == 1 {
+            inner += 1
+        }
+    })
+
+    expect_equal(outer, 1000)
+    expect_equal(inner, 1000)
+}
+
 guarded: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
 readable: Sync.RwLock[Int] = Sync.RwLock[Int].new(0)
 has_lock: Sync.AtomicBool = Sync.AtomicBool.new(false)

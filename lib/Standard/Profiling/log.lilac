@@ -59,6 +59,9 @@ private {
         /// Its number, in the recording `recording`.
         number: @bit32
         recording: @bit32
+
+        /// How many are in the middle of using its log (`begin_use`).
+        users: Int
     }
 
     state: thread_local ThreadState = ThreadState {
@@ -66,6 +69,29 @@ private {
         last_log = 0x0
         number = 0x0
         recording = 0x0
+        users = 0
+    }
+
+    /// `has_log`, for whoever writes to the log: then `end_use` it. Until that nobody lets it go. To begin
+    /// a part a thread may have to put its name together, and whatever a `@format` hook does then (wait,
+    /// measure, count) uses the log in the middle of it.
+    begin_use: function () is_ready: Bool {
+        state.users += 1
+        is_ready = has_log()
+
+        if not is_ready {
+            @unlikely()
+            end_use()
+        }
+    }
+
+    /// Lets the log go when no part keeps it.
+    end_use: function () nothing {
+        state.users -= 1
+
+        if state.users == 0 and state.log != 0x0 and log_at(state.log).depth == 0 {
+            release_log()
+        }
     }
 
     /// Gives this thread a log for the recording that goes on, unless it has one: false when none
@@ -89,11 +115,6 @@ private {
         if current == 0x0 {
             @unlikely()
             is_ready = false
-
-            if log_at(state.log).depth == 0 {
-                release_log()
-            }
-
             return
         }
 
