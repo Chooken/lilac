@@ -87,6 +87,22 @@ Advice: structure {
         judge_page_faults(ref list, work, frames)
     }
 
+    /// Whether the threads waited for a core for a tenth of the time that they worked, and for 10 ms at least. Then
+    /// what they did took longer than it would have alone, whoever had the cores. Never where the system doesn't say
+    /// it.
+    waits_much_for_cores: function (work: readonly Profiling.WorkReport) Bool =>
+        work.program.waited_for_core.get_or(0) >= MUCH_WAITING
+        and work.program.waited_for_core.get_or(0) > work.program.worked.get_or(0) / 10
+
+    /// Whether the program alone would keep more than all cores busy: what its threads worked and waited for a core
+    /// together is a tenth more than the cores have time for. With less than that, other programs had them.
+    has_too_many_threads: function (work: readonly Profiling.WorkReport) is_too_many: Bool {
+        wanted: Int =
+            work.program.worked.get_or(0).saturating_add(work.program.waited_for_core.get_or(0))
+        there_is: Int = work.lasted.saturating_multiply(work.cores)
+        is_too_many = there_is > 0 and wanted / 11 >= there_is / 10
+    }
+
     /// What there is to say about the memory, for a program that looks at its own.
     about_memory: function (memory: readonly Profiling.MemoryReport) list: List[Advice] {
         list = List[Advice].new()
@@ -353,19 +369,18 @@ private {
         })
     }
 
-    /// Not every system says how long a thread waited for a core.
     judge_cores: function (list: ref List[Advice], work: readonly Profiling.WorkReport) nothing {
         waited: Int = work.program.waited_for_core.get_or(0)
         worked: Int = work.program.worked.get_or(0)
 
-        if waited < MUCH_WAITING or waited <= worked / 10 {
+        if not Advice.waits_much_for_cores(work) or not Advice.has_too_many_threads(work) {
             return
         }
 
         list.add(Advice.new(
             .BusyCores,
             "",
-            $"The threads waited {time_text(waited)} for a core, and worked for {time_text(worked)}: there are more busy threads than cores. Start fewer threads, or close other programs and measure again."
+            $"The threads waited {time_text(waited)} for a core, and worked for {time_text(worked)}: more than its {work.cores} cores can do in {time_text(work.lasted)}. Start fewer threads."
         ))
     }
 

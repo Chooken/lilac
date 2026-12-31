@@ -72,6 +72,7 @@ private {
             }
 
             print_line(".")
+            tell_others(run.profile)
         }
     }
 
@@ -84,10 +85,26 @@ private {
         used: Float = worked as Float / length.max(1) as Float
         print($", {used.fixed(1)} of {work.cores} cores on average")
 
-        if work.program.waited_for_core.get() -> waited: Int {
+        // Else it was for other programs: see `tell_others`.
+        waited: Int = work.program.waited_for_core.get_or(0)
+
+        if Advice.has_too_many_threads(work) {
             if waited >= LEAST_WAITING and waited * 100 >= worked {
                 print($", and waited {time_text(waited)} for one")
             }
+        }
+    }
+
+    /// That the computer had other things to do, where that changes what stands here.
+    tell_others: function (profile: readonly SavedProfile) nothing {
+        work: readonly Profiling.WorkReport = profile.work.read() else {
+            return
+        }
+
+        if Advice.waits_much_for_cores(work) and not Advice.has_too_many_threads(work) {
+            print_line(
+                $"The computer was busy with other things too: threads that could have gone on had no core for {time_text(work.program.waited_for_core.get_or(0))} in all, so times are less sure."
+            )
         }
     }
 

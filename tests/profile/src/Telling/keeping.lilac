@@ -187,14 +187,32 @@ work_of: function (worked: Int, waited: Optional[Int], faults: Int) Profiling.Wo
     }
 
 test "more busy threads than cores are worth a word" {
-    work: Profiling.WorkReport = work_of(1000, .Some(400 * MILLISECOND), 0)
+    // 4 cores have 4 seconds of time in one.
+    work: Profiling.WorkReport = work_of(3500, .Some(1500 * MILLISECOND), 0)
     list: List[Advice] = Advice.about_work(work, 0)
     expect_equal(list.get_count(), 1)
     expect(list.get(0).kind == .BusyCores)
     expect_text(
         $"{list.get(0)}",
-        "The threads waited 400.00 ms for a core, and worked for 1.00 s: there are more busy threads than cores. Start fewer threads, or close other programs and measure again."
+        "The threads waited 1.50 s for a core, and worked for 3.50 s: more than its 4 cores can do in 1.00 s. Start fewer threads."
     )
+
+    // As many threads as cores, and other programs beside them. Then one thread of its own.
+    List[Int] { 2000, 24 }.view().for_each((worked) {
+        work = work_of(worked, .Some((4000 - worked).min(worked) * MILLISECOND), 0)
+        expect(Advice.waits_much_for_cores(work))
+        expect(not Advice.has_too_many_threads(work))
+        expect_equal(Advice.about_work(work, 0).get_count(), 0)
+    })
+
+    // A little is lost with any number of threads.
+    work = work_of(4300, .Some(200 * MILLISECOND), 0)
+    expect(Advice.has_too_many_threads(work))
+    expect_equal(Advice.about_work(work, 0).get_count(), 0)
+
+    // Nobody knows how long it was.
+    work.lasted = 0
+    expect(not Advice.has_too_many_threads(work))
 
     work = work_of(1000, .Some(90 * MILLISECOND), 0)
     expect_equal(Advice.about_work(work, 0).get_count(), 0)

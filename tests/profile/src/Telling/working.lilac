@@ -3,6 +3,7 @@
 
 using Standard
 using Standard.Collections
+using Standard.Os as Os
 using Standard.Profiling as Profiling
 using Standard.Random
 using Standard.Testing
@@ -235,12 +236,14 @@ test "many functions at one call deep down are no work for each other" {
 
     profile: SavedProfile = with_samples(samples, calls)
     names: FunctionNames = FunctionNames.of(profile, "C:/nowhere")
-    began: Int = Profiling.now()
+    before: Int = Os.own_counts().worked.get_or(0)
     work: FunctionWork = names.work(profile.timeline, WorkFilter.ALL)
+    took: Int = Os.own_counts().worked.get_or(0) - before
     expect_equal(summary(work.times), "lib.dll 1000000 1000000; ")
 
-    // A second is ten times what it takes in Debug, and a tenth of what it took each to ask all of them.
-    expect_with(Profiling.now() - began < 3000000000, $"{Profiling.now() - began} ns")
+    // A second is ten times what it takes in Debug, and a tenth of what it took each to ask all of them. Time
+    // that other programs had the core doesn't count.
+    expect_with(took < 3000000000, $"{took} ns")
 }
 
 /// A function on a sample's way, as the slow way knows it.

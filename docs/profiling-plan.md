@@ -633,7 +633,7 @@ others are one sum. A thread that a C library started can't say it: the report h
 **What it costs.** A program that never records is as large as before, to the byte. A recorded thread costs what it did (65 µs to start and end one, and no difference beside that). A look takes 38 µs, and 6 more for each thread. A part costs nothing more.
 
 **What `lilac profile` says of it** (since 2026-12-31): for more than one thread "3.4 of 16 cores on average", and how long they waited for one where the system says it; the page faults under the memory's table, with those that read from a
-disk. Under *Worth a look*: more than a tenth of the work waited for a core, and more than 1,000 page faults in a frame. Nothing about what the system doesn't say.
+disk. Under *Worth a look*: more than a tenth of the work waited for a core, and the threads wanted a tenth more than all cores have. With less, other programs had the cores: then it only says that times are less sure. And more than 1,000 page faults in a frame. Nothing about what the system doesn't say.
 
 **Left out:** a word on more than 100 page faults that read from a disk, since a healthy program has those when it starts for the first time. And a table of threads with `--threads`, `WorkReport`'s own: it needs a flag, and isn't built.
 

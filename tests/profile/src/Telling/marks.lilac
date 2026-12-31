@@ -136,7 +136,7 @@ test "every piece of advice has its names as code" {
     })
 
     see(ref kinds, Advice.about_memory(memory))
-    see(ref kinds, Advice.about_work(work_of(1000, .Some(400 * MILLISECOND), 250000), 100))
+    see(ref kinds, Advice.about_work(work_of(3500, .Some(1500 * MILLISECOND), 250000), 100))
 
     places: AllocationPlaces = places_of(10, 9, 11, 10)
     places.places.get(0).amounts.type = STRANGE
