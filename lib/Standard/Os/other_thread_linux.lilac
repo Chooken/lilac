@@ -19,6 +19,7 @@ private {
         link = 0x0
         began = 0x0
         ended = 0x0
+        process = 0x0
     }
 
     last_question: @bit32 = 0x0
@@ -239,9 +240,10 @@ private {
         question().stack_end = thread.stack_end
         question().room = room as @bit_native
         question().into = @ptr_to_address(into)
+        question().process = Linux.getpid()
         @atomic_store_release_32(ref question().asked, number)
 
-        process: @bit32 = @truncate(Linux.getpid())
+        process: @bit32 = @truncate(question().process)
         signal: Linux.QueuedSignal = Linux.QueuedSignal {
             si_signo = Linux.SIGURG
             si_errno = number

@@ -102,9 +102,11 @@ impl Drop for Built {
     }
 }
 
+/// How it ended, a signal by its name, and all that it wrote.
 fn said(out: &Output) -> String {
     format!(
-        "{}{}",
+        "{}\n{}{}",
+        out.status,
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     )
@@ -324,6 +326,23 @@ fn known_shares_are_measured_right_with_the_c_library() {
     }
 }
 
+/// On Linux the piece of memory that a stack is in may end in somebody else's, which goes.
+#[test]
+fn what_is_above_a_stack_may_go() {
+    for args in [
+        &["--mode=debug"][..],
+        &["--mode=release"],
+        &["--mode=debug", "--frame-pointers=off"],
+        &["--mode=release", "--frame-pointers=off"],
+    ] {
+        let Some(built) = Built::new("gone_above", args) else {
+            return;
+        };
+        let out = built.run(&[]);
+        assert!(out.status.success(), "{args:?}:\n{}", said(&out));
+    }
+}
+
 fn goes_on(mode: &str) {
     let Some(built) = Built::new("never_hangs", &[mode]) else {
         return;
@@ -331,9 +350,14 @@ fn goes_on(mode: &str) {
     let out = built.run(&["5"]);
     assert!(out.status.success(), "{mode}:\n{}", said(&out));
     // One of the others may be stopped when the program ends, or the one that ends it.
-    for _ in 0..30 {
+    for turn in 0..30 {
         let out = built.run(&["0"]);
-        assert_eq!(out.status.code(), Some(7), "{mode}:\n{}", said(&out));
+        assert_eq!(
+            out.status.code(),
+            Some(7),
+            "{mode}, turn {turn}:\n{}",
+            said(&out)
+        );
     }
 }
 

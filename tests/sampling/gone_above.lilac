@@ -1,0 +1,118 @@
+// What lies right above a thread's stack comes and goes while the thread is sampled. Linux makes one piece
+// of memory of the two while both are there, so the stack seems to end where the upper one does. Whoever
+// copies the stack until there once the upper one is gone reads memory that isn't there, and the
+// program crashes. `sampling.rs` runs it with and without frame pointers: without them nothing says where
+// a stack really ends. Elsewhere there is nothing to plant, and it only works for a while.
+
+using Standard
+using Standard.Io
+using Standard.Os as Os
+using Standard.Os.Linux as Linux
+using Standard.Profiling as Profiling
+using Standard.Threads
+
+/// More than a sample copies, so that it ends in here.
+NEIGHBOUR: @bit_native => 0x80000
+
+work_for: function (nanos: Int) nothing {
+    began: Int = Profiling.now()
+    loop if Profiling.now() - began < nanos {}
+}
+
+if @builtin.Target.os == .Linux {
+    /// Memory at `wanted`, or anywhere for 0.
+    map_at: function (wanted: @bit_native) pages: @bit_native {
+        pages = Linux.mmap(
+            @address_to_ptr(wanted),
+            NEIGHBOUR,
+            @bit_or_32(Linux.PROT_READ, Linux.PROT_WRITE),
+            @bit_or_32(Linux.MAP_PRIVATE, Linux.MAP_ANONYMOUS),
+            0xFFFFFFFF,
+            0x0
+        )
+    }
+
+    unmap: function (pages: @bit_native) nothing {
+        Linux.munmap(@address_to_ptr(pages), NEIGHBOUR)
+    }
+
+    is_there: function (address: @bit_native) yes: Bool {
+        copy: @bit8 = 0x0
+        yes = Os.read_memory(address, ref copy as ref unknown, 1)
+    }
+
+    /// Whether `pages` begin where this thread's stack and what belongs to it ends.
+    is_right_above: function (pages: @bit_native) is_above: Bool {
+        byte: @bit8 = 0x0
+        address: @bit_native = @ptr_to_address(ref byte as ref unknown)
+        is_above = @i_less_than_u_native(address, pages)
+            and @i_less_than_u_native(@i_sub_native(pages, address), 0x40000)
+
+        loop if is_above and @i_less_than_u_native(address, pages) {
+            is_above = is_there(address)
+            address = @i_add_native(address, 0x1000)
+        }
+    }
+} else {
+    map_at: function (wanted: @bit_native) pages: @bit_native {
+        pages = wanted
+    }
+
+    unmap: function (_pages: @bit_native) nothing {}
+
+    is_right_above: function (_pages: @bit_native) Bool => true
+}
+
+Neighbour: structure {
+    /// What is above the stack, if it is.
+    pages: @bit_native
+
+    /// How often it came back.
+    count: Int
+
+    run: function (self) nothing {
+        if not is_right_above(self.pages) {
+            return
+        }
+
+        // Until the sampler has met this thread, and asked where its stack ends.
+        work_for(40000000)
+
+        loop if self.count < 10 {
+            work_for(3000000)
+            unmap(self.pages)
+            work_for(3000000)
+
+            // Another thread may have taken the place.
+            if map_at(self.pages) != self.pages {
+                return
+            }
+
+            self.count += 1
+        }
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 5000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    count: Int = 0
+
+    // A new piece of memory lies right below the one before, unless there is room for it elsewhere: then the
+    // next one does.
+    tries: Int = 0
+    loop if tries < 200 and count < 200 {
+        neighbour: Neighbour = Neighbour { pages = map_at(0x0), count = 0 }
+        count += Thread[Neighbour].start(neighbour).join().count
+        tries += 1
+    }
+
+    timeline: Profiling.Timeline = recording.timeline()
+    print_line($"{count} times in {tries} tries, {timeline.sampler.samples} samples")
+
+    // Otherwise this has shown nothing.
+    if count < 100 or timeline.sampler.samples < 100 {
+        @panic("too seldom")
+    }
+}

@@ -71,7 +71,17 @@ private {
                 return
             }
 
-            own_stack = OwnStack { start = found.start, end = found.end }
+            // Linux makes one piece of two that touch, and what is above the stack may go before the
+            // thread does. This thread's own memory is above its stack too, and stays.
+            mine: @bit_native = @ptr_to_address(ref own_stack as ref unknown)
+            is_above: Bool =
+                @i_greater_than_u_native(mine, frame)
+                and @i_less_than_u_native(mine, found.end)
+
+            own_stack = OwnStack {
+                start = found.start
+                end = if is_above then mine else found.end
+            }
         }
 
         last: @bit_native = @i_sub_native(own_stack.end, 0x10)

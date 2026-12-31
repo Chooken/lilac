@@ -425,7 +425,8 @@
   which takes locks. Elsewhere by frame pointers, which `build.frame-pointers` keeps
   (`native::keep_frame_pointers`, and `set_frames_first` keeps LLVM from putting them behind a quick way out). Linux stops nobody: the
   thread gets a `SIGURG` and answers in an `assembly function` (`Os/Linux/look.lilac`, offsets of
-  `ThreadQuestion` in it). So a system call there may end with `EINTR` though the kernel is asked to go on: **a new wrapper of a
+  `ThreadQuestion` in it), and there the kernel copies the stack (`process_vm_readv`): **where a stack ends isn't known**, since `/proc/self/maps` makes
+  one piece of two that touch, and the upper one may go (`gone_above.lilac`). So a system call there may end with `EINTR` though the kernel is asked to go on: **a new wrapper of a
   waiting one must wait again**. A sample's time is taken while the thread stands still, on Linux by the handler (`right_part.lilac`).
   On Windows a stopped thread needs a processor to answer, so it goes first while it is held, and ends its turn itself after `TURN`; one that queues for a
   processor is never stopped. How long a thread is left alone after a stop (`pause`) **may not depend on where the sample was**, or shares go wrong (`full_computer.lilac`).

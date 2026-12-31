@@ -61,7 +61,8 @@ RecordingOptions: structure {
     /// in [Recording.timeline] and in the file that [Recording.save] writes.
     ///
     /// On Linux and macOS a program has to be built with `--frame-pointers=on` for the callers.
-    /// Otherwise a sample has the function alone.
+    /// Otherwise a sample has the function alone, and so it does in a Linux container that forbids
+    /// `process_vm_readv`.
     samples_per_second: Int
 
     /// Who allocates: one allocation in about so many bytes is noted, with where it was made, for
