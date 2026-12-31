@@ -413,6 +413,7 @@ This is the stage Waffle feels most.
 
 - `Standard` and other libraries are kept on disk, compiled.
 - The commands, `--watch`, the language server and the program beside it. iOS is last, since only a Mac can test it.
+  Linking for the web too, if the Rust compiler has it by then (roadmap 34).
 - **Goals for Waffle's editor**, 95 times out of 100, set again from stage 0's numbers:
 
 | | Goal |

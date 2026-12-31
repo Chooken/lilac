@@ -28,6 +28,7 @@ The goals behind it:
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
+| 34 | Programs in a web browser | nothing for 34.1; optional, whenever wanted | L |
 
 Sizes (S, M, L, XL) compare steps with each other.
 
@@ -326,6 +327,45 @@ only there. The design is in `docs/memory-safety-plan.md`, "Checked builds".
   allocator.
 
 Do it when a bug in unsafe code costs real time.
+
+---
+
+## Stage 34: Programs in a web browser
+
+Optional, like Android: whenever somebody wants it. It doesn't wait for
+[the compiler in Lilac](self-host-plan.md), since nearly all of it is in `Standard` and in
+Waffle, which stay. Waffle's part is in its own roadmap, phase 9.
+
+What there is (tried on 2026-12-31): the compiler writes objects for `wasm32-unknown-unknown`, and a
+function without a library, linked by hand with LLVM's `wasm-ld`, ran in Node. `lilac build` refuses to link one,
+and a program with `Standard` stops at "`Standard.Os` needs a C library on a target with no OS".
+
+### 34.1 A program without graphics on a page (M)
+
+- **Research first**: what a page gives and in which form (plain JavaScript imports, WASI, Emscripten's),
+  how Rust, Zig and Odin do it, and debug information in browsers.
+- **Linking.** `lilac build` links a `.wasm` with the `lld` there is, and writes the page and the
+  small script that starts it. `lilac run` shows it. The stack, the memory's growth, and what is exported.
+- **`Standard.Os` on a page**: memory, clocks, random bytes, printing to the console, the exit and a panic with its
+  trace, and files that were loaded before. It is one more platform behind `Os`: the compiler
+  gets no name of a browser's. What a page can't do (other programs, folders, a terminal) is an error
+  while compiling, as elsewhere.
+- **An address has 32 bits there** and `Int` has 64: `tests/standard` and `tests/language` run in Node, in Debug and Release. (A
+  check of `tests/standard` has 15 errors now, constants of more than 32 bits in a `@bit_native`.)
+
+### 34.2 Without threads (M)
+
+- Most pages have none: a browser only allows them to a page whose server sends two special headers. So a build
+  has them or hasn't, and `Standard` and `Sync` are right in both: a lock that nobody can hold is free, and
+  waiting for ever is a panic.
+- What needs a thread says so while compiling. `Threads.parallel` works alone.
+- A page mustn't be kept waiting, so nothing sleeps on its main thread. A program gives back control after each
+  frame, as `SDL.run_app` has it on iOS.
+
+### 34.3 SDL on a page (M)
+
+Waits until a release of SDL has its WebGPU part, which came into SDL's main branch as an experiment in November 2026.
+Then Waffle can begin.
 
 ---
 
