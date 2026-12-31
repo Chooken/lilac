@@ -1,0 +1,15 @@
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Io
+
+BuildOptions: structure {
+    name: String
+}
+
+build: function (_options: readonly BuildOptions) nothing {}
+clean: function () nothing {}
+
+main: function () nothing {
+    // example
+}

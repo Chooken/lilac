@@ -1,0 +1,110 @@
+// The options of a program: `CommandLine.read`.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Process as Process
+using Standard.Terminal as Terminal
+
+/// What this program was told when it was started, as a `T` that says which options there are:
+///
+///     /// Makes pictures smaller.
+///     Options: structure {
+///         /// The pictures to make smaller.
+///         pictures: List[String]
+///         /// How wide they are at most, in pixels.
+///         width: Int
+///         /// Says nothing while it works.
+///         quiet: Bool
+///
+///         DEFAULT: Options =>
+///             Options { pictures = List[String].new(), width = 800, quiet = false }
+///
+///         UNNAMED: String => "pictures"
+///         LETTERS: String => "w -> width"
+///     }
+///
+///     options: Options = CommandLine.read[Options]()
+///
+/// after `using Standard.CommandLine as CommandLine`. `smaller --width=300 --quiet cat.png` then gives what one would expect. `smaller --help` shows
+/// what the `///` comments say, and ends the program. So does a mistake, with a sentence about it
+/// and the exit code 2.
+///
+/// - **A field is an option** with its name: `dry_run` is `--dry-run`. A `Bool` is there or not, and
+///   one that is `true` in `DEFAULT` is turned off by `--no-` before its name. An `Optional` may be
+///   left out, and a `List` takes an option as often as it is given. A number is checked. An
+///   `either` with nothing in its variants is one of their names. Any other type needs a function
+///   `parse`, as [value_of] says.
+/// - **`DEFAULT`** is what is left out. Without that constant, all but a `Bool`, an `Optional` and a
+///   `List` has to be given.
+/// - **`UNNAMED`** are the fields given without a name, in order: `"from, to"`. The last may be a
+///   `List`, which takes all that are left.
+/// - **`LETTERS`** are short names: `"w -> width, o -> output"` for `-w` and `-o`.
+/// - **After `--`** nothing is an option. What stands there goes to a field of the type [Rest], when
+///   there is one, else to the fields without a name.
+///
+/// Each variant of an `either` is a command, with a structure of its own options or with nothing:
+///
+///     Command: either {
+///         /// Builds the program.
+///         Build: BuildOptions
+///         /// Removes what was built.
+///         Clean
+///     }
+///
+///     match CommandLine.read[Command]() {
+///         .Build -> options: BuildOptions => build(options)
+///         .Clean => clean()
+///     }
+///
+/// Everybody on a computer can see what a program was started with, so ask for a password in
+/// another way: a file, or what is typed.
+read[T]: function () value: T {
+    value = read_as[T](own_name(), Process.arguments(), "") else -> error: CommandLineError {
+        end_with(error)
+    }
+}
+
+/// [read] for `arguments`, those of the program in a test for example. It shows nothing and ends
+/// nothing: it fails with what [read] would say.
+parse[T]: function (arguments: readonly List[String]) value: T else CommandLineError {
+    value = read_as[T](own_name(), arguments, "") else fail
+}
+
+/// What `--help` shows of a `T`, laid out for `columns` letters in a line, with `program` as the
+/// name of the program: for a page on the web, or a test.
+help[T]: function (program: Format, columns: Int) text: String {
+    text = if @variant_count(T) != 0x0
+            then commands_of[T]($"{program}").help(columns)
+        else options_of[T]($"{program}", "").help(columns)
+}
+
+/// Why there are no options, from [parse].
+CommandLineError: structure {
+    /// What there is to say: the help, or a sentence about the mistake.
+    text: String
+    /// Whether somebody asked for the help, so that nothing is wrong.
+    is_help: Bool
+    /// What was started: `lilac`, or `lilac build` for a command.
+    program: String
+
+    /// Its text.
+    @format: function (self: readonly CommandLineError, out: ref Formatter) nothing {
+        out.write($"{self.text}")
+    }
+}
+
+/// What stands after `--`, for a program that starts another one and hands it on:
+/// `lilac run -- --fast` gives `--fast`. A structure of options has at most one such field.
+Rest: structure {
+    arguments: List[String]
+
+    /// For [read].
+    option_shape: function () OptionShape =>
+        OptionShape { value_name = "", count = .Rest, may_be_negative = false }
+
+    /// For [read].
+    from_option: function (texts: readonly List[String]) value: Rest else String {
+        value = Rest { arguments = texts }
+    }
+}

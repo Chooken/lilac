@@ -1,0 +1,347 @@
+// What `--help` shows.
+
+using Standard
+using Standard.Collections
+using Standard.Terminal as Terminal
+
+private {
+    // How wide the help is where nobody says how wide the terminal is, and at most: longer lines
+    // are hard to read.
+    MOST_COLUMNS: Int => 100
+    // With less room beside the options, what they do stands below them.
+    LEAST_BESIDE: Int => 30
+    // No option makes the first column wider than this.
+    WIDEST_NAME: Int => 32
+    // Before an option, and between it and what it does.
+    MARGIN: Int => 2
+    GAP: Int => 3
+    // What stands below an option is further in than that.
+    BELOW: Int => 8
+
+    columns_here: function () columns: Int {
+        columns = MOST_COLUMNS
+
+        if Terminal.size() -> size: Terminal.TerminalSize {
+            columns = size.columns.min(MOST_COLUMNS)
+        }
+    }
+
+    // One line of a list: an option, and what it does.
+    HelpRow: structure {
+        name: String
+        text: String
+    }
+
+    // Lines of words, none longer than `columns` unless it is a single word.
+    HelpPage: structure {
+        text: String
+        columns: Int
+        // How far the line is written.
+        at: Int
+
+        new: function (columns: Int) HelpPage => HelpPage { text = "", columns = columns, at = 0 }
+
+        end_line: function (self) nothing {
+            self.text.add("\n")
+            self.at = 0
+        }
+
+        add: function (self, text: readonly String) nothing {
+            self.text.add(text)
+            self.at += shown_width(text.byte_slice())
+        }
+
+        go_to: function (self, column: Int) nothing {
+            loop if self.at < column {
+                self.text.add(" ")
+                self.at += 1
+            }
+        }
+
+        // The words of `text`, with `indent` before each line but the first, which goes on where the
+        // page is.
+        add_words: function (self, text: readonly String, indent: Int) nothing {
+            bytes: UnsafeSlice[Byte] = text.byte_slice()
+            is_first: Bool = true
+
+            index: Int = 0
+
+            loop {
+                loop if index < bytes.get_count() and bytes.get(index) == SPACE {
+                    index += 1
+                }
+
+                if index >= bytes.get_count() {
+                    return
+                }
+
+                start: Int = index
+
+                loop if index < bytes.get_count() and bytes.get(index) != SPACE {
+                    index += 1
+                }
+
+                word: String = String.from_bytes_lossy(bytes.slice(Range.of(start, index)))
+                width: Int = shown_width(word.byte_slice())
+
+                if not is_first and self.at + 1 + width > self.columns {
+                    self.end_line()
+                    self.go_to(indent)
+                } else if not is_first {
+                    self.add(" ")
+                }
+
+                self.add(word)
+                is_first = false
+            }
+        }
+
+        // `rows` below `title`, in two columns where there is room for them.
+        add_rows: function (
+            self,
+            title: @byte_buffer,
+            rows: readonly List[HelpRow],
+            names: Int
+        ) nothing {
+            if rows.get_count() == 0 {
+                return
+            }
+
+            self.end_line()
+
+            if @byte_buffer_len(title) != 0x0 {
+                self.text.add($"{title}\n")
+            }
+
+            beside: Int = MARGIN + names + GAP
+            is_beside: Bool = beside + LEAST_BESIDE <= self.columns
+
+            rest: MemoryView[HelpRow] = rows.view()
+            loop if rest.next() -> row: readonly HelpRow {
+                self.go_to(MARGIN)
+                self.add(row.name)
+
+                if not row.text.is_empty() {
+                    column: Int = if is_beside then beside else BELOW
+
+                    if not is_beside or self.at + GAP > beside {
+                        self.end_line()
+                    }
+
+                    self.go_to(column)
+                    self.add_words(row.text, column)
+                }
+
+                self.end_line()
+            }
+        }
+
+        // A whole `///` text: its paragraphs laid out anew, its lists and examples as they are.
+        add_about: function (self, doc: @byte_buffer) nothing {
+            words: String = ""
+
+            lines: List[String] = String.new(doc).lines()
+
+            rest: MemoryView[String] = lines.view()
+            loop if rest.next() -> line: readonly String {
+                bytes: UnsafeSlice[Byte] = line.byte_slice()
+                is_item: Bool = is_at(bytes, "- ", 0) or is_at(bytes, "* ", 0)
+                is_example: Bool = is_at(bytes, "    ", 0) and words.is_empty()
+
+                if bytes.get_count() == 0 or is_item or is_example {
+                    self.add_paragraph(ref words)
+                }
+
+                if bytes.get_count() == 0 {
+                    self.end_line()
+                } else if is_example {
+                    self.add(line)
+                    self.end_line()
+                } else {
+                    words.add($"{line} ")
+                }
+            }
+
+            self.add_paragraph(ref words)
+        }
+
+        add_paragraph: function (self, words: ref String) nothing {
+            if not words.is_empty() {
+                self.add_words(words, if is_at(words.byte_slice(), "- ", 0) then 2 else 0)
+                self.end_line()
+                words = ""
+            }
+        }
+    }
+
+    // The first paragraph of a `///` text, in one line.
+    summary_of: function (doc: @byte_buffer) summary: String {
+        summary = ""
+
+        lines: List[String] = String.new(doc).lines()
+
+        rest: MemoryView[String] = lines.view()
+        loop if rest.next() -> line: readonly String {
+            if line.is_empty() {
+                return
+            }
+
+            if not summary.is_empty() {
+                summary.add(" ")
+            }
+
+            summary.add(line)
+        }
+    }
+
+    options_help: function (table: readonly OptionTable, columns: Int) text: String {
+        page: HelpPage = HelpPage.new(columns)
+
+        if @byte_buffer_len(table.about) != 0x0 {
+            page.add_about(table.about)
+            page.end_line()
+        }
+
+        page.add_words(usage_of(table), 4)
+        page.end_line()
+
+        unnamed: List[HelpRow] = List[HelpRow].new()
+
+        places: MemoryView[Int] = table.unnamed.view()
+        loop if places.next() -> index: readonly Int {
+            unnamed.add(row_of(table.options.read(index)))
+        }
+
+        named: List[HelpRow] = List[HelpRow].new()
+
+        options: MemoryView[KnownOption] = table.options.view()
+        loop if options.next() -> option: readonly KnownOption {
+            if not option.is_unnamed and option.shape.count != .Rest {
+                named.add(row_of(option))
+            }
+        }
+
+        named.add(
+            HelpRow {
+                name = if table.find_letter("h").is_none() then "-h, --help" else "    --help"
+                text = "Shows this."
+            }
+        )
+
+        // What goes to the other program is no option, but has a comment too.
+        rest: List[HelpRow] = List[HelpRow].new()
+
+        if table.find_rest().get() -> index: Int {
+            option: readonly KnownOption = ref table.options.read(index)
+            rest.add(HelpRow { name = $"-- <{option.name}>...", text = summary_of(option.doc) })
+        }
+
+        names: Int = widest(unnamed).max(widest(named)).max(widest(rest))
+        page.add_rows("", unnamed, names)
+        page.add_rows("Options:", named, names)
+        page.add_rows("", rest, names)
+        text = page.text
+    }
+
+    row_of: function (option: readonly KnownOption) row: HelpRow {
+        row = HelpRow { name = option.usage(), text = summary_of(option.doc) }
+
+        if not option.is_unnamed {
+            row.name = if option.letter.is_empty()
+                    then $"    {option.usage()}"
+                else $"-{option.letter}, {option.usage()}"
+        }
+
+        if not option.default.is_empty() {
+            row.text.add(if row.text.is_empty() then "" else " ")
+            row.text.add($"[{option.default}]")
+        }
+    }
+
+    // `Usage: smaller --width <number> [options] <pictures>...`.
+    usage_of: function (table: readonly OptionTable) usage: String {
+        usage = $"Usage: {table.program}"
+
+        options: MemoryView[KnownOption] = table.options.view()
+        loop if options.next() -> option: readonly KnownOption {
+            if option.is_needed(table.has_default) and not option.is_unnamed {
+                usage.add($" {option.usage()}")
+            }
+        }
+
+        usage.add(" [options]")
+
+        places: MemoryView[Int] = table.unnamed.view()
+        loop if places.next() -> index: readonly Int {
+            option: readonly KnownOption = ref table.options.read(index)
+            may_be_left_out: Bool = option.shape.count == .OneOrNone
+                or option.shape.count == .One and table.has_default
+
+            usage.add(
+                if may_be_left_out then $" [{option.usage()}]" else $" {option.usage()}"
+            )
+        }
+
+        if table.find_rest().get() -> index: Int {
+            usage.add($" [-- <{table.options.read(index).name}>...]")
+        }
+    }
+
+    commands_help: function (table: readonly CommandTable, columns: Int) text: String {
+        page: HelpPage = HelpPage.new(columns)
+
+        if @byte_buffer_len(table.about) != 0x0 {
+            page.add_about(table.about)
+            page.end_line()
+        }
+
+        page.add_words($"Usage: {table.program} <command> [options]", 4)
+        page.end_line()
+
+        rows: List[HelpRow] = List[HelpRow].new()
+
+        commands: MemoryView[KnownCommand] = table.commands.view()
+        loop if commands.next() -> command: readonly KnownCommand {
+            rows.add(HelpRow { name = command.name, text = summary_of(command.doc) })
+        }
+
+        page.add_rows("Commands:", rows, widest(rows))
+        page.end_line()
+        page.add_words($"`{table.program} <command> --help` shows the options of one.", 0)
+        page.end_line()
+        text = page.text
+    }
+
+    // How wide the first column is: as its widest name, but for very long ones.
+    widest: function (rows: readonly List[HelpRow]) width: Int {
+        width = 0
+
+        rest: MemoryView[HelpRow] = rows.view()
+        loop if rest.next() -> row: readonly HelpRow {
+            own: Int = shown_width(row.name.byte_slice())
+
+            if own <= WIDEST_NAME {
+                width = width.max(own)
+            }
+        }
+    }
+
+    // About how many columns `text` takes in a terminal. `Terminal.width` knows it exactly, by
+    // tables that are larger than all of this.
+    shown_width: function (text: UnsafeSlice[Byte]) width: Int {
+        width = 0
+
+        index: Int = 0
+        loop if index < text.get_count() {
+            byte: Byte = text.get(index)
+
+            // The first byte of each character. Most of what begins with one from 0xE3 on is as
+            // wide as two letters: Chinese, Japanese, Korean and pictures.
+            if byte < 0x80 or byte >= 0xC0 {
+                width += if byte >= 0xE3 and byte != 0xEF then 2 else 1
+            }
+
+            index += 1
+        }
+    }
+}

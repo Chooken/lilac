@@ -1,0 +1,20 @@
+// expect-error: E031
+// expect-stderr: error[E031]: an option can only be an `either` with nothing in its variants, as the command line gives no more than a name
+// expect-stderr:     = note: this is about the field `Shape.Circle`, a `Standard.Int`
+// An option is one name, so an `either` there has nothing in its variants.
+
+using Standard
+using Standard.CommandLine as CommandLine
+
+Shape: either {
+    Dot
+    Circle: Int
+}
+
+Options: structure {
+    shape: Shape
+}
+
+main: function () nothing {
+    _options: Options = CommandLine.read[Options]()
+}

@@ -400,6 +400,10 @@
   value there takes a byte at least**: that is what keeps passing over one linear in the bytes. What it makes of a changed type is what
   JSON makes of it (`Saving/archive.lilac` in `tests/standard` compares them), and `first.archive` there has to stay readable.
   A failure is `false` in the tables and a `LoadError` in the handles. The integers' methods come from `numeric_types.pl`.
+- `Standard.CommandLine` (`docs/command-line-plan.md`): only `read_options.lilac`, `commands.lilac`'s `commands_of` and `option_shape.lilac` know types; they tell an
+  `OptionTable` of each field, and all rules are in ordinary functions over that (`typed_options.lilac`, `help_text.lilac`). A type's `option_shape` and `from_option`, which
+  `Optional`, `List`, `String` and `Bool` have, come before its `parse`. **Texts are compared by bytes there** (`is_same`), since `==` brings Unicode's tables, 40 KB, into every program with options.
+  A mistake in `UNNAMED` or `LETTERS` panics at every start (`name_options`), whatever was typed: the constant evaluator can't read a text.
 - `Standard.Profiling` (`docs/profiling-plan.md`, `docs/profile-format.md`): a thread claims a
   `ThreadLog` with its outermost part (`has_log`) and lets it go with that one, so nothing
   is left of a thread that ends; a contained one that panics lets it go by `leave_log`. **Whoever writes to it is between
@@ -556,7 +560,8 @@
   What a condition proves also holds after an `if` whose one side leaves
   (`Facts::after`, `FnCx::proved`, `check_stmts`; `Pass::block` for copies), so
   the constant walk stops at a known one that leaves, and lowering at one in
-  `HirFunc::ruled_out`. A `=>` function
+  `HirFunc::ruled_out`. A comparison of `@variant_count(T)` rules out as well (`counts_variants`), so code for
+  eithers isn't made for structures. A `=>` function
   with no arguments is read through (`read_through`, `named_test`): its body
   stands for the call as the condition. Behind a fact that is false of its types
   (`Assumed::ruled_out`), a function called is parked, not built

@@ -825,6 +825,8 @@ own body) and a member's address (`ref T.name`) are never assumed.
 What an `if` proves also holds after it, to the end of the block, when one
 side of it never gets there: after `if not t { return }`, or one that ends in
 `@compile_error`, `@panic`, `break` or `continue`, `t` holds.
+A comparison of `@variant_count(T)` with `==` or `!=` assumes nothing, but rules out as well: behind
+`@variant_count(T) != 0x0`, which is true of an `either`, nothing is instantiated for a structure.
 A `=>` function that takes no arguments and gives a condition (a `@bit8`, or the
 type `@condition` names) proves at a call what its body proves,
 through others like it: with `can_sort[T]: function () Bool =>

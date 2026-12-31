@@ -1,0 +1,123 @@
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Testing
+
+said: function (line: @byte_buffer) text: String {
+    command: Command = CommandLine.parse[Command](typed(line))
+            else -> error: CommandLine.CommandLineError {
+        text = $"{error.text} ({after_name(error.program)})"
+        return
+    }
+
+    text = match command {
+        .Shrink -> options: Options => $"shrink {options}"
+        .Copy -> options: Copying => $"copy {options.from} {options.to} {options.count}"
+        .ShowAll => "show"
+        .Folder -> folder: FolderCommand => said_of_folder(folder)
+    }
+}
+
+said_of_folder: function (command: FolderCommand) text: String {
+    text = match command {
+        .Add -> named: Named => $"add {named.name} {named.is_deep}"
+        .Remove -> named: Named => $"remove {named.name} {named.is_deep}"
+    }
+}
+
+// What stands after the name of the test program.
+after_name: function (program: readonly String) text: String {
+    words: List[String] = program.split(" ")
+    words.remove(0)
+    text = String.join(words, " ")
+}
+
+expect_said: function (line: @byte_buffer, expected: @byte_buffer) nothing {
+    expect_text($"{said(line)}", expected)
+}
+
+test "commands and their options" {
+    expect_said("shrink --width=3 a", "shrink 3 None false [a]")
+    expect_said("copy a b --count 2", "copy a b 2")
+    expect_said("show-all", "show")
+    expect_said("folder add x --is-deep", "add x true")
+    expect_said("folder remove x", "remove x false")
+}
+
+test "an option works before its command too" {
+    expect_said("--width=3 shrink a", "shrink 3 None false [a]")
+    expect_said("--width 3 shrink a", "shrink 3 None false [a]")
+    expect_said("-w 3 shrink a", "shrink 3 None false [a]")
+    expect_said("-qw3 shrink a", "shrink 3 None true [a]")
+    expect_said("-qw 3 shrink a", "shrink 3 None true [a]")
+    expect_said("--quiet shrink -w3 a", "shrink 3 None true [a]")
+    expect_said("--is-deep folder add x", "add x true")
+    expect_said("folder --is-deep add x", "add x true")
+}
+
+test "mistakes with commands" {
+    expect_said("", "a command is missing. There are `shrink`, `copy`, `show-all`, `folder`. ()")
+    expect_said(
+        "-- shrink",
+        "a command is missing. There are `shrink`, `copy`, `show-all`, `folder`. ()"
+    )
+    expect_said("shrnik", "there is no command `shrnik`. Did you mean `shrink`? ()")
+    expect_said("make", "there is no command `make`. ()")
+    expect_said("--widht=3 shrink", "there is no option `--widht`. Did you mean `--width`? ()")
+    expect_said("shrink --count=3", "there is no option `--count`. (shrink)")
+    expect_said("--count=3 shrink", "there is no option `--count`. (shrink)")
+    expect_said("show-all --width=3", "there is no option `--width`. (show-all)")
+    expect_said("show-all x", "`x` belongs to no option. (show-all)")
+    expect_said("folder", "a command is missing. There are `add`, `remove`. (folder)")
+    expect_said("folder add", "`<name>` is missing. (folder add)")
+}
+
+test "the help of commands" {
+    expect_lines(
+        CommandLine.help[Command]("pictures", 100),
+        List[@byte_buffer] {
+            "Works on pictures.",
+            "",
+            "Usage: pictures <command> [options]",
+            "",
+            "Commands:",
+            "  shrink     Makes them smaller.",
+            "  copy       Copies a file.",
+            "  show-all   Says which there are.",
+            "  folder     Works on folders.",
+            "",
+            "`pictures <command> --help` shows the options of one."
+        }
+    )
+
+    expect(said("--help").contains("Commands:"))
+    expect(said("shrink --help").starts_with("Makes pictures smaller.\n\nUsage: "))
+    expect(said("--help shrink").starts_with("Makes pictures smaller.\n\nUsage: "))
+    expect(said("show-all --help").starts_with("Says which there are.\n\nUsage: "))
+    expect(said("folder --help").contains(" folder <command> [options]"))
+    expect(said("folder add --help").starts_with("Makes one.\n\nUsage: "))
+}
+
+// One option that takes a value for one command, and none for the other.
+Mixed: either {
+    One: WithText
+    Two: WithFlag
+}
+
+WithText: structure {
+    note: String
+}
+
+WithFlag: structure {
+    note: Bool
+}
+
+test "an option that another command has otherwise" {
+    expect_text($"{mistake[Mixed]("one --note x")}", "none")
+    expect_text($"{mistake[Mixed]("two --note")}", "none")
+    expect_text($"{mistake[Mixed]("--note=x one")}", "none")
+    expect_text(
+        $"{mistake[Mixed]("--note two")}",
+        "`--note` is another option for each command, so it has to stand after the command."
+    )
+}

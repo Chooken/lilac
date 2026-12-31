@@ -1,0 +1,18 @@
+// arg: --widht=3
+// expect-stderr: error: there is no option `--widht`. Did you mean `--width`?
+// expect-stderr: `command_line_mistake --help` says what there is.
+// expect-exit: 2
+// A mistake goes to standard error, ends the program with 2, and nothing of it to standard output.
+
+using Standard
+using Standard.CommandLine as CommandLine
+using Standard.Io
+
+Options: structure {
+    width: Int
+}
+
+main: function () nothing {
+    options: Options = CommandLine.read[Options]()
+    print_line($"{options.width}")
+}

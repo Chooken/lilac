@@ -1,0 +1,18 @@
+// expect-error: E031
+// expect-stderr: error[E031]: the command line can only fill a structure whose fields are all public, or an `either` of those
+// Nobody could fill a private field, so it is no structure of options.
+
+using Standard
+using Standard.CommandLine as CommandLine
+
+Options: structure {
+    width: Int
+
+    private {
+        secret: Int
+    }
+}
+
+main: function () nothing {
+    _options: Options = CommandLine.read[Options]()
+}

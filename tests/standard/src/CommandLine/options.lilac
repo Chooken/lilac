@@ -1,0 +1,238 @@
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Process as Process
+using Standard.Testing
+
+// What was typed, with a space between two.
+typed: function (line: @byte_buffer) arguments: List[String] {
+    arguments = String.new(line).split(" ")
+
+    if @byte_buffer_len(line) == 0x0 {
+        arguments.clear()
+    }
+}
+
+parsed[T]: function (arguments: readonly List[String]) result: String {
+    if CommandLine.parse[T](arguments) -> value: T {
+        result = $"{value}"
+    } else -> error: CommandLine.CommandLineError {
+        expect(not error.is_help)
+        result = error.text
+    }
+}
+
+expect_options: function (line: @byte_buffer, expected: @byte_buffer) nothing {
+    expect_text($"{parsed[Options](typed(line))}", expected)
+}
+
+test "options, their letters and what has no name" {
+    expect_options("", "800 None false []")
+    expect_options("--width=300 --quiet a.png b.png", "300 None true [a.png, b.png]")
+    expect_options("a.png --width 300 b.png", "300 None false [a.png, b.png]")
+    expect_options("-w300 -o out", "300 Some(out) false []")
+    expect_options("-w=300 -o=out", "300 Some(out) false []")
+    expect_options("-w 300 -oout", "300 Some(out) false []")
+    expect_options("-qw300 a", "300 None true [a]")
+    expect_options("-qw 300 -q", "300 None true []")
+    expect_options("-", "800 None false [-]")
+    expect_options("--output=a=b", "800 Some(a=b) false []")
+}
+
+test "a name may not be cut short" {
+    expect_options("--wid=3", "there is no option `--wid`. Did you mean `--width`?")
+    expect_options("--out=3", "there is no option `--out`. Did you mean `--output`?")
+}
+
+test "a number below zero is a number where one is wanted" {
+    expect_options("--width -5", "-5 None false []")
+    expect_options("-w -5", "-5 None false []")
+    expect_options("-w-5", "-5 None false []")
+    expect_options("--width=-5", "-5 None false []")
+    expect_options(
+        "-5",
+        "there is no option `-5`. If `<pictures>` is that, write `--` before it."
+    )
+    expect_options(
+        "--output -5",
+        "`--output <text>` needs its value. If that is `-5`, write `--output=-5`."
+    )
+}
+
+test "after two dashes nothing is an option" {
+    expect_options("-- -x --width", "800 None false [-x, --width]")
+    expect_options("a -- --", "800 None false [a, --]")
+    expect_options("-- --help -5", "800 None false [--help, -5]")
+}
+
+test "an option is not taken for a value" {
+    expect_options(
+        "--output --quiet",
+        "`--output <text>` needs its value. If that is `--quiet`, write `--output=--quiet`."
+    )
+    expect_options("--output=--quiet", "800 Some(--quiet) false []")
+    expect_options("--output", "`--output <text>` needs its value.")
+    expect_options("--width", "`--width <number>` needs its value.")
+    expect_options("--output -", "800 Some(-) false []")
+}
+
+test "mistakes with a name" {
+    expect_options("--widht=3", "there is no option `--widht`. Did you mean `--width`?")
+    expect_options("--Width=3", "there is no option `--Width`. Did you mean `--width`?")
+    expect_options("--zebra", "there is no option `--zebra`.")
+    expect_options("--w 3", "there is no option `--w`. Did you mean `-w`?")
+    expect_options("-width=3", "there is no option `-width`. Did you mean `--width`?")
+    expect_options("-x", "there is no option `-x`.")
+    expect_options("-qx", "there is no option `-x` in `-qx`.")
+    expect_options(
+        "--pictures=a",
+        "there is no option `--pictures`: `<pictures>` is given without a name."
+    )
+    expect_options("--no-quiet", "there is no option `--no-quiet`.")
+    expect_options("--hepl", "there is no option `--hepl`. Did you mean `--help`?")
+}
+
+test "mistakes with a value" {
+    expect_options("--width=abc", "`--width` is wrong: `abc` is no whole number.")
+    expect_options("--width=2.5", "`--width` is wrong: `2.5` is no whole number.")
+    expect_options("--width=", "`--width` is wrong: there is no number.")
+    expect_options("--quiet=yes", "`--quiet` takes no value: it is there or not.")
+    expect_options(
+        "--width=99999999999999999999",
+        "`--width` is wrong: `99999999999999999999` is out of range: -9223372036854775808 to 9223372036854775807."
+    )
+}
+
+test "an option given twice" {
+    expect_options("--width=1 --width=2", "`--width` is there twice.")
+    expect_options("-w1 --width=2", "`--width` is there twice.")
+    expect_options("--quiet --quiet", "800 None true []")
+}
+
+test "an empty value is an empty text" {
+    expect_options("--output=", "800 Some() false []")
+
+    arguments: List[String] = List[String].new()
+    arguments.add("--output")
+    arguments.add("")
+    arguments.add("")
+    expect_text($"{parsed[Options](arguments)}", "800 Some() false []")
+}
+
+test "what is no text" {
+    expect_options("a\xEF\xBF\xBD.png", "`a\xEF\xBF\xBD.png` isn't text in UTF-8.")
+    expect_options("--output=\xEF\xBF\xBD", "`--output=\xEF\xBF\xBD` isn't text in UTF-8.")
+    expect_options("--output \xEF\xBF\xBD", "`\xEF\xBF\xBD` isn't text in UTF-8.")
+    expect_options("-- \xEF\xBF\xBD", "`\xEF\xBF\xBD` isn't text in UTF-8.")
+}
+
+expect_kinds: function (line: @byte_buffer, expected: @byte_buffer) nothing {
+    expect_text($"{parsed[Kinds](typed(line))}", expected)
+}
+
+ALL_KINDS: @byte_buffer =>
+    "--level=255 --offset=-3 --share=0.5 --quality=very-high --size=3x4 --name=a"
+
+test "every kind of field" {
+    expect_kinds(ALL_KINDS, "false 255 -3 0.5 very high 3x4 None [] a")
+    expect_kinds(
+        "--dry-run --numbers 1 --extra 7 --numbers -2 --level=0 --offset 3 --share -0.5 --quality low --size 3x4 --name a",
+        "true 0 3 -0.5 low 3x4 Some(7) [1, -2] a"
+    )
+}
+
+test "mistakes with each kind" {
+    expect_kinds("--level=256", "`--level` is wrong: `256` is out of range: 0 to 255.")
+    expect_kinds("--level=-1", "`--level` is wrong: `-1` is out of range: 0 to 255.")
+    expect_kinds("--level=1", "`--offset <number>` is missing.")
+    expect_kinds("--level=1 --offset=1 --share=x", "`--share` is wrong: `x` is no number.")
+    expect_kinds("--dry_run", "there is no option `--dry_run`. Did you mean `--dry-run`?")
+    expect_kinds(
+        "--level=1 --offset=1 --share=1 --quality=very-hihg",
+        "`--quality` is wrong: `very-hihg` is none of `low`, `very-high`. Did you mean `very-high`?"
+    )
+    expect_kinds(
+        "--level=1 --offset=1 --share=1 --quality=low --size=big",
+        "`--size` is wrong: `big` can't be read, since a size looks like `300x200`."
+    )
+    expect_kinds(
+        "--level=1 --offset=1 --share=1 --quality=low --size=1x1 --extra=1 --numbers=1 --numbers=x",
+        "`--numbers` is wrong: `x` is no whole number."
+    )
+}
+
+test "what is on by default, and what is for another program" {
+    options: Starting = CommandLine.parse[Starting](typed(""))
+            else -> _error: CommandLine.CommandLineError {
+        @panic("no options")
+    }
+
+    expect(options.colors and options.program.is_none())
+
+    options = CommandLine.parse[Starting](typed(
+        "--no-colors run -- --fast -- -x"
+    )) else -> _error: CommandLine.CommandLineError {
+        @panic("no options")
+    }
+
+    expect(not options.colors)
+    expect_text($"{options.program} {options.arguments.arguments}", "Some(run) [--fast, --, -x]")
+
+    options = CommandLine.parse[Starting](typed("-c"))
+            else -> _error: CommandLine.CommandLineError {
+        @panic("no options")
+    }
+
+    expect(not options.colors)
+
+    options = CommandLine.parse[Starting](typed("--colors"))
+            else -> _error: CommandLine.CommandLineError {
+        @panic("no options")
+    }
+
+    expect(options.colors)
+}
+
+mistake[T]: function (line: @byte_buffer) text: String {
+    text = "none"
+
+    if CommandLine.parse[T](typed(line)) -> _value: T {
+    } else -> error: CommandLine.CommandLineError {
+        text = error.text
+    }
+}
+
+test "mistakes with those" {
+    expect_text(
+        $"{mistake[Starting]("--no-colors --colors")}",
+        "`--colors` and `--no-colors` can't both be there."
+    )
+    expect_text(
+        $"{mistake[Starting]("a b")}",
+        "`b` is one too many. What is for the other program stands after `--`."
+    )
+    expect_text(
+        $"{mistake[Starting]("--arguments=a")}",
+        "there is no option `--arguments`: it is what stands after `--`."
+    )
+    expect_text(
+        $"{mistake[Starting]("colors x")}",
+        "`x` is one too many. What is for the other program stands after `--`."
+    )
+}
+
+test "several without a name" {
+    copying: Copying = CommandLine.parse[Copying](typed("a --count=2 b"))
+            else -> _error: CommandLine.CommandLineError {
+        @panic("no options")
+    }
+
+    expect_text($"{copying.from} {copying.to} {copying.count}", "a b 2")
+    expect_text($"{mistake[Copying]("a --count=2")}", "`<to>` is missing.")
+    expect_text($"{mistake[Copying]("a b")}", "`--count <number>` is missing.")
+    expect_text($"{mistake[Copying]("a b c")}", "`c` is one too many.")
+    expect_text(
+        $"{mistake[Copying]("a b count")}",
+        "`count` is one too many. Did you mean `--count`?"
+    )
+}

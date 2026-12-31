@@ -158,6 +158,33 @@ pub(crate) fn is_member_test(expr: &Expr) -> bool {
     )
 }
 
+/// Whether `expr` compares `@variant_count(T)` with something, which asks
+/// whether `T` is an either: what is only for the other kind of type is ruled
+/// out.
+fn counts_variants(expr: &Expr) -> bool {
+    let is_count = |side: &Expr| {
+        let Expr::Call { callee, .. } = side else {
+            return false;
+        };
+        matches!(&**callee, Expr::Ident(name, _)
+            if Intrinsic::lookup(name) == Some(Intrinsic::VariantCount))
+    };
+    matches!(expr, Expr::BinOp { lhs, op: BinOp::EqEq | BinOp::NotEq, rhs, .. }
+        if is_count(lhs) || is_count(rhs))
+}
+
+/// Whether two numbers are the same, or not the same, when `cond` asks that.
+fn is_so(cond: &HirExpr) -> Option<bool> {
+    match &cond.kind {
+        HirExprKind::Not(inner) => is_so(inner).map(|is_so| !is_so),
+        HirExprKind::Eq(left, right) => match (&left.kind, &right.kind) {
+            (HirExprKind::Int(left), HirExprKind::Int(right)) => Some(left == right),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Whether a test may be in `body` for the code after a call to rely on:
 /// itself, under `not`, `and` or `or`, or in a call that takes nothing.
 fn may_name_test(body: &Expr) -> bool {
@@ -417,6 +444,15 @@ impl Checker<'_> {
                     when_true: fcx.tested.take().into_iter().collect(),
                     when_false: is_true.then(Assumption::never).into_iter().collect(),
                 };
+                (hir, facts)
+            }
+            _ if counts_variants(cond) => {
+                let hir = self.check_cond(fcx, cond, what);
+                let never = |is_so: bool| is_so.then(Assumption::never).into_iter().collect();
+                let facts = is_so(&hir).map_or_else(Facts::default, |is_so| Facts {
+                    when_true: never(!is_so),
+                    when_false: never(is_so),
+                });
                 (hir, facts)
             }
             Expr::Call { .. } => {

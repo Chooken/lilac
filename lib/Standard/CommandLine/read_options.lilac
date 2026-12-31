@@ -1,0 +1,217 @@
+// The part that knows the structure of the options. All of it is made once for each such
+// structure, or for each type of a field, so it is kept short.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Process as Process
+
+private {
+    read_as[T]: function (
+        program: String,
+        arguments: readonly List[String],
+        about: @byte_buffer
+    ) value: T else error: CommandLineError {
+        if @variant_count(T) != 0x0 {
+            value = read_command[T](program, arguments) else fail
+        } else if not @sees_all_fields(T) {
+            value = refuse_private[T]()
+        } else {
+            table: OptionTable = OptionTable.new(program)
+
+            if @has_constant(T, DEFAULT, T) {
+                value = T.DEFAULT
+                describe[T](value, ref table, about)
+                table.take(arguments) else fail
+                setter: OptionSetter = OptionSetter { table = ref table }
+                @fields(value, setter)
+
+                if not table.problem.is_empty() {
+                    error = table.mistake(table.problem)
+                    fail
+                }
+            } else {
+                describe_without_default[T](ref table, about)
+                table.take(arguments) else fail
+                source: OptionSource = OptionSource { table = ref table }
+
+                value = @build(T, source) else -> problem: String {
+                    error = table.mistake(problem)
+                    fail
+                }
+            }
+        }
+    }
+
+    // The options of a `T`.
+    options_of[T]: function (program: String, about: @byte_buffer) table: OptionTable {
+        table = OptionTable.new(program)
+
+        if not @sees_all_fields(T) {
+            _none: T = refuse_private[T]()
+        }
+
+        if @has_constant(T, DEFAULT, T) {
+            default: T = T.DEFAULT
+            describe[T](default, ref table, about)
+        } else {
+            describe_without_default[T](ref table, about)
+        }
+    }
+
+    describe_without_default[T]: function (table: ref OptionTable, about: @byte_buffer) nothing {
+        // `@fields` needs a place to say which fields there are. Nobody reads what is in it.
+        room: @array(T, 1) = @uninitialized()
+        describe[T](@array_at(ref room, 0x0), ref table, about)
+        @discard(room)
+    }
+
+    // Tells `table` which options a `T` has. `default` is only read for a type with a `DEFAULT`.
+    describe[T]: function (
+        default: readonly T,
+        table: ref OptionTable,
+        about: @byte_buffer
+    ) nothing {
+        table.has_default = @has_constant(T, DEFAULT, T)
+        table.about = if @byte_buffer_len(@type_doc(T)) != 0x0 then @type_doc(T) else about
+
+        describer: OptionDescriber = OptionDescriber { table = ref table }
+        @fields(default, describer)
+
+        index: Int = 0
+        loop if index < table.options.get_count() {
+            table.options.get(index).doc = @field_doc(T, index as @bit_native)
+            index += 1
+        }
+
+        unnamed: String = ""
+        letters: String = ""
+
+        if @has_constant(T, UNNAMED, String) {
+            unnamed = T.UNNAMED
+        }
+
+        if @has_constant(T, LETTERS, String) {
+            letters = T.LETTERS
+        }
+
+        table.name_options(unnamed, letters)
+    }
+
+    refuse_private[T]: function () T =>
+        @compile_error(
+            "the command line can only fill a structure whose fields are all public, or an `either` of those"
+        )
+
+    // Notes each field as an option.
+    OptionDescriber: scoped structure {
+        table: ref OptionTable
+
+        @field[T]: function (self, name: @byte_buffer, value: readonly T) nothing {
+            shape: OptionShape = shape_of[T]()
+            default: String = ""
+            is_on: Bool = false
+
+            if self.table.has_default {
+                if @is_same(T, Bool) {
+                    is_on = ref value as ref unknown as ref Bool
+                } else if shape.count == .One {
+                    default = default_text[T](value)
+                }
+            }
+
+            self.table.add(name, shape, default, is_on)
+        }
+    }
+
+    // How the help shows what is left out.
+    default_text[T]: function (value: readonly T) text: String {
+        text = ""
+
+        if @variant_count(T) != 0x0 {
+            namer: VariantNamer = VariantNamer { name = "" }
+            @fields(value, namer)
+            text = namer.name
+        } else {
+            text = value_text[T](value)
+        }
+    }
+
+    VariantNamer: structure {
+        name: String
+
+        @variant: function (self, name: @byte_buffer, _index: @bit_native) nothing {
+            self.name = typed_name(name)
+        }
+
+        @field[T]: function (self, _name: @byte_buffer, _value: readonly T) nothing {}
+    }
+
+    // Puts what was typed over what `DEFAULT` says.
+    OptionSetter: scoped structure {
+        table: ref OptionTable
+
+        @field[T]: function (self, name: @byte_buffer, value: ref T) nothing {
+            if self.table.what_was_given(name) -> option: ref KnownOption {
+                value = value_of[T](option.texts) else -> why: String {
+                    self.table.note_problem(option.label(), why)
+                    return
+                }
+            }
+        }
+    }
+
+    // Gives each field what was typed for it.
+    OptionSource: scoped structure {
+        table: ref OptionTable
+
+        @read_field[T]: function (self, name: @byte_buffer) value: T else problem: String {
+            option: ref KnownOption = ref self.table.option_of(name)
+
+            if option.is_needed(false) and not option.is_given {
+                problem = $"`{option.usage()}` is missing"
+                fail
+            }
+
+            value = value_of[T](option.texts) else -> why: String {
+                problem = $"`{option.label()}` is wrong: {why}"
+                fail
+            }
+        }
+    }
+
+    // The name of the program, as it is typed.
+    own_name: function () name: String {
+        path: String = Process.program_name()
+        bytes: UnsafeSlice[Byte] = path.byte_slice()
+        start: Int = 0
+
+        index: Int = 0
+        loop if index < bytes.get_count() {
+            if bytes.get(index) == 0x2F or bytes.get(index) == 0x5C {
+                start = index + 1
+            }
+
+            index += 1
+        }
+
+        end: Int = bytes.get_count()
+
+        if end - start > 4 and is_at(bytes, ".exe", end - 4) {
+            end -= 4
+        }
+
+        name = String.from_bytes_lossy(bytes.slice(Range.of(start, end)))
+    }
+
+    // Says what there is to say, and ends the program.
+    end_with: function (error: readonly CommandLineError) never {
+        if error.is_help {
+            Io.print(error)
+            Process.exit(0)
+        }
+
+        Io.print_error_line($"error: {error}\n`{error.program} --help` says what there is.")
+        Process.exit(2)
+    }
+}

@@ -1,0 +1,151 @@
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Testing
+
+/// Makes pictures smaller.
+Options: structure {
+    /// The pictures to make smaller.
+    pictures: List[String]
+    /// How wide they are at most, in pixels.
+    width: Int
+    /// The folder they go to. Beside the old ones when it is left out.
+    output: Optional[String]
+    /// Says nothing while it works.
+    quiet: Bool
+
+    DEFAULT: Options =>
+        Options { pictures = List[String].new(), width = 800, output = .None, quiet = false }
+
+    UNNAMED: String => "pictures"
+    LETTERS: String => "w -> width, o -> output, q -> quiet"
+
+    @format: function (self: readonly Options, out: ref Formatter) nothing {
+        out.write($"{self.width} {self.output} {self.quiet} {self.pictures}")
+    }
+}
+
+Quality: either {
+    Low
+    VeryHigh
+}
+
+/// How large something is.
+Size: structure {
+    width: Int
+    height: Int
+
+    parse: function (text: readonly String) value: Size else why: String {
+        why = "a size looks like `300x200`"
+        numbers: List[String] = text.split("x")
+
+        if numbers.get_count() != 2 {
+            fail
+        }
+
+        width: Int = Int.parse(numbers.get(0)) else {
+            fail
+        }
+
+        height: Int = Int.parse(numbers.get(1)) else {
+            fail
+        }
+
+        value = Size { width = width, height = height }
+    }
+}
+
+// Each kind of field, and none with a default.
+Kinds: structure {
+    dry_run: Bool
+    level: Uint8
+    offset: Int
+    share: Float
+    quality: Quality
+    size: Size
+    extra: Optional[Int]
+    numbers: List[Int]
+    name: String
+
+    @format: function (self: readonly Kinds, out: ref Formatter) nothing {
+        quality: String = match self.quality {
+            .Low => "low"
+            .VeryHigh => "very high"
+        }
+
+        out.write(
+            $"{self.dry_run} {self.level} {self.offset} {self.share} {quality} {self.size.width}x{self.size.height} {self.extra} {self.numbers} {self.name}"
+        )
+    }
+}
+
+// What is on unless somebody turns it off, and what goes to another program.
+Starting: structure {
+    /// Shows colors.
+    colors: Bool
+    /// What is started.
+    program: Optional[String]
+    /// What the program is told.
+    arguments: CommandLine.Rest
+
+    DEFAULT: Starting => Starting {
+        colors = true
+        program = .None
+        arguments = CommandLine.Rest { arguments = List[String].new() }
+    }
+
+    UNNAMED: String => "program"
+    LETTERS: String => "c -> colors"
+}
+
+/// Copies a file.
+Copying: structure {
+    /// The file.
+    from: String
+    /// Where it goes.
+    to: String
+    /// How many times.
+    count: Int
+
+    UNNAMED: String => "from, to"
+}
+
+/// Works on pictures.
+Command: either {
+    /// Makes them smaller.
+    ///
+    /// Not shown in the list.
+    Shrink: Options
+    Copy: Copying
+    /// Says which there are.
+    ShowAll
+    /// Works on folders.
+    Folder: FolderCommand
+}
+
+FolderCommand: either {
+    /// Makes one.
+    Add: Named
+    /// Takes one away.
+    Remove: Named
+}
+
+Named: structure {
+    name: String
+    is_deep: Bool
+
+    UNNAMED: String => "name"
+}
+
+// `text` line by line, since a test that fails says which one is wrong.
+expect_lines: function (text: readonly String, lines: List[@byte_buffer]) nothing {
+    found: List[String] = text.lines()
+
+    index: Int = 0
+    loop if index < found.get_count() and index < lines.get_count() {
+        expect_text($"{found.get(index)}", lines.get(index))
+        index += 1
+    }
+
+    expect_equal[Int](found.get_count(), lines.get_count())
+}

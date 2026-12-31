@@ -1,0 +1,185 @@
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Process as Process
+using Standard.Testing
+
+smaller_help: function () List[@byte_buffer] => List[@byte_buffer] {
+    "Makes pictures smaller.",
+    "",
+    "Usage: smaller [options] <pictures>...",
+    "",
+    "  <pictures>...          The pictures to make smaller.",
+    "",
+    "Options:",
+    "  -w, --width <number>   How wide they are at most, in pixels. [800]",
+    "  -o, --output <text>    The folder they go to. Beside the old ones when it is left out.",
+    "  -q, --quiet            Says nothing while it works.",
+    "  -h, --help             Shows this."
+}
+
+test "the help" {
+    expect_lines(CommandLine.help[Options]("smaller", 100), smaller_help())
+}
+
+test "the help in a narrow terminal" {
+    expect_lines(
+        CommandLine.help[Options]("smaller", 60),
+        List[@byte_buffer] {
+            "Makes pictures smaller.",
+            "",
+            "Usage: smaller [options] <pictures>...",
+            "",
+            "  <pictures>...          The pictures to make smaller.",
+            "",
+            "Options:",
+            "  -w, --width <number>   How wide they are at most, in",
+            "                         pixels. [800]",
+            "  -o, --output <text>    The folder they go to. Beside the",
+            "                         old ones when it is left out.",
+            "  -q, --quiet            Says nothing while it works.",
+            "  -h, --help             Shows this."
+        }
+    )
+
+    expect_lines(
+        CommandLine.help[Options]("smaller", 30),
+        List[@byte_buffer] {
+            "Makes pictures smaller.",
+            "",
+            "Usage: smaller [options]",
+            "    <pictures>...",
+            "",
+            "  <pictures>...",
+            "        The pictures to make",
+            "        smaller.",
+            "",
+            "Options:",
+            "  -w, --width <number>",
+            "        How wide they are at",
+            "        most, in pixels. [800]",
+            "  -o, --output <text>",
+            "        The folder they go to.",
+            "        Beside the old ones",
+            "        when it is left out.",
+            "  -q, --quiet",
+            "        Says nothing while it",
+            "        works.",
+            "  -h, --help",
+            "        Shows this."
+        }
+    )
+}
+
+test "a terminal of one column" {
+    text: String = CommandLine.help[Options]("smaller", 1)
+    expect(text.contains("--width"))
+}
+
+test "what has to be given is in the usage" {
+    expect_lines(
+        CommandLine.help[Kinds]("kinds", 100),
+        List[@byte_buffer] {
+            "Usage: kinds --level <number> --offset <number> --share <number> --quality <low|very-high> --size",
+            "    <size> --name <text> [options]",
+            "",
+            "Options:",
+            "      --dry-run",
+            "      --level <number>",
+            "      --offset <number>",
+            "      --share <number>",
+            "      --quality <low|very-high>",
+            "      --size <size>",
+            "      --extra <number>",
+            "      --numbers <number>",
+            "      --name <text>",
+            "  -h, --help                      Shows this."
+        }
+    )
+}
+
+test "what is on, and what is for another program" {
+    expect_lines(
+        CommandLine.help[Starting]("start", 100),
+        List[@byte_buffer] {
+            "Usage: start [options] [<program>] [-- <arguments>...]",
+            "",
+            "  <program>           What is started.",
+            "",
+            "Options:",
+            "  -c, --no-colors     Shows colors.",
+            "  -h, --help          Shows this.",
+            "",
+            "  -- <arguments>...   What the program is told."
+        }
+    )
+}
+
+/// A long text, with more than one line and
+/// one more.
+///
+/// - The first, which is a line that has to be laid out anew because it is long
+/// - The second
+///
+///     an example    as it is
+Long: structure {
+    /// The first paragraph
+    /// in two lines.
+    ///
+    /// Not this one.
+    a: Bool
+    /// 名前 and é are wide.
+    b: Bool
+}
+
+test "a long comment" {
+    expect_lines(
+        CommandLine.help[Long]("long", 50),
+        List[@byte_buffer] {
+            "A long text, with more than one line and one more.",
+            "",
+            "- The first, which is a line that has to be laid",
+            "  out anew because it is long",
+            "- The second",
+            "",
+            "    an example    as it is",
+            "",
+            "Usage: long [options]",
+            "",
+            "Options:",
+            "      --a      The first paragraph in two lines.",
+            "      --b      名前 and é are wide.",
+            "  -h, --help   Shows this."
+        }
+    )
+}
+
+help_of[T]: function (line: @byte_buffer) text: String {
+    text = "no help"
+
+    if CommandLine.parse[T](typed(line)) -> _value: T {
+    } else -> error: CommandLine.CommandLineError {
+        expect(error.is_help)
+        text = error.text
+    }
+}
+
+test "asking for the help" {
+    name: String = CommandLine.help[Options](
+        CommandLineName.of(help_of[Options]("--help")),
+        100
+    )
+    expect(help_of[Options]("--help") == name)
+    expect(help_of[Options]("-h") == name)
+    // Whoever asks may well have a mistake in the rest.
+    expect(help_of[Options]("--widht=3 --help") == name)
+    expect(help_of[Options]("a --width x -h") == name)
+}
+
+/// The name of the test program, from its own help.
+CommandLineName: structure {
+    of: function (help: readonly String) name: String {
+        words: List[String] = help.split("Usage: ").get(1).split(" ")
+        name = words.get(0)
+    }
+}

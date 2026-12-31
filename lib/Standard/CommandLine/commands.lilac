@@ -1,0 +1,249 @@
+// Commands: an `either` whose variants have options of their own.
+
+using Standard
+using Standard.Collections
+
+private {
+    KnownCommand: structure {
+        name: String
+        doc: @byte_buffer
+        // Whether it has options, or commands of its own.
+        has_options: Bool
+    }
+
+    CommandTable: structure {
+        program: String
+        about: @byte_buffer
+        commands: List[KnownCommand]
+        // The options of all of them, to know where the command is when options stand before it.
+        tables: List[OptionTable]
+
+        help: function (self: readonly CommandTable, columns: Int) text: String {
+            text = commands_help(self, columns)
+        }
+
+        names: function (self: readonly CommandTable) names: List[String] {
+            names = List[String].new()
+
+            commands: MemoryView[KnownCommand] = self.commands.view()
+            loop if commands.next() -> command: readonly KnownCommand {
+                names.add(command.name)
+            }
+        }
+
+        mistake: function (self: readonly CommandTable, problem: String) CommandLineError =>
+            CommandLineError {
+                text = as_sentence(problem)
+                is_help = false
+                program = self.program
+            }
+
+        // Where in `arguments` the command is: the first that is neither an option nor the value of
+        // one.
+        find: function (
+            self: readonly CommandTable,
+            arguments: readonly List[String]
+        ) place: Int else error: CommandLineError {
+            asks_for_help: Bool = false
+            place = 0
+
+            loop if place < arguments.get_count() {
+                argument: readonly String = ref arguments.read(place)
+
+                if is_same(argument, "--") {
+                    break
+                }
+
+                if not looks_like_option(argument.byte_slice()) {
+                    return
+                }
+
+                if is_same(argument, "--help") or is_same(argument, "-h") {
+                    asks_for_help = true
+                } else {
+                    has_value: Bool = self.has_value_behind(argument) else -> problem: String {
+                        error = self.mistake(problem)
+                        fail
+                    }
+
+                    if has_value {
+                        place += 1
+                    }
+                }
+
+                place += 1
+            }
+
+            if asks_for_help {
+                error = CommandLineError {
+                    text = self.help(columns_here())
+                    is_help = true
+                    program = self.program
+                }
+                fail
+            }
+
+            names: List[String] = self.names()
+            error = self.mistake(
+                $"a command is missing. There are {join_names(names.view(), ", ", "`")}"
+            )
+            fail
+        }
+
+        // Whether the value of the option `argument` is the argument after it.
+        has_value_behind: function (
+            self: readonly CommandTable,
+            argument: readonly String
+        ) has_value: Bool else problem: String {
+            found: Optional[Bool] = .None
+
+            tables: MemoryView[OptionTable] = self.tables.view()
+            loop if tables.next() -> table: readonly OptionTable {
+                if table.takes_next(argument).get() -> takes: Bool {
+                    if found.is_some() and found.get_or(takes) != takes {
+                        problem = $"`{argument}` is another option for each command, so it has to stand after the command"
+                        fail
+                    }
+
+                    found = .Some(takes)
+                }
+            }
+
+            has_value = found.get() else {
+                name: String = argument
+
+                if is_at(argument.byte_slice(), "--", 0) {
+                    name = $"--{TypedName.of(argument).name}"
+                }
+
+                problem = $"there is no option `{name}`"
+                names: List[String] = List[String].new()
+
+                every: MemoryView[OptionTable] = self.tables.view()
+                loop if every.next() -> table: readonly OptionTable {
+                    own: List[String] = table.names()
+                    names.add_view(own.view())
+                }
+
+                add_guess(ref problem, TypedName.of(argument).name, names.view(), "--")
+                fail
+            }
+        }
+    }
+
+    // Which commands a `T` has.
+    commands_of[T]: function (program: String) table: CommandTable {
+        table = CommandTable {
+            program = program
+            about = @type_doc(T)
+            commands = List[KnownCommand].new()
+            tables = List[OptionTable].new()
+        }
+
+        index: Int = 0
+        loop if index < (@variant_count(T) as Int) {
+            table.commands.add(
+                KnownCommand {
+                    name = typed_name(@variant_name(T, index as @bit_native))
+                    doc = @variant_doc(T, index as @bit_native)
+                    has_options = false
+                }
+            )
+
+            // It only looks at what is in the variant, and then fails.
+            source: CommandDescriber = CommandDescriber { table = ref table, index = index }
+            if @build(T, source) -> _bare: T {}
+
+            index += 1
+        }
+    }
+
+    CommandDescriber: scoped structure {
+        table: ref CommandTable
+        index: Int
+
+        @read_variant[T]: function (self) index: @bit_native else problem: String {
+            index = self.index as @bit_native
+            problem = ""
+        }
+
+        @read_field[T]: function (self, _name: @byte_buffer) value: T else problem: String {
+            command: ref KnownCommand = ref self.table.commands.get(self.index)
+            command.has_options = true
+
+            if @byte_buffer_len(command.doc) == 0x0 {
+                command.doc = @type_doc(T)
+            }
+
+            if @variant_count(T) != 0x0 {
+                own: CommandTable = commands_of[T]("")
+                self.table.tables.add_view(own.tables.view())
+            } else {
+                self.table.tables.add(options_of[T]("", ""))
+            }
+
+            problem = ""
+            fail
+        }
+    }
+
+    read_command[T]: function (
+        program: String,
+        arguments: readonly List[String]
+    ) value: T else error: CommandLineError {
+        table: CommandTable = commands_of[T](program)
+        source: CommandSource = CommandSource.of(table, arguments) else fail
+        value = @build(T, source) else fail
+    }
+
+    // Makes the command that was typed.
+    CommandSource: structure {
+        index: Int
+        // `lilac build`.
+        program: String
+        doc: @byte_buffer
+        // What was typed, without the command.
+        arguments: List[String]
+
+        of: function (
+            table: readonly CommandTable,
+            arguments: readonly List[String]
+        ) source: CommandSource else error: CommandLineError {
+            place: Int = table.find(arguments) else fail
+            typed: readonly String = ref arguments.read(place)
+            names: List[String] = table.names()
+
+            index: Int = place_of(names, typed) else {
+                problem: String = $"there is no command `{typed}`"
+                add_guess(ref problem, typed, names.view(), "")
+                error = table.mistake(problem)
+                fail
+            }
+
+            command: readonly KnownCommand = ref table.commands.read(index)
+            source = CommandSource {
+                index = index
+                program = $"{table.program} {typed}"
+                doc = command.doc
+                arguments = arguments
+            }
+
+            source.arguments.remove(place)
+
+            if not command.has_options {
+                // It still has a help, and still refuses what it doesn't know.
+                bare: OptionTable = OptionTable.new(source.program)
+                bare.about = command.doc
+                bare.take(source.arguments) else fail
+            }
+        }
+
+        @read_variant[T]: function (self) index: @bit_native else error: CommandLineError {
+            index = self.index as @bit_native
+        }
+
+        @read_field[T]: function (self, _name: @byte_buffer) value: T else CommandLineError {
+            value = read_as[T](self.program, self.arguments, self.doc) else fail
+        }
+    }
+}

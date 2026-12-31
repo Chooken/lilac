@@ -1,0 +1,265 @@
+// Reading what was typed, by the rules of POSIX and GNU, less the one that a name may be cut
+// short.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+
+private {
+    // One pass over the arguments.
+    TypedOptions: scoped structure {
+        table: ref OptionTable
+        arguments: readonly List[String]
+        position: Int
+        unnamed: List[Unnamed]
+
+        next: function (self) argument: String else nothing {
+            if self.position >= self.arguments.get_count() {
+                fail
+            }
+
+            argument = self.arguments.read(self.position)
+            self.position += 1
+        }
+
+        take_all: function (self) nothing else problem: String {
+            is_behind: Bool = false
+            rest: Optional[Int] = self.table.find_rest()
+
+            loop if self.next() -> argument: String {
+                expect_text(argument) else fail
+
+                if is_behind {
+                    if rest.get() -> index: Int {
+                        self.table.options.get(index).texts.add(argument)
+                        self.table.options.get(index).is_given = true
+                    } else {
+                        self.unnamed.add(Unnamed { text = argument, is_doubtful = false })
+                    }
+                } else if is_same(argument, "--") {
+                    is_behind = true
+                } else if is_at(argument.byte_slice(), "--", 0) {
+                    self.take_name(argument) else fail
+                } else if looks_like_number(argument.byte_slice()) {
+                    self.unnamed.add(Unnamed { text = argument, is_doubtful = true })
+                } else if looks_like_option(argument.byte_slice()) {
+                    self.take_letters(argument) else fail
+                } else {
+                    self.unnamed.add(Unnamed { text = argument, is_doubtful = false })
+                }
+            }
+
+            self.hand_out() else fail
+        }
+
+        // `--width=300`, `--width 300` or `--quiet`.
+        take_name: function (self, argument: readonly String) nothing else problem: String {
+            typed: TypedName = TypedName.of(argument)
+
+            index: Int = self.table.find_typed(typed.name).get() else {
+                problem = self.table.no_such_option(typed.name)
+                fail
+            }
+
+            option: ref KnownOption = ref self.table.options.get(index)
+            is_off: Bool = not is_same(option.name, typed.name.byte_slice())
+
+            if option.takes_value() {
+                self.take_value(ref option, typed.value) else fail
+                return
+            }
+
+            if typed.value.is_some() {
+                problem = $"`--{typed.name}` takes no value: it is there or not"
+                fail
+            }
+
+            switch(ref option, is_off) else fail
+        }
+
+        // `-w300`, `-w=300`, `-w 300`, `-q`, or several in one, as in `-qw300`.
+        take_letters: function (self, argument: readonly String) nothing else problem: String {
+            bytes: UnsafeSlice[Byte] = argument.byte_slice()
+            whole: TypedName = TypedName.of_letters(argument)
+
+            // Else `-output=a` would be the file `utput=a` for `-o`.
+            if self.table.find_typed(whole.name).is_some() and bytes.get_count() > 2 {
+                problem = $"there is no option `-{whole.name}`. Did you mean `--{whole.name}`?"
+                fail
+            }
+
+            at: Int = 1
+            loop if at < bytes.get_count() {
+                letter: String = String.from_bytes_lossy(bytes.slice(Range.of(at, at + 1)))
+                at += 1
+
+                index: Int = self.table.find_letter(letter).get() else {
+                    problem = self.table.no_such_letter(argument, letter)
+                    fail
+                }
+
+                option: ref KnownOption = ref self.table.options.get(index)
+
+                if not option.takes_value() {
+                    // What it isn't by default is what somebody wants to say.
+                    switch(ref option, option.is_on) else fail
+                    continue
+                }
+
+                value: Optional[String] = .None
+
+                if at < bytes.get_count() {
+                    if bytes.get(at) == EQUALS {
+                        at += 1
+                    }
+
+                    value = .Some(
+                        String.from_bytes_lossy(bytes.slice(Range.of(at, bytes.get_count())))
+                    )
+                }
+
+                self.take_value(ref option, value) else fail
+                return
+            }
+        }
+
+        // The value of `option`, which is `given` or the next argument.
+        take_value: function (
+            self,
+            option: ref KnownOption,
+            given: Optional[String]
+        ) nothing else problem: String {
+            if option.is_given and option.shape.count != .Several {
+                problem = $"`{option.label()}` is there twice"
+                fail
+            }
+
+            value: String = ""
+
+            if given.get() -> text: String {
+                value = text
+            } else {
+                value = self.next() else {
+                    problem = $"`{option.usage()}` needs its value"
+                    fail
+                }
+
+                expect_text(value) else fail
+
+                is_option: Bool = looks_like_option(value.byte_slice())
+                is_negative: Bool = option.shape.may_be_negative
+                    and looks_like_number(value.byte_slice())
+
+                if is_option and not is_negative {
+                    problem = $"`{option.usage()}` needs its value. If that is `{value}`, write `{option.label()}={value}`"
+                    fail
+                }
+            }
+
+            option.is_given = true
+            option.texts.add(value)
+        }
+
+        // Gives the fields without a name what was typed without one.
+        hand_out: function (self) nothing else problem: String {
+            place: Int = 0
+
+            typed: MemoryView[Unnamed] = self.unnamed.view()
+            loop if typed.next() -> one: readonly Unnamed {
+                if place >= self.table.unnamed.get_count() {
+                    problem = self.table.why_too_many(one)
+                    fail
+                }
+
+                option: ref KnownOption = ref self.table.options.get(self.table.unnamed.get(place))
+
+                if one.is_doubtful and not option.shape.may_be_negative {
+                    problem = $"there is no option `{one.text}`. If `{option.label()}` is that, write `--` before it"
+                    fail
+                }
+
+                option.is_given = true
+                option.texts.add(one.text)
+
+                if option.shape.count != .Several {
+                    place += 1
+                }
+            }
+        }
+    }
+
+    EQUALS: Byte => 0x3D
+
+    // `--name=value` or `--name`.
+    TypedName: structure {
+        name: String
+        value: Optional[String]
+
+        of: function (argument: readonly String) TypedName => TypedName.split(argument, 2)
+
+        // The same with one dash.
+        of_letters: function (argument: readonly String) TypedName => TypedName.split(argument, 1)
+
+        split: function (argument: readonly String, start: Int) typed: TypedName {
+            bytes: UnsafeSlice[Byte] = argument.byte_slice()
+            count: Int = bytes.get_count()
+
+            end: Int = start
+            loop if end < count and bytes.get(end) != EQUALS {
+                end += 1
+            }
+
+            typed = TypedName {
+                name = String.from_bytes_lossy(bytes.slice(Range.of(start, end)))
+                value = .None
+            }
+
+            if end < count {
+                typed.value = .Some(
+                    String.from_bytes_lossy(bytes.slice(Range.of(end + 1, count)))
+                )
+            }
+        }
+    }
+
+    // A single `-` is a value: many programs mean standard input by it.
+    looks_like_option: function (text: UnsafeSlice[Byte]) Bool =>
+        text.get_count() > 1 and text.get(0) == DASH
+
+    // `-5`.
+    looks_like_number: function (text: UnsafeSlice[Byte]) looks: Bool {
+        looks = looks_like_option(text) and text.get(1) >= 0x30 and text.get(1) <= 0x39
+    }
+
+    // Turns an option without a value on or off. Saying it twice does no harm.
+    switch: function (option: ref KnownOption, is_off: Bool) nothing else problem: String {
+        was_on: Bool = option.texts.get_count() > 0
+
+        if option.is_given and was_on == is_off {
+            problem = $"`--{option.name}` and `--no-{option.name}` can't both be there"
+            fail
+        }
+
+        option.is_given = true
+
+        if not is_off and not was_on {
+            option.texts.add(option.name)
+        }
+    }
+
+    // `Process.arguments` puts U+FFFD where the system gave something else than text. Reading on
+    // would lead to a file that isn't there, or to another one.
+    expect_text: function (argument: readonly String) nothing else problem: String {
+        bytes: UnsafeSlice[Byte] = argument.byte_slice()
+
+        index: Int = 0
+        loop if index < bytes.get_count() {
+            if is_at(bytes, "\xEF\xBF\xBD", index) {
+                problem = $"`{argument}` isn't text in UTF-8"
+                fail
+            }
+
+            index += 1
+        }
+    }
+}

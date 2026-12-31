@@ -1477,6 +1477,15 @@ String: structure {
     load: function (from: ref Saving.Loader) value: String else error: Saving.LoadError {
         value = from.text() else fail
     }
+
+    /// For [CommandLine.read]: any text, an empty one too.
+    option_shape: function () CommandLine.OptionShape =>
+        CommandLine.OptionShape { value_name = "text", count = .One, may_be_negative = false }
+
+    /// For [CommandLine.read].
+    from_option: function (texts: readonly List[String]) value: String else String {
+        value = texts.read(0)
+    }
 }
 
 private {

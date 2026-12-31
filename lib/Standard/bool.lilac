@@ -1,3 +1,5 @@
+using Standard.Collections
+
 Bool: structure {
     private {
         data: @bit8
@@ -26,6 +28,15 @@ Bool: structure {
     /// Reads what `save` wrote.
     load: function (from: ref Saving.Loader) value: Bool else error: Saving.LoadError {
         value = from.bool() else fail
+    }
+
+    /// For [CommandLine.read]: an option that is there or not.
+    option_shape: function () CommandLine.OptionShape =>
+        CommandLine.OptionShape { value_name = "", count = .None, may_be_negative = false }
+
+    /// For [CommandLine.read].
+    from_option: function (texts: readonly List[String]) value: Bool else String {
+        value = texts.get_count() > 0
     }
 }
 

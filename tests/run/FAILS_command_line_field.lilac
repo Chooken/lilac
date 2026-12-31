@@ -1,0 +1,21 @@
+// expect-error: E031
+// expect-stderr: error[E031]: the command line can't give a value of this type: give it a function `parse: function (text: readonly String) value: T else why: String`
+// expect-stderr:     = note: this is about the field `Options.pair`, a `Pair`
+// A field that no text can be read as names itself.
+
+using Standard
+using Standard.CommandLine as CommandLine
+
+Pair: structure {
+    first: Int
+    second: Int
+}
+
+Options: structure {
+    width: Int
+    pair: Pair
+}
+
+main: function () nothing {
+    _options: Options = CommandLine.read[Options]()
+}

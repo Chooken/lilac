@@ -5,6 +5,7 @@
 
 using Standard
 using Standard.Collections
+using Standard.Testing
 using Transcript
 using *.Safe
 
@@ -153,4 +154,54 @@ test "build_values" {
     expect_printed(
         "x y ( x=1 y=2 ) | \none x y two ( one( x=2 y=3 ) two=4 ) | \nfirst second third -n2 -n1 no third \nfirst second third ( first( name? ) second( name? ) third( name? ) ) | -n1 -n2 -n3 \nNothing? ( #0Nothing ) | \nDot? Dot x y ( #1Dot Dot( x=2 y=3 ) ) | \nBoth? Both first second -n2 no second \nBoth? Both first second third ( #2Both Both( first( name? ) second( name? ) third( name? ) ) ) | -n2 -n3 -n4 \n3 0 0 Both\ntrue true false false true\n"
     )
+}
+
+/// Makes nothing but structures: it has no `@read_variant`.
+OnlyFields: structure {
+    @read_field[T]: function (self, name: @byte_buffer) value: T else reason: String {
+        reason = $"{name} asked"
+        fail
+    }
+}
+
+/// Makes nothing but eithers, and says so of every field.
+OnlyVariants: structure {
+    @read_variant[T]: function (self) index: @bit_native else reason: String {
+        index = 0x0
+        reason = ""
+    }
+
+    @read_field[T]: function (self, _name: @byte_buffer) value: T else String {
+        value = @compile_error("no field belongs here")
+    }
+}
+
+Bare: either {
+    First
+    Second
+}
+
+/// Each kind of type goes to the source for it, and is no error for the other.
+kind_of[T]: function () text: String {
+    text = "made"
+
+    if @variant_count(T) == 0x0 {
+        fields: OnlyFields = OnlyFields {}
+
+        if @build(T, fields) -> _value: T {
+        } else -> reason: String {
+            text = reason
+        }
+    } else {
+        variants: OnlyVariants = OnlyVariants {}
+
+        if @build(T, variants) -> _value: T {
+        } else -> reason: String {
+            text = reason
+        }
+    }
+}
+
+test "how many variants a type has rules out code for the others" {
+    expect_text($"{kind_of[Point]()} {kind_of[Bare]()}", "x asked made")
 }

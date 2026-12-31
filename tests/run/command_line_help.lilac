@@ -1,0 +1,32 @@
+// arg: work
+// arg: --help
+// expect-stdout: Works.
+// expect-stdout: 
+// expect-stdout: Usage: command_line_help work [options]
+// expect-stdout: 
+// expect-stdout: Options:
+// expect-stdout:       --width <number>   How wide. [3]
+// expect-stdout:   -h, --help             Shows this.
+// The help goes to standard output, and the program ends with 0, as it did what was asked for.
+
+using Standard
+using Standard.CommandLine as CommandLine
+using Standard.Io
+
+Command: either {
+    /// Works.
+    Work: Options
+}
+
+Options: structure {
+    /// How wide.
+    width: Int
+
+    DEFAULT: Options => Options { width = 3 }
+}
+
+main: function () nothing {
+    match CommandLine.read[Command]() {
+        .Work -> options: Options => print_line($"{options.width}")
+    }
+}

@@ -1,0 +1,468 @@
+// The options of one structure, and finding them in what was typed. Nothing here knows the
+// structure: the few functions that do only tell it of each field.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+
+private {
+    // A field as an option, and what was typed for it.
+    KnownOption: structure {
+        field: @byte_buffer
+        // As it is typed, without its `--`.
+        name: String
+        // Empty for one with no short name.
+        letter: String
+        doc: @byte_buffer
+        shape: OptionShape
+        default: String
+        // Whether `DEFAULT` has it on, so that `--no-` turns it off.
+        is_on: Bool
+        // Whether it is given without its name.
+        is_unnamed: Bool
+        is_given: Bool
+        texts: List[String]
+
+        // `--width`, or `<pictures>`.
+        label: function (self: readonly KnownOption) text: String {
+            text = if self.is_unnamed then $"<{self.name}>" else $"--{self.name}"
+        }
+
+        // `--width <number>`.
+        usage: function (self: readonly KnownOption) text: String {
+            text = if self.is_on then $"--no-{self.name}" else self.label()
+
+            if self.takes_value() and not self.is_unnamed {
+                text.add($" <{self.shape.value_name}>")
+            }
+
+            if self.is_unnamed and self.shape.count == .Several {
+                text.add("...")
+            }
+        }
+
+        takes_value: function (self: readonly KnownOption) Bool =>
+            self.shape.count != .None and self.shape.count != .Rest
+
+        is_needed: function (self: readonly KnownOption, has_default: Bool) Bool =>
+            self.shape.count == .One and not has_default
+    }
+
+    // What was typed with no option before it.
+    Unnamed: structure {
+        text: String
+        // Whether it looks like an option, as `-5` does.
+        is_doubtful: Bool
+    }
+
+    OptionTable: structure {
+        // What is started: `lilac build`.
+        program: String
+        about: @byte_buffer
+        options: List[KnownOption]
+        // Where in `options` those given without a name are, in order.
+        unnamed: List[Int]
+        // Whether what is left out is what `DEFAULT` says.
+        has_default: Bool
+        // The first thing wrong with a value.
+        problem: String
+
+        new: function (program: String) OptionTable => OptionTable {
+            program = program
+            about = ""
+            options = List[KnownOption].new()
+            unnamed = List[Int].new()
+            has_default = false
+            problem = ""
+        }
+
+        add: function (
+            self,
+            field: @byte_buffer,
+            shape: OptionShape,
+            default: String,
+            is_on: Bool
+        ) nothing {
+            name: String = typed_name(field)
+
+            if self.find_name(name).is_some() or is_same(name, HELP.byte_slice()) {
+                @panic($"there are two options `--{name}`: one of them is the field `{field}`")
+            }
+
+            if shape.count == .Rest and self.find_rest().is_some() {
+                @panic($"only one field can take what stands after `--`, and `{field}` is another")
+            }
+
+            self.options.add(
+                KnownOption {
+                    field = field
+                    name = name
+                    letter = ""
+                    doc = ""
+                    shape = shape
+                    default = default
+                    is_on = is_on
+                    is_unnamed = false
+                    is_given = false
+                    texts = List[String].new()
+                }
+            )
+        }
+
+        find_field: function (self: readonly OptionTable, field: UnsafeSlice[Byte]) Optional[Int] =>
+            self.find((option) => equal_bytes(option.field, field))
+
+        find_name: function (self: readonly OptionTable, name: readonly String) Optional[Int] =>
+            self.find((option) => is_same(option.name, name.byte_slice()))
+
+        find_letter: function (self: readonly OptionTable, letter: readonly String) Optional[Int] =>
+            self.find((option) => is_same(option.letter, letter.byte_slice()))
+
+        find_rest: function (self: readonly OptionTable) Optional[Int] =>
+            self.find((option) => option.shape.count == .Rest)
+
+        find: function (
+            self: readonly OptionTable,
+            fits: scoped function (option: readonly KnownOption) Bool
+        ) found: Optional[Int] {
+            found = .None
+
+            index: Int = 0
+            loop if index < self.options.get_count() {
+                if fits(self.options.read(index)) {
+                    found = .Some(index)
+                    return
+                }
+
+                index += 1
+            }
+        }
+
+        // The option that is the field `field`, which every field has.
+        option_of: function (self, field: @byte_buffer) option: ref KnownOption {
+            index: Int = self.find_field(field).get() else {
+                @panic($"`{field}` was not described")
+            }
+
+            option = ref self.options.get(index)
+        }
+
+        // The same, when somebody typed it.
+        what_was_given: function (self, field: @byte_buffer) option: ref KnownOption else nothing {
+            option = ref self.option_of(field)
+
+            if not option.is_given {
+                fail
+            }
+        }
+
+        // Keeps the first thing that is wrong.
+        note_problem: function (self, label: String, why: readonly String) nothing {
+            if self.problem.is_empty() {
+                self.problem = $"`{label}` is wrong: {why}"
+            }
+        }
+
+        // Whether the argument after `argument`, an option, is its value. `.None` when it is no
+        // option here.
+        takes_next: function (
+            self: readonly OptionTable,
+            argument: readonly String
+        ) takes: Optional[Bool] {
+            takes = .None
+            bytes: UnsafeSlice[Byte] = argument.byte_slice()
+
+            if is_at(bytes, "--", 0) {
+                typed: TypedName = TypedName.of(argument)
+
+                if self.find_typed(typed.name).get() -> index: Int {
+                    takes = .Some(
+                        self.options.read(index).takes_value() and typed.value.is_none()
+                    )
+                }
+
+                return
+            }
+
+            at: Int = 1
+            loop if at < bytes.get_count() {
+                letter: String = String.from_bytes_lossy(bytes.slice(Range.of(at, at + 1)))
+                at += 1
+
+                index: Int = self.find_letter(letter).get() else {
+                    takes = .None
+                    return
+                }
+
+                if self.options.read(index).takes_value() {
+                    takes = .Some(at == bytes.get_count())
+                    return
+                }
+
+                takes = .Some(false)
+            }
+        }
+
+        // The option that is typed as `name`: `colors`, or `no-colors` for one that is on.
+        find_typed: function (self: readonly OptionTable, name: readonly String) Optional[Int] =>
+            self.find((option) => is_typed_as(option, name))
+
+        // What there is to say about `--name`, which is no option.
+        no_such_option: function (
+            self: readonly OptionTable,
+            name: readonly String
+        ) problem: String {
+            problem = $"there is no option `--{name}`"
+
+            if self.find_name(name).get() -> index: Int {
+                option: readonly KnownOption = ref self.options.read(index)
+                problem.add(
+                    if option.is_unnamed
+                            then $": `{option.label()}` is given without a name"
+                        else $": it is what stands after `--`"
+                )
+                return
+            }
+
+            // `--w` for `-w`.
+            if self.find_letter(name).is_some() {
+                problem.add($". Did you mean `-{name}`?")
+                return
+            }
+
+            names: List[String] = self.names()
+            add_guess(ref problem, name, names.view(), "--")
+        }
+
+        // The same about a letter in `argument`.
+        no_such_letter: function (
+            self: readonly OptionTable,
+            argument: readonly String,
+            letter: readonly String
+        ) problem: String {
+            problem = $"there is no option `-{letter}`"
+
+            if argument.byte_slice().get_count() > 2 {
+                problem.add($" in `{argument}`")
+                names: List[String] = self.names()
+                add_guess(ref problem, TypedName.of_letters(argument).name, names.view(), "--")
+            }
+        }
+
+        // What there is to say about `one`, which nothing takes.
+        why_too_many: function (self: readonly OptionTable, one: readonly Unnamed) problem: String {
+            if one.is_doubtful {
+                problem = $"there is no option `{one.text}`"
+                return
+            }
+
+            problem = if self.unnamed.get_count() == 0
+                    then $"`{one.text}` belongs to no option"
+                else $"`{one.text}` is one too many"
+
+            if self.find_typed(one.text).is_some() {
+                problem.add($". Did you mean `--{one.text}`?")
+            } else if self.find_rest().is_some() {
+                problem.add(". What is for the other program stands after `--`")
+            }
+        }
+
+        // What may be typed after `--`.
+        names: function (self: readonly OptionTable) names: List[String] {
+            names = List[String].new()
+            names.add(HELP)
+
+            options: MemoryView[KnownOption] = self.options.view()
+            loop if options.next() -> option: readonly KnownOption {
+                if not option.is_unnamed and option.shape.count != .Rest {
+                    names.add(option.name)
+
+                    if option.is_on {
+                        names.add($"no-{option.name}")
+                    }
+                }
+            }
+        }
+
+        // Takes what was typed. Fails with the help, or with what is wrong.
+        take: function (
+            self,
+            arguments: readonly List[String]
+        ) nothing else error: CommandLineError {
+            if self.asks_for_help(arguments) {
+                error = CommandLineError {
+                    text = self.help(columns_here())
+                    is_help = true
+                    program = self.program
+                }
+                fail
+            }
+
+            typed: TypedOptions = TypedOptions {
+                table = ref self
+                arguments = ref arguments
+                position = 0
+                unnamed = List[Unnamed].new()
+            }
+
+            typed.take_all() else -> problem: String {
+                error = self.mistake(problem)
+                fail
+            }
+        }
+
+        help: function (self: readonly OptionTable, columns: Int) String =>
+            options_help(self, columns)
+
+        mistake: function (self: readonly OptionTable, problem: String) CommandLineError =>
+            CommandLineError {
+                text = as_sentence(problem)
+                is_help = false
+                program = self.program
+            }
+
+        // Before anything else: whoever asks for help may well have a mistake in the rest.
+        asks_for_help: function (
+            self: readonly OptionTable,
+            arguments: readonly List[String]
+        ) asks: Bool {
+            has_letter: Bool = self.find_letter("h").is_none()
+            asks = false
+
+            rest: MemoryView[String] = arguments.view()
+            loop if rest.next() -> argument: readonly String {
+                if is_same(argument, "--") {
+                    return
+                }
+
+                if is_same(argument, "--help") or has_letter and is_same(argument, "-h") {
+                    asks = true
+                    return
+                }
+            }
+        }
+
+        // Takes note of the names in the constants `UNNAMED` and `LETTERS`. A mistake there is one
+        // of the program, so it panics whatever was typed.
+        name_options: function (self, unnamed: readonly String, letters: readonly String) nothing {
+            names: List[String] = words_of(unnamed.byte_slice())
+
+            index: Int = 0
+            loop if index < names.get_count() {
+                self.add_unnamed(self.named(names.get(index), "UNNAMED"))
+                index += 1
+                expect_comma(names, ref index, "UNNAMED")
+            }
+
+            names = words_of(letters.byte_slice())
+            index = 0
+
+            loop if index < names.get_count() {
+                if index + 2 >= names.get_count() or not is_same(names.get(index + 1), "->") {
+                    @panic("`LETTERS` is written `\"w -> width, o -> output\"`")
+                }
+
+                self.add_letter(names.get(index), self.named(names.get(index + 2), "LETTERS"))
+                index += 3
+                expect_comma(names, ref index, "LETTERS")
+            }
+        }
+
+        // Which option the field `name` is, for one of the two constants.
+        named: function (
+            self: readonly OptionTable,
+            name: readonly String,
+            constant: @byte_buffer
+        ) index: Int {
+            index = self.find_field(name.byte_slice()).get() else {
+                text: String = $"`{constant}` has `{name}`, and there is no such field"
+                fields: List[String] = List[String].new()
+
+                options: MemoryView[KnownOption] = self.options.view()
+                loop if options.next() -> option: readonly KnownOption {
+                    fields.add($"{option.field}")
+                }
+
+                add_guess(ref text, name, fields.view(), "")
+                @panic($"{text}")
+            }
+        }
+
+        add_unnamed: function (self, index: Int) nothing {
+            option: ref KnownOption = ref self.options.get(index)
+
+            if not option.takes_value() or option.is_unnamed {
+                @panic($"`{option.field}` can't be in `UNNAMED`, or not twice")
+            }
+
+            if self.unnamed.last() -> last: ref Int {
+                if self.options.read(last).shape.count == .Several {
+                    @panic(
+                        "only the last field of `UNNAMED` can be a `List`, which takes all that is left"
+                    )
+                }
+            }
+
+            option.is_unnamed = true
+            self.unnamed.add(index)
+        }
+
+        add_letter: function (self, letter: readonly String, index: Int) nothing {
+            if not is_letter(letter.byte_slice()) {
+                @panic($"`{letter}` in `LETTERS` is no letter from `a` to `z` or `A` to `Z`")
+            }
+
+            if self.find_letter(letter).is_some() {
+                @panic($"`LETTERS` has two options `-{letter}`")
+            }
+
+            option: ref KnownOption = ref self.options.get(index)
+
+            if option.is_unnamed or option.shape.count == .Rest or not option.letter.is_empty() {
+                @panic($"`{option.field}` can't have the letter `{letter}`: it has one, or no name")
+            }
+
+            option.letter = letter
+        }
+    }
+
+    HELP: String => "help"
+
+    is_typed_as: function (option: readonly KnownOption, name: readonly String) is_it: Bool {
+        is_it = false
+
+        if option.is_unnamed or option.shape.count == .Rest {
+            return
+        }
+
+        is_it = is_same(option.name, name.byte_slice())
+
+        if not is_it and option.is_on and is_at(name.byte_slice(), "no-", 0) {
+            is_it = is_at(name.byte_slice(), option.name.byte_slice(), 3)
+                and name.byte_slice().get_count() == option.name.byte_slice().get_count() + 3
+        }
+    }
+
+    is_letter: function (text: UnsafeSlice[Byte]) is_one: Bool {
+        is_one = false
+
+        if text.get_count() == 1 {
+            byte: Byte = text.get(0)
+            is_one = byte >= 0x61 and byte <= 0x7A or byte >= 0x41 and byte <= 0x5A
+        }
+    }
+
+    expect_comma: function (
+        names: readonly List[String],
+        index: ref Int,
+        constant: @byte_buffer
+    ) nothing {
+        if index < names.get_count() {
+            if not is_same(names.read(index), ",") {
+                @panic($"`{constant}` needs a comma before `{names.read(index)}`")
+            }
+
+            index += 1
+        }
+    }
+}

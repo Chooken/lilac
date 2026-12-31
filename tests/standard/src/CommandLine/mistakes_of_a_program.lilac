@@ -1,0 +1,97 @@
+// What is wrong in the structure itself shows at once, whatever was typed.
+
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Testing
+
+UnknownName: structure {
+    width: Int
+
+    UNNAMED: String => "widht"
+}
+
+TwoLetters: structure {
+    width: Int
+    wait: Int
+
+    LETTERS: String => "w -> width, w -> wait"
+}
+
+NoArrow: structure {
+    width: Int
+
+    LETTERS: String => "w = width"
+}
+
+LongLetter: structure {
+    width: Int
+
+    LETTERS: String => "wi -> width"
+}
+
+ListFirst: structure {
+    all: List[String]
+    last: String
+
+    UNNAMED: String => "all, last"
+}
+
+OwnHelp: structure {
+    help: Bool
+}
+
+FlagInList: structure {
+    flags: List[Bool]
+}
+
+InCommand: either {
+    Good
+    Bad: UnknownName
+}
+
+try[T]: function () nothing {
+    if CommandLine.parse[T](List[String].new()) -> _value: T {}
+}
+
+test "a name in UNNAMED that no field has" {
+    expect_panic("`UNNAMED` has `widht`, and there is no such field. Did you mean `width`?")
+    try[UnknownName]()
+}
+
+test "the same in a command that nobody typed" {
+    expect_panic("`UNNAMED` has `widht`, and there is no such field. Did you mean `width`?")
+    try[InCommand]()
+}
+
+test "one letter for two options" {
+    expect_panic("`LETTERS` has two options `-w`")
+    try[TwoLetters]()
+}
+
+test "LETTERS without an arrow" {
+    expect_panic("`LETTERS` is written `\"w -> width, o -> output\"`")
+    try[NoArrow]()
+}
+
+test "a letter that is two" {
+    expect_panic("`wi` in `LETTERS` is no letter from `a` to `z` or `A` to `Z`")
+    try[LongLetter]()
+}
+
+test "a list that isn't the last without a name" {
+    expect_panic(
+        "only the last field of `UNNAMED` can be a `List`, which takes all that is left"
+    )
+    try[ListFirst]()
+}
+
+test "an option that is called help" {
+    expect_panic("there are two options `--help`: one of them is the field `help`")
+    try[OwnHelp]()
+}
+
+test "a list of what takes no value" {
+    expect_panic("a `Standard.Bool` can't be in a `List` or an `Optional` of the command line")
+    try[FlagInList]()
+}

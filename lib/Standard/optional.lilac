@@ -1,3 +1,5 @@
+using Standard.Collections
+
 /// A value that may be missing: `Some` with it, or `None`. A zeroed
 /// `Optional` is `None`.
 Optional[T]: either {
@@ -189,4 +191,18 @@ Optional[T]: either {
 
     /// What an `Optional` is that a save says nothing about.
     when_missing: function () Optional[T] => .None
+
+    /// For [CommandLine.read]: an option that may be left out.
+    option_shape: function () CommandLine.OptionShape =>
+        CommandLine.shape_of_each[T](.OneOrNone)
+
+    /// For [CommandLine.read].
+    from_option: function (texts: readonly List[String]) value: Optional[T] else why: String {
+        value = .None
+
+        if texts.get_count() > 0 {
+            given: T = CommandLine.value_of[T](texts) else fail
+            value = .Some(given)
+        }
+    }
 }

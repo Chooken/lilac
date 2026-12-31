@@ -543,4 +543,21 @@ List[T]: structure {
             list.add(item)
         }
     }
+
+    /// For [CommandLine.read]: an option that may be given several times.
+    option_shape: function () CommandLine.OptionShape =>
+        CommandLine.shape_of_each[T](.Several)
+
+    /// For [CommandLine.read].
+    from_option: function (texts: readonly List[String]) list: List[T] else why: String {
+        list = List[T].new()
+
+        each: MemoryView[String] = texts.view()
+        loop if each.next() -> text: readonly String {
+            one: List[String] = List[String].new()
+            one.add(text)
+            value: T = CommandLine.value_of[T](one) else fail
+            list.add(value)
+        }
+    }
 }

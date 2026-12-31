@@ -1,0 +1,190 @@
+// How a field becomes an option: what its type takes, and its value from what was typed.
+
+using Standard
+using Standard.Collections
+
+/// What a type of field takes on the command line, which its function `option_shape` says.
+/// `List` and `Optional` have one, and a type of your own only needs one when `parse` is not
+/// enough, because it takes several values:
+///
+///     Layers: structure {
+///         numbers: List[Int]
+///
+///         option_shape: function () CommandLine.OptionShape =>
+///             CommandLine.shape_of_each[Int](.Several)
+///
+///         from_option: function (texts: readonly List[String]) value: Layers else String { ... }
+///     }
+///
+/// `from_option` makes the value of all that was given, in order, which is an empty list when the
+/// option was left out.
+OptionShape: structure {
+    /// What stands for the value in the help: `number` for `<number>`.
+    value_name: String
+    /// How many values it takes.
+    count: OptionCount
+    /// Whether one may begin with `-`, as a number does.
+    may_be_negative: Bool
+}
+
+/// How many values an option takes.
+OptionCount: either {
+    /// None: it is there or not.
+    None
+    /// One, which has to be given unless `DEFAULT` has it.
+    One
+    /// One, or it is left out.
+    OneOrNone
+    /// As many as there are, each with the option before it.
+    Several
+    /// All after `--`, as [Rest] has it.
+    Rest
+}
+
+/// What a `T` takes.
+shape_of[T]: function () shape: OptionShape {
+    shape = OptionShape { value_name = "", count = .One, may_be_negative = false }
+
+    if @has_function(T, option_shape, function () OptionShape) {
+        shape = T.option_shape()
+    } else if @has_function(T, parse, function (Format) T else ParseError) {
+        shape.value_name = "number"
+        shape.may_be_negative = true
+    } else if @has_function(T, parse, function (readonly String) T else String) {
+        shape.value_name = short_type_name(@type_name(T))
+    } else if @variant_count(T) == 0x0 {
+        _none: T = refuse_option[T]()
+    } else {
+        shape.value_name = join_names(names_of[T]().view(), "|", "")
+    }
+}
+
+/// The shape of a `List` or an `Optional` of `T`, each of which has to be one value.
+shape_of_each[T]: function (count: OptionCount) shape: OptionShape {
+    shape = shape_of[T]()
+
+    if shape.count != .One {
+        @panic($"a `{@type_name(T)}` can't be in a `List` or an `Optional` of the command line")
+    }
+
+    shape.count = count
+}
+
+/// The `T` that was typed, from its texts in order: for a number by its function `parse`, and for an
+/// `either` by the name of a variant. A type of your own has a function that says why it can't be
+/// read, for whoever typed it:
+///
+///     Size: structure {
+///         width: Int
+///         height: Int
+///
+///         parse: function (text: readonly String) value: Size else String { ... }
+///     }
+///
+/// "a size looks like `300x200`" is such a reason.
+/// or one like those of the numbers, from a `Format` and with a `ParseError`.
+value_of[T]: function (texts: readonly List[String]) value: T else why: String {
+    if @has_function(T, from_option, function (readonly List[String]) T else String) {
+        value = T.from_option(texts) else fail
+    } else {
+        // An option that takes one has one.
+        value = parsed[T](texts.read(0)) else fail
+    }
+}
+
+private {
+    parsed[T]: function (text: readonly String) value: T else why: String {
+        if @has_function(T, parse, function (Format) T else ParseError) {
+            value = T.parse($"{text}") else -> problem: ParseError {
+                why = why_no_number(text, problem, @has_constant(T, INFINITY, T), range_of[T]())
+                fail
+            }
+        } else if @has_function(T, parse, function (readonly String) T else String) {
+            value = T.parse(text) else -> reason: String {
+                why = $"`{text}` can't be read, since {reason}"
+                fail
+            }
+        } else if @variant_count(T) != 0x0 {
+            names: List[String] = names_of[T]()
+            found: Int = place_of(names, text) else {
+                why = $"`{text}` is none of {join_names(names.view(), ", ", "`")}"
+                add_guess(ref why, text, names.view(), "")
+                fail
+            }
+
+            source: BareVariant = BareVariant { index = found }
+            value = @build(T, ref source) else fail
+        } else {
+            value = refuse_option[T]()
+        }
+    }
+
+    // `: 0 to 255` for a type that says what it can be, and nothing for any other.
+    range_of[T]: function () text: String {
+        text = ""
+
+        if @has_constant(T, MIN, T) and @has_constant(T, MAX, T) {
+            least: T = T.MIN
+            most: T = T.MAX
+            text = $": {value_text[T](least)} to {value_text[T](most)}"
+        }
+    }
+
+    // `value` as it is written, or nothing for a type that can't be.
+    value_text[T]: function (value: readonly T) text: String {
+        text = ""
+
+        if @has_hook(@format, function (readonly T, ref Formatter) nothing) {
+            text = $"{value}"
+        }
+    }
+
+    why_no_number: function (
+        text: readonly String,
+        problem: ParseError,
+        is_float: Bool,
+        range: readonly String
+    ) why: String {
+        if text.is_empty() {
+            why = "there is no number"
+        } else if problem == .Overflow {
+            why = $"`{text}` is out of range{range}"
+        } else if is_float {
+            why = $"`{text}` is no number"
+        } else {
+            why = $"`{text}` is no whole number"
+        }
+    }
+
+    // The names of an either's variants, as they are typed.
+    names_of[T]: function () names: List[String] {
+        names = List[String].new()
+
+        index: Int = 0
+        loop if index < (@variant_count(T) as Int) {
+            names.add(typed_name(@variant_name(T, index as @bit_native)))
+            index += 1
+        }
+    }
+
+    refuse_option[T]: function () T =>
+        @compile_error(
+            "the command line can't give a value of this type: give it a function `parse: function (text: readonly String) value: T else why: String`"
+        )
+
+    // Makes a variant with nothing in it.
+    BareVariant: structure {
+        index: Int
+
+        @read_variant[T]: function (self) index: @bit_native else why: String {
+            index = self.index as @bit_native
+            why = ""
+        }
+
+        @read_field[T]: function (self, _name: @byte_buffer) value: T else why: String {
+            @compile_error(
+                "an option can only be an `either` with nothing in its variants, as the command line gives no more than a name"
+            )
+        }
+    }
+}
