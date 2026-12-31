@@ -654,6 +654,8 @@ fn standards_natvis_names_what_is_there() {
                 folders.push(path);
             } else if path.extension().is_some_and(|kind| kind == "lilac") {
                 source.push_str(&std::fs::read_to_string(path).expect("reads source"));
+                // One without a line break at its end would swallow the next one's first line.
+                source.push('\n');
             }
         }
     }
