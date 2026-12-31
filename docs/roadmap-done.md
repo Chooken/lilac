@@ -3674,7 +3674,7 @@ reports, the profile file has both, and `Profile` names the functions (`Allocati
 
 The library `Profile`, in Lilac, for viewers and for `lilac profile`. `Symbols.load("game.exe").find(offset)` says which function an address in a program
 belongs to, its file and line, and the functions that were inlined there, on any system for any other: it reads a PDB, DWARF 2 to 5 in an ELF or
-Mach-O file, and the object files that a macOS program names. `SavedProfile.load` reads what a recording saved, `PartTree` adds
+Mach-O file, also in a universal one for several processors, and the object files that a macOS program names. `SavedProfile.load` reads what a recording saved, `PartTree` adds
 its parts up by where they ran, and `Advice` says in sentences what is worth a look, or nothing.
 
 - **It says what LLVM says.** A test links `tests/standard` for Windows, Linux and macOS, in Debug and Release, and compares up to two

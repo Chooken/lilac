@@ -339,6 +339,10 @@ until the thread itself has answered, and a thread that is stopped has lost its 
 **On Linux** nobody is stopped. A thread answers once it has a processor anyway, so only its handler counts, by the processor's counter. **On macOS** `thread_get_state` needs nothing of the stopped thread as far as we know (from memory), so a stop is short. But a thread may lose its
 turn when it goes on, as on Windows, and there is no priority to lend it that lasts.
 
+**Names of macOS' own libraries** (2026-12-31). Some are files, for several processors in one (`libsystem_kernel`, `libsystem_platform`): of those the program with the profile's identity is read. Most are only in the
+system's cache (`libsystem_c`), and their functions have no names. *Not built:* the program could ask `dladdr` for each call into such a library when it saves, and write the names in a section of their own. It knows exported names, and calls
+others `<redacted>` (from memory, not looked up). That is about 150 lines by estimate: the section, its reader, `FunctionNames` and the live view, and it can only be tried on a Mac. First see how much is still missing with the files.
+
 **What a Mac showed** (2026-12-30, Apple M1 with 8 cores, macOS 15.7.3):
 
 - *The shares went wrong beside other tests*, up to 15.6 where 10 is right, in 5 of 20 runs. macOS says that a thread runs while it waits for a processor, so its samples stood for that time too, all at one place. On Windows, with

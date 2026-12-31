@@ -116,7 +116,7 @@ test "a library of macOS' own is no missing file" {
         )
         profile.timeline.files = List[Profiling.CodeFile] { file_at(path, "0102") }
         text: String = $"{FunctionTimes.of(profile)}"
-        expect(text.contains(": macOS keeps its own libraries in one large file"))
+        expect(text.contains(": macOS keeps it in its cache of libraries and not as a file"))
     })
 
     // Linux has its libraries there too.

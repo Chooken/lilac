@@ -1,7 +1,10 @@
 // Prints what is known of a program's code, for the test that compares it with LLVM's tools.
 //
 //     places functions <program>      each function: where it begins, its size and its name
-//     places identity <program>       what tells it from another build
+//     places identity <program>       what tells it from another build, a line for each processor that it is for
+//
+// With `<program>#<identity>` it is that build in a universal file.
+//
 //     places demangle <file>          each symbol in the file, one on a line, as it is in Lilac
 //     places find <program> <file>    for each offset in the file, one on a line: `@` and the
 //                                     offset, then each place there: name, path, line and column
@@ -22,15 +25,21 @@ main: function () nothing {
     }
 
     if arguments.get(0) == "identity" {
-        identity: String = read_file_identity(arguments.get(1)) else {
+        identities: List[String] = read_identities(arguments.get(1)) else {
             @panic($"There is no `{arguments.get(1)}`.")
         }
 
-        print_line($"{identity}")
+        identities.view().for_each((identity) {
+            print_line($"{identity}")
+        })
+
         return
     }
 
-    symbols: Symbols = Symbols.load(arguments.get(1)) else -> error: SymbolError {
+    named: List[String] = arguments.get(1).split("#")
+    identity: String = if named.get_count() > 1 then named.get(1) else ""
+
+    symbols: Symbols = Symbols.load_build(named.get(0), identity) else -> error: SymbolError {
         @panic($"{error}")
     }
 

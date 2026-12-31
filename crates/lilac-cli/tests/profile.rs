@@ -764,6 +764,86 @@ fn mac_programs_say_what_llvm_says() {
     }
 }
 
+/// Where a `.dSYM` has its file.
+const LINES: &str = "Contents/Resources/DWARF";
+
+/// A universal file has a program for each processor, and an address means another
+/// function in each. What is asked is that with the profile's identity.
+#[test]
+fn a_universal_file_has_each_of_its_programs() {
+    let Some(tools) = tools("universal") else {
+        return;
+    };
+    let places = places(&tools);
+    let source = tools.dir.join("small.lilac");
+    std::fs::write(
+        &source,
+        "using Standard.Io\nmain: function () nothing { print_line(\"small\") }\n",
+    )
+    .expect("writes the program");
+    let targets = ["x86_64-apple-darwin", "aarch64-apple-darwin"];
+    let programs = targets.map(|target| tools.small_program(&source, target, "debug"));
+    let bundles = programs.clone().map(|program| {
+        let bundle = program.with_extension("dSYM");
+        run(tools.llvm("dsymutil").arg("-o").arg(&bundle).arg(&program));
+        bundle
+    });
+    let one = |program: &Path| {
+        let said = run(Command::new(&places).arg("identity").arg(program));
+        said.trim().to_owned()
+    };
+    let identities = programs.clone().map(|program| one(&program));
+    assert_ne!(identities[0], identities[1]);
+
+    let join = |parts: &[PathBuf], out: &Path, wide: bool| {
+        let mut lipo = tools.llvm("llvm-lipo");
+        lipo.arg("-create").args(parts).arg("-output").arg(out);
+        if wide {
+            lipo.arg("-fat64");
+        }
+        run(&mut lipo);
+    };
+    // By their object files, and then by lines beside them that are universal too.
+    for has_lines in [false, true] {
+        if has_lines {
+            for (program, bundle) in programs.iter().zip(&bundles) {
+                let beside = PathBuf::from(format!("{}.dSYM", program.display()));
+                std::fs::rename(bundle, beside).expect("puts the lines beside the program");
+            }
+        }
+        for wide in [false, true] {
+            let name = format!("both-{wide}");
+            let both = tools.dir.join(&name);
+            join(&programs, &both, wide);
+            let first = std::fs::read(&both).expect("reads it");
+            assert_eq!(first[..4], [0xca, 0xfe, 0xba, 0xbe + u8::from(wide)]);
+            let mut said: Vec<String> = one(&both).lines().map(str::to_owned).collect();
+            said.sort();
+            let mut wanted = identities.to_vec();
+            wanted.sort();
+            assert_eq!(said, wanted);
+
+            if has_lines {
+                let folder = tools.dir.join(format!("{name}.dSYM/{LINES}"));
+                std::fs::create_dir_all(&folder).expect("makes the bundle");
+                let lines = programs.clone().map(|program| {
+                    PathBuf::from(format!("{}.dSYM/{LINES}/small.exe", program.display()))
+                });
+                join(&lines, &folder.join(&name), wide);
+            }
+            for (program, identity) in programs.iter().zip(&identities) {
+                let offsets = offsets_in(&places, program, 2);
+                assert!(offsets.len() > 100);
+                let alone = ours(&tools, &places, program, &offsets);
+                let named = PathBuf::from(format!("{}#{identity}", both.display()));
+                assert_eq!(offsets_in(&places, &named, 2), offsets);
+                let inside = ours(&tools, &places, &named, &offsets);
+                expect_same(identity, &offsets, &inside, &alone);
+            }
+        }
+    }
+}
+
 /// The names are `llvm-symbolizer`'s. Its lines aren't always the ones in the file: it searches a list that
 /// isn't in order for a function whose lines are from several files, and takes the next line for the
 /// first one of an inlined function. So the lines are compared with the records, as `llvm-pdbutil`

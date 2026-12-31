@@ -1,0 +1,210 @@
+// Files of macOS with a program for each of several processors, made up here. The test with real ones is in
+// `crates/lilac-cli/tests/profile.rs`.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+using Profile.Formats
+
+/// Numbers with the highest byte first, `width` bytes each.
+high_first: function (out: ref ByteWriter, numbers: List[Int], width: Int) nothing {
+    numbers.view().for_each((number) {
+        left: Int = width
+        loop if left > 0 {
+            left -= 1
+            divisor: Int = 1
+
+            step: Int = 0
+            loop if step < left {
+                divisor *= 256
+                step += 1
+            }
+
+            out.byte((number / divisor % 256).to_uint8_wrapping())
+        }
+    })
+}
+
+/// A program of 64 bytes that says no more than its identity: 16 times `mark`.
+small_part: function (out: ref ByteWriter, mark: Byte) nothing {
+    out.uint32(0xFEEDFACF)
+    out.uint64(0)
+    out.uint32(6)
+    out.uint32(1)
+    out.uint32(24)
+    out.uint64(0)
+    out.uint32(0x1B)
+    out.uint32(24)
+    out.uint64(mark as Uint64 * 0x0101010101010101)
+    out.uint64(mark as Uint64 * 0x0101010101010101)
+    out.uint64(0)
+}
+
+PART_SIZE: Int => 64
+
+/// Two of these, behind a list that says so. The places in it have `width` bytes.
+two_parts: function (width: Int) bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    start: Int = 128
+    high_first(ref out, List[Int] { if width == 8 then 0xCAFEBABF else 0xCAFEBABE, 2 }, 4)
+
+    index: Int = 0
+    loop if index < 2 {
+        high_first(ref out, List[Int] { 0x0100000C, index }, 4)
+        high_first(ref out, List[Int] { start + index * PART_SIZE, PART_SIZE }, width)
+        high_first(ref out, List[Int] { 6 }, 4)
+
+        if width == 8 {
+            high_first(ref out, List[Int] { 0 }, 4)
+        }
+
+        index += 1
+    }
+
+    loop if out.bytes.get_count() < start {
+        out.byte(0)
+    }
+
+    small_part(ref out, 0x11)
+    small_part(ref out, 0x22)
+    bytes = out.bytes
+}
+
+temporary_path: function (name: String) path: String {
+    folder: String = "/tmp"
+
+    if Process.environment_variable("TMPDIR") -> there: String {
+        folder = there
+    } else if Process.environment_variable("TEMP") -> there: String {
+        folder = there
+    }
+
+    path = $"{folder}/lilac-{name}-{Profiling.now()}"
+}
+
+write: function (path: readonly String, bytes: readonly List[Byte]) nothing {
+    file: Io.File = Io.File.create(path) else -> error: Io.Error {
+        @panic($"{error}")
+    }
+
+    file.writer().write_bytes(bytes.get_unsafe_slice()) else -> error: Io.Error {
+        @panic($"{error}")
+    }
+}
+
+/// The identities in a file with these bytes, each by its first two letters.
+found_in: function (path: readonly String, bytes: readonly List[Byte]) text: String {
+    write(path, bytes)
+    text = ""
+
+    identities: List[String] = read_identities(path) else -> error: Io.Error {
+        @panic($"{error}")
+    }
+
+    identities.view().for_each((identity) {
+        text.add($"{identity.view().get_count()} ")
+
+        if identity.starts_with("1111") {
+            text.add("first; ")
+        } else if identity.starts_with("2222") {
+            text.add("second; ")
+        }
+    })
+}
+
+test "a universal file has the programs that its list says" {
+    path: String = temporary_path("universal")
+
+    List[Int] { 4, 8 }.view().for_each((width) {
+        bytes: List[Byte] = two_parts(width)
+        expect_equal(found_in(path, bytes), "32 first; 32 second; ")
+
+        second: List[Byte] = read_program(
+            path,
+            (head) => identity_of(head).starts_with("22")
+        ) else {
+            @panic("it can't be read")
+        }
+
+        expect_equal(second.get_count(), PART_SIZE)
+        expect(identity_of(second).starts_with("22"))
+        none: List[Byte] = read_program(path, (_head) => false) else {
+            @panic("it can't be read")
+        }
+
+        expect(none.get_count() == 0)
+
+        // Another build than those in it is said to be one, and not taken.
+        expect(problem_of(path, "33333333333333333333333333333333").ends_with(
+            "has the names of another build"
+        ))
+        expect_equal(problem_of(path, "22222222222222222222222222222222"), "")
+        expect_equal(problem_of(path, ""), "")
+    })
+
+    remove(path)
+}
+
+/// Why the build with this identity can't be loaded, or nothing.
+problem_of: function (path: readonly String, identity: String) problem: String {
+    problem = ""
+
+    _symbols: Symbols = Symbols.load_build(path, identity) else -> error: SymbolError {
+        problem = $"{error}"
+        return
+    }
+}
+
+test "nothing in the list of a universal file is believed" {
+    path: String = temporary_path("damaged")
+
+    List[Int] { 4, 8 }.view().for_each((width) {
+        whole: List[Byte] = two_parts(width)
+        read: Int = 0
+
+        index: Int = 0
+        loop if index < 72 {
+            List[Byte] { 0, 1, 64, 127, 128, 255 }.view().for_each((byte) {
+                bytes: List[Byte] = whole
+                bytes.get(index) = byte
+                said: String = found_in(path, bytes)
+
+                if said.contains("first") or said.contains("second") {
+                    read += 1
+                }
+            })
+
+            index += 1
+        }
+
+        expect(read > 0)
+
+        size: Int = 0
+        loop if size < 256 {
+            bytes: List[Byte] = List[Byte].new()
+            bytes.add_view(whole.view_range(Range.of(0, size)))
+            said: String = found_in(path, bytes)
+            // A part that isn't there whole is left out.
+            expect(not said.contains("second"))
+            expect(size >= 192 or not said.contains("first"))
+            size += 1
+        }
+    })
+
+    // A class file of Java 8 begins with the same four bytes, and then its version.
+    java: List[Byte] = two_parts(4)
+    java.get(7) = 52
+    expect_equal(found_in(path, java), "0 ")
+    remove(path)
+}
+
+remove: function (path: readonly String) nothing {
+    Io.remove_file(path) else {
+        return
+    }
+}

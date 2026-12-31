@@ -1,0 +1,170 @@
+// Files of macOS that have the same program for several processors: most of what Apple brings along is so.
+//
+// In front stands a list, with the highest byte of each number first: `FAT_MAGIC` or `FAT_MAGIC_64`, how many
+// there are, and for each its processor (two numbers of 4 bytes), its place and size (4 bytes, or 8), and
+// how it is aligned.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+
+/// The bytes of the program in the file at `path`. Of a universal file it is the first part whose beginning
+/// `fits`, and nothing when none does. Any other file is one whole, and `fits` isn't asked.
+read_program: function (
+    path: readonly String,
+    fits: scoped function (readonly List[Byte]) Bool
+) bytes: List[Byte] else error: Io.Error {
+    file: Io.File = Io.File.open(path) else fail
+    parts: List[Range] = parts_of(ref file) else fail
+
+    if parts.get_count() == 0 {
+        bytes = read_whole_file(path) else fail
+        return
+    }
+
+    bytes = List[Byte].new()
+
+    index: Int = 0
+    loop if index < parts.get_count() {
+        part: Range = parts.get(index)
+        head: List[Byte] = read_beginning(ref file, part) else fail
+
+        if fits(head) {
+            bytes = read_part(ref file, part) else fail
+            return
+        }
+
+        index += 1
+    }
+}
+
+/// What tells the program at `path` from other builds, as [identity_of] says it: one for each processor that a
+/// universal file is for. "" stands for a part, or a file, that has none.
+read_identities: function (
+    path: readonly String
+) identities: List[String] else error: Io.Error {
+    file: Io.File = Io.File.open(path) else fail
+    parts: List[Range] = parts_of(ref file) else fail
+    identities = List[String].new()
+
+    if parts.get_count() == 0 {
+        whole: Range = whole_of(ref file) else fail
+        parts.add(whole)
+    }
+
+    index: Int = 0
+    loop if index < parts.get_count() {
+        head: List[Byte] = read_beginning(ref file, parts.get(index)) else fail
+        identities.add(identity_of(head))
+        index += 1
+    }
+}
+
+private {
+    /// Where all of these files say who they are: 64 KiB.
+    BEGINNING: Int => 65536
+
+    /// The list in front: with 8 bytes before it, and at most 32 for each part.
+    LIST_SIZE: Int => 8 + MOST_PARTS * 32
+
+    /// A class file of Java has the same first bytes. What stands there for the count is its version, which is
+    /// 45 at least.
+    MOST_PARTS: Int => 40
+
+    whole_of: function (file: ref Io.File) whole: Range else error: Io.Error {
+        size: Uint64 = file.size() else fail
+        count: Int = if size.to_int() -> known: Int then known else 0
+        whole = Range.of(0, count)
+    }
+
+    /// Where the programs of a universal file are, those for 64 bits. None in any other file, and what lies
+    /// outside of the file, or is no program, isn't among them.
+    parts_of: function (file: ref Io.File) parts: List[Range] else error: Io.Error {
+        whole: Range = whole_of(ref file) else fail
+        size: Int = whole.max()
+        head: List[Byte] = read_part(ref file, Range.of(0, LIST_SIZE.min(size))) else fail
+        parts = List[Range].new()
+
+        if head.get_count() < 8 {
+            return
+        }
+
+        first: Int = high_first(head, 0, 4)
+        count: Int = high_first(head, 4, 4)
+        is_wide: Bool = first == 0xCAFEBABF
+
+        if first != 0xCAFEBABE and not is_wide or count > MOST_PARTS {
+            return
+        }
+
+        entry: Int = if is_wide then 32 else 20
+        width: Int = if is_wide then 8 else 4
+
+        index: Int = 0
+        loop if index < count and 8 + (index + 1) * entry <= head.get_count() {
+            at: Int = 8 + index * entry + 8
+            place: Int = high_first(head, at, width)
+            length: Int = high_first(head, at + width, width)
+            index += 1
+
+            if place > 0 and place <= size and length <= size - place and length >= 64 {
+                part: Range = Range.of(place, place + length)
+                mark: List[Byte] = read_part(ref file, Range.of(place, place + 4)) else fail
+
+                if mark.get_count() == 4 and high_first(mark, 0, 4) == 0xCFFAEDFE {
+                    parts.add(part)
+                }
+            }
+        }
+    }
+
+    /// The number of `width` bytes at `at`, the highest first. One that is too large for an `Int` is the
+    /// largest there is.
+    high_first: function (bytes: readonly List[Byte], at: Int, width: Int) number: Int {
+        number = 0
+
+        index: Int = 0
+        loop if index < width {
+            number =
+                if number > Int.MAX / 512 then Int.MAX
+                else number * 256 + bytes.read(at + index) as Int
+            index += 1
+        }
+    }
+
+    read_beginning: function (
+        file: ref Io.File,
+        part: Range
+    ) bytes: List[Byte] else error: Io.Error {
+        bytes = read_part(
+            ref file,
+            Range.of(part.min(), part.max().min(part.min() + BEGINNING))
+        ) else fail
+    }
+
+    /// Those bytes of the file, or fewer when it ends before.
+    read_part: function (
+        file: ref Io.File,
+        part: Range
+    ) bytes: List[Byte] else error: Io.Error {
+        _place: Uint64 = file.seek(part.min() as Int64, .Start) else fail
+        bytes = List[Byte].new()
+        bytes.reserve(part.length())
+
+        piece: List[Byte] = List[Byte].new()
+        loop if piece.get_count() < part.length().min(BEGINNING) {
+            piece.add(0)
+        }
+
+        loop if bytes.get_count() < part.length() {
+            wanted: Int = piece.get_count().min(part.length() - bytes.get_count())
+            count: Int = file.read(piece.view_range(Range.of(0, wanted)).unsafe_slice()) else fail
+
+            if count == 0 {
+                return
+            }
+
+            bytes.add_view(piece.view_range(Range.of(0, count)))
+        }
+    }
+}

@@ -99,7 +99,16 @@ MacProgram: structure {
                 return
             }
 
-            bytes: List[Byte] = read_whole_file(place.path) else {
+            ours: Uint64 = processor_of(self.program.dwarf.data.file)
+            bytes: List[Byte] = read_program(
+                place.path,
+                (head) => processor_of(head) == ours
+            ) else {
+                self.missing.add(place.path)
+                return
+            }
+
+            if bytes.get_count() == 0 {
                 self.missing.add(place.path)
                 return
             }
@@ -116,6 +125,17 @@ private {
         is_looked_at: Bool
         file: Optional[MachFile]
         addresses: Map[String, Int]
+    }
+
+    /// Which processor a Mach-O file is for, by the two numbers behind its first four bytes.
+    processor_of: function (bytes: readonly List[Byte]) processor: Uint64 {
+        processor = 0
+
+        index: Int = 11
+        loop if index >= 4 and bytes.get_count() > 11 {
+            processor = processor * 256 + bytes.read(index) as Uint64
+            index -= 1
+        }
     }
 
     /// Whether the file is as old as the linker saw it.

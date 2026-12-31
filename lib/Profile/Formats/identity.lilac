@@ -7,10 +7,11 @@ using Standard.Io as Io
 
 /// The identity of the file at `path`, as `CodeFile.identity` has it, from its first bytes: the time
 /// and the size inside a Windows program, macOS' `LC_UUID`, or the first 16 bytes of Linux' build
-/// id. "" for a file that has none, or that is no program.
+/// id. "" for a file that has none, or that is no program. A universal file has several, of which this is the
+/// first: see [read_identities].
 read_file_identity: function (path: readonly String) identity: String else error: Io.Error {
-    bytes: List[Byte] = read_beginning(path) else fail
-    identity = identity_of(bytes)
+    identities: List[String] = read_identities(path) else fail
+    identity = if identities.get_count() > 0 then identities.get(0) else ""
 }
 
 /// The same for a file whose first bytes are these.
@@ -60,37 +61,11 @@ address_text: function (address: Int) text: String {
 }
 
 private {
-    /// Where all of these files say who they are: 64 KiB.
-    BEGINNING: Int => 65536
-
     HEX_DIGITS: Array[String, 16] => Array[String, 16] {
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"
     }
 
     hex_digit: function (value: Byte) String => HEX_DIGITS.read(value as Int)
-
-    read_beginning: function (path: readonly String) bytes: List[Byte] else error: Io.Error {
-        file: Io.File = Io.File.open(path) else fail
-        bytes = List[Byte].new()
-
-        loop if bytes.get_count() < BEGINNING {
-            bytes.add(0)
-        }
-
-        used: Int = 0
-        loop if used < BEGINNING {
-            rest: Range = Range.of(used, BEGINNING)
-            count: Int = file.read(bytes.view_range(rest).unsafe_slice()) else fail
-
-            if count == 0 {
-                break
-            }
-
-            used += count
-        }
-
-        bytes.remove_range(Range.of(used, BEGINNING))
-    }
 
     find_identity: function (bytes: readonly List[Byte]) identity: String else damage: Damage {
         cursor: Cursor = Cursor.at(bytes.view(), .Header, 0) else fail

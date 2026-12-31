@@ -27,10 +27,20 @@ Symbols: structure {
 
     /// Those of the program at `path`. For Windows its `.pdb` has to be where it was made, or
     /// beside the program. For macOS its object files are read, or the `.dSYM` beside it. The
-    /// path of a `.pdb` works too.
+    /// path of a `.pdb` works too. Of a universal file, which has a program for each of several processors,
+    /// it is the first one: see [Symbols.load_build].
     load: function (path: Format) symbols: Symbols else error: SymbolError {
+        symbols = load_build(path, "") else fail
+    }
+
+    /// [Symbols.load], for the build with this identity ([Profiling.CodeFile.identity]): that part of a universal
+    /// file. Another build is an error. "" is for any.
+    load_build: function (
+        path: Format,
+        identity: readonly String
+    ) symbols: Symbols else error: SymbolError {
         place: String = String.new(path)
-        bytes: List[Byte] = read_file(place) else fail
+        bytes: List[Byte] = read_build(place, identity) else fail
 
         if is_windows_program(bytes) {
             symbols = load_pdb_of(place, bytes) else fail
@@ -41,7 +51,7 @@ Symbols: structure {
             bundle: String = names_beside(place)
 
             if Io.exists(bundle) {
-                bytes = read_file(bundle) else fail
+                bytes = read_build(bundle, identity_of(bytes)) else fail
             }
         }
 
@@ -297,6 +307,27 @@ private {
     read_file: function (path: readonly String) bytes: List[Byte] else error: SymbolError {
         bytes = read_whole_file(path) else -> why: Io.Error {
             error = .CannotRead(UnreadFile { path = path, error = why })
+            fail
+        }
+    }
+
+    /// The bytes of the build with this identity, or of any for "". A file without one is taken as it is.
+    read_build: function (
+        path: readonly String,
+        identity: readonly String
+    ) bytes: List[Byte] else error: SymbolError {
+        bytes = read_program(path, (head) => identity.is_empty() or identity_of(head) == identity)
+                else -> why: Io.Error {
+            error = .CannotRead(UnreadFile { path = path, error = why })
+            fail
+        }
+
+        found: String = identity_of(bytes)
+
+        if not identity.is_empty()
+                and found != identity
+                and (bytes.get_count() == 0 or not found.is_empty()) {
+            error = .OtherBuild(path)
             fail
         }
     }

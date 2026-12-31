@@ -27,7 +27,7 @@ NameProblem: either {
     /// There is no such file here, or only on another computer.
     NotHere
 
-    /// It is one of macOS' own libraries. Since macOS 11 these are no files, but parts of one large one.
+    /// It is one of macOS' own libraries, and no file. Since macOS 11 most are only in one large cache.
     InSystem
 
     /// It has no names, or can't be read.
@@ -39,7 +39,7 @@ NameProblem: either {
             .NotHere => out.write("it isn't on this computer")
             .InSystem => {
                 out.write(
-                    "macOS keeps its own libraries in one large file, and their names aren't read from it"
+                    "macOS keeps it in its cache of libraries and not as a file, so its names can't be read"
                 )
             }
             .Unreadable -> error: readonly SymbolError => out.write($"{error}")
@@ -101,12 +101,8 @@ private {
                     fail
                 }
 
-                // For some a file is there all the same, and it isn't what ran.
-                without_it: NameProblem = if is_of_mac(self.path) then .InSystem else .NotHere
-                other: NameProblem = if is_of_mac(self.path) then .InSystem else .OtherBuild
-
                 info: Io.PathInfo = Io.path_info(self.path) else {
-                    problem = without_it
+                    problem = if is_of_mac(self.path) then .InSystem else .NotHere
                     fail
                 }
 
@@ -116,11 +112,14 @@ private {
                 }
 
                 if not self.is_same_build(info) {
-                    problem = other
+                    problem = .OtherBuild
                     fail
                 }
 
-                symbols: Symbols = Symbols.load(self.path) else -> error: SymbolError {
+                symbols: Symbols = Symbols.load_build(
+                    self.path,
+                    self.identity
+                ) else -> error: SymbolError {
                     problem = .Unreadable(error)
                     fail
                 }
@@ -151,8 +150,8 @@ private {
     has_identity: function (path: readonly String, wanted: readonly String) is_same: Bool {
         is_same = false
 
-        if read_file_identity(path) -> identity: String {
-            is_same = identity == wanted
+        if read_identities(path) -> identities: List[String] {
+            is_same = identities.contains(wanted)
         }
     }
 
