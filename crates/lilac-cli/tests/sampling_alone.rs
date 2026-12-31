@@ -15,6 +15,9 @@ const MOST_TRIES: usize = 5;
 /// What `bursts.lilac` exits with when it was wrong and the processors were busy. It only asks on macOS.
 const HAD_NO_ROOM: i32 = 2;
 
+/// What it exits with when it was wrong and the system's waits end on too coarse a beat.
+const HAS_COARSE_WAITS: i32 = 3;
+
 /// A thread that sleeps most of the time is measured as well as one that always works. Not yet on Windows,
 /// where every wait ends on one beat, nor on one core, where whoever looks can come too late:
 /// `docs/profiling-plan.md` has the numbers.
@@ -28,7 +31,7 @@ fn short_bursts_are_measured_right() {
 }
 
 /// Wrong twice with processors to spare is a mistake: once may be chance. When others keep the computer busy in
-/// every try, it only says so.
+/// every try, or its waits are too coarse, it only says so.
 fn bursts_are_right(mode: &str) {
     let Some(built) = Built::new("bursts", &[mode]) else {
         return;
@@ -38,6 +41,13 @@ fn bursts_are_right(mode: &str) {
     for _ in 0..MOST_TRIES {
         let out = built.run(&[]);
         if out.status.success() {
+            return;
+        }
+        if out.status.code() == Some(HAS_COARSE_WAITS) {
+            eprintln!(
+                "{mode}: bursts can't be right with this computer's waits:\n{}",
+                said(&out)
+            );
             return;
         }
         if out.status.code() == Some(HAD_NO_ROOM) {

@@ -375,6 +375,18 @@ others `<redacted>` (from memory, not looked up). That is about 150 lines by est
   `bursts.lilac` asks how busy the processors were: on a Mac that something else fills, a wrong share isn't counted as a mistake.
   *Not tried:* while a thread runs, the kernel says what it had worked when it entered it last, and once it is stopped, all of it. So where the count of the look and that of the stop are the same, or nearly, the thread was waiting for a processor, and needs no sample.
   All others could have their length by the clock and be made shorter by one part, as on Linux. A Mac would have to show first how far the two counts are apart for one that waits.
+- *In a virtual Mac* (CI's `macos-15`, 3 cores, 2027-01-01) a Release build had 31.6 and 32.5 of 100, though nothing ran beside it and the samples said 99 of 100 of the work. A Debug one was right. Most likely waits end there on a coarse beat, for whoever looks and for the
+  thread that sleeps: with looks 0, 1 and 2 ms after a burst of a bit over 2 ms began, two of three are in its first half. That is a guess, since nobody has measured that computer's waits: `bursts.lilac` does now, whenever it is wrong. The same fault was made on Linux, with every wait made to end on a beat:
+
+  | Beat | Second half, of 100 |
+  |---|---|
+  | none | 49.7 to 50.5 |
+  | 0.1 to 0.4 ms | 46.6 to 53.6 |
+  | 0.5 ms | 36.9 to 37.7 |
+  | 1 ms | 39.5 to 62.0, by how long a burst is |
+
+  The samples lay at two to four places of a burst, and their sum was right. *Tried, and left out:* looks spread over the beat, by a busy wait of a random length after each. That gave 51.5 to 54.5 with a beat of 1 ms, for more than half of a core. Only 125 looks a second, all spread, gave 50.3 to 53.8 for a twentieth
+  of a core, but then a thread has an eighth of its samples. With one core neither helped (77 to 99), and on Windows it made things worse (59 to 68, where the beginnings of bursts have too little for another reason that isn't known). So `sampling_alone.rs` doesn't count a wrong share where half of all waits end more than 0.2 ms late.
 - *A thread is left alone after every look*, not only after a stop. Before, one that slept was looked at more often than one that worked, so each burst was caught at its beginning. On Windows the samples then said 61 to 69 of 100 of the work, and 80 to 94 after.
 - *On one processor* whoever looks has to get it first. On Linux 6.12 and later it asks for short turns (`sched_setattr`), and an older system takes no notice. Bursts of a millisecond had 53.6 to 56.4 there
   with that, and those of a quarter of one 72 to 74, so one core isn't in the test.

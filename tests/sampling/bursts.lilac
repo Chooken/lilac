@@ -5,7 +5,11 @@
 //
 // On a Mac with every processor busy the ends of bursts have too much, which is known
 // (`docs/profiling-plan.md`). So it asks how busy the processors were, and exits with 2, not with 1, when it was
-// wrong and they were. `crates/lilac-cli/tests/sampling_alone.rs` runs it.
+// wrong and they were.
+//
+// Where waits end on a coarse beat, a burst that begins at the end of one is looked at in the same few places
+// each time, as in a virtual Mac: that is known too. So when it was wrong it measures how late waits end, says so,
+// and exits with 3 where that is too coarse. `crates/lilac-cli/tests/sampling_alone.rs` runs it.
 
 using Standard
 using Standard.Collections
@@ -13,6 +17,7 @@ using Standard.Io
 using Standard.Os as Os
 using Standard.Process as Process
 using Standard.Profiling as Profiling
+using Standard.Sync as Sync
 using Standard.Threads
 
 BURSTS: Int => 2000
@@ -25,6 +30,11 @@ LOOK_EVERY: Int => 250
 
 /// Of 100 of the time, how much the processors may have been busy for the numbers to count.
 MOST_BUSY: Float => 10.0
+
+/// Microseconds that a wait may end late, for one in two of them. On a beat of 0.3 ms that is 150, and the
+/// shares are right. On one of 0.5 ms it is 250, and they aren't (both measured on Linux, with waits made to end on such
+/// a beat).
+MOST_LATE: Int => 200
 
 value: thread_local Float = 1.5
 
@@ -71,6 +81,51 @@ Worker: structure {
             sleep(1)
             index += 1
         }
+    }
+}
+
+/// How late half of the recorder's waits end, in microseconds.
+usual_lateness: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+/// Measures how late waits end, in a thread of its own: as the recorder waits, or as the worker sleeps.
+Waiter: structure {
+    is_recorder: Bool
+
+    run: function (self) nothing {
+        if self.is_recorder {
+            Os.hurry_this_thread()
+        }
+
+        timer: Os.PaceTimer = Os.PaceTimer.new()
+        lateness: List[Int] = List[Int].new()
+
+        index: Int = 0
+        loop if index < 200 {
+            // The recorder's waits are half a millisecond to one and a half.
+            wanted: Int = if self.is_recorder then 500 + index * 7919 % 1000 else 1000
+            began: Int = Profiling.now()
+
+            if self.is_recorder {
+                timer.wait(wanted * 1000)
+            } else {
+                sleep(1)
+            }
+
+            lateness.add((Profiling.now() - began) / 1000 - wanted)
+            index += 1
+        }
+
+        lateness.sort()
+        name: String = "sleeps of 1 ms"
+
+        if self.is_recorder {
+            usual_lateness.set(lateness.read(100))
+            name = "waits of 0.5 to 1.5 ms"
+        }
+
+        print_line(
+            $"{name} end late by {lateness.read(0)}, {lateness.read(20)}, {lateness.read(100)}, {lateness.read(180)} and {lateness.read(199)} us (the least, a tenth, half, nine tenths, the most)"
+        )
     }
 }
 
@@ -132,6 +187,12 @@ main: function () nothing {
         }
     })
 
+    // Where in the two halves the samples fell, in tenths of both.
+    places: List[Int] = List[Int].new()
+    loop if places.get_count() < 10 {
+        places.add(0)
+    }
+
     // Both lists are in the order of time.
     index: Int = 0
     timeline.samples.view().for_each((sample) {
@@ -142,10 +203,15 @@ main: function () nothing {
         }
 
         if index < timeline.parts.get_count() and timeline.parts.read(index).began <= sample.at {
-            if timeline.names.read(timeline.parts.read(index).name).name == "first" {
+            part: Profiling.TimelinePart = timeline.parts.read(index)
+            place: Int = ((sample.at - part.began) * 5 / part.length.max(1)).min(4)
+
+            if timeline.names.read(part.name).name == "first" {
                 first += sample.length
+                places.get(place) += sample.length
             } else {
                 second += sample.length
+                places.get(5 + place) += sample.length
             }
         }
     })
@@ -159,6 +225,27 @@ main: function () nothing {
         if busy > MOST_BUSY {
             print_line($"the processors were busy for {busy.fixed(0)} of 100 of the time")
             Process.exit(2)
+        }
+
+        lasted: Int = 0
+        timeline.parts.view().for_each((part) {
+            lasted += part.length
+        })
+
+        print(
+            $"a half took {lasted / timeline.parts.get_count().max(1) / 1000} us, and the tenths of both have"
+        )
+        places.view().for_each((place) {
+            print($" {(place as Float * 100.0 / (first + second).max(1) as Float).fixed(1)}")
+        })
+
+        print_line("")
+        Thread[Waiter].start(Waiter { is_recorder = true }).join()
+        Thread[Waiter].start(Waiter { is_recorder = false }).join()
+
+        if usual_lateness.get() > MOST_LATE {
+            print_line("no wait here is exact enough for bursts this short")
+            Process.exit(3)
         }
 
         Process.exit(1)
