@@ -4,6 +4,7 @@
 
 mod support;
 
+use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
@@ -292,6 +293,7 @@ fn it_says_where_the_time_went() {
         &[
             "worked: true",
             "sample ran for ",
+            ", nearly all of that in one thread",
             "Where the time went in the code of sample",
             "mix",
             "main.lilac",
@@ -424,6 +426,46 @@ main: function () nothing {
         ],
     );
     assert!(!said.contains("Who took memory"), "{said}");
+}
+
+/// Three threads work, and as many only wait.
+#[test]
+fn it_says_how_many_threads_did_the_work() {
+    let code = ENDLESS.replace(
+        "main: function () nothing {",
+        r#"Worker: structure {
+    is_busy: Bool
+
+    run: function (self) nothing {
+        rounds: Int = 0
+        loop if rounds < 30 {
+            if self.is_busy { spin() } else { sleep(10) }
+            rounds += 1
+        }
+    }
+}
+
+main: function () nothing {
+    group: ThreadGroup[Worker] = ThreadGroup[Worker].new()
+    number: Int = 0
+    loop if number < 6 {
+        group.start(Worker { is_busy = number % 2 == 0 })
+        number += 1
+    }
+    group.join()
+    Process.exit(0)
+"#,
+    );
+    let Some(project) = Project::new("threads", &code) else {
+        return;
+    };
+    let out = project.profile(&["-q"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    expect_all(
+        &said,
+        &[", nearly all of that in 3 threads, ", " cores on average"],
+    );
 }
 
 /// Threads that sleep, that have nothing to do, or that wait for one another as
@@ -672,8 +714,7 @@ fn it_shows_what_the_program_does_meanwhile() {
 /// named by its number and by its name, watched twice, and ended from outside.
 #[test]
 fn a_program_that_runs_already_is_shown() {
-    let code = ENDLESS.replace("rounds > 6000", "rounds > 3000");
-    let Some(project) = Project::new("watched", &code) else {
+    let Some(project) = Project::new("watched", ENDLESS) else {
         return;
     };
     let manifest = std::fs::read_to_string(project.dir.join("lilac.toml")).expect("a manifest");
@@ -691,8 +732,22 @@ fn a_program_that_runs_already_is_shown() {
         .stdout(Stdio::null())
         .spawn()
         .expect("starts the program");
-    // It says that it can be watched right at its beginning.
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    // It lets itself be watched right at its beginning, but on a full computer
+    // that can be a while away.
+    let began = std::time::Instant::now();
+    let look = format!("--live={}", program.id());
+    loop {
+        let out = project
+            .command()
+            .args(["profile", &look, "--seconds=0.1"])
+            .output()
+            .expect("runs lilac");
+        if out.status.success() {
+            break;
+        }
+        assert!(began.elapsed().as_secs() < 40, "{}", text(&out));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 
     for name in [program.id().to_string(), "spinner".to_owned()] {
         let watch = format!("--live={name}");
@@ -709,26 +764,31 @@ fn a_program_that_runs_already_is_shown() {
         assert!(program.try_wait().expect("asks for it").is_none(), "{said}");
     }
 
-    // It is gone in the middle of whatever it says.
-    let watch = format!("--live={}", program.id());
-    let watcher = project
+    // It is gone in the middle of whatever it says, once something is shown.
+    let mut watcher = project
         .command()
-        .args(["profile", &watch])
+        .args(["profile", &look])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("runs lilac");
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let mut lines = BufReader::new(watcher.stdout.take().expect("its output"));
+    let mut said = String::new();
+    while !said.contains("spinner has run for ") {
+        let count = lines.read_line(&mut said).expect("reads what it says");
+        assert!(count > 0, "it ended after\n{said}");
+    }
     program.kill().expect("ends the program");
     program.wait().expect("waits for it");
+    lines.read_to_string(&mut said).expect("reads what it says");
     let out = watcher.wait_with_output().expect("waits for lilac");
-    let said = text(&out);
+    said.push_str(&text(&out));
     assert!(out.status.success(), "{said}");
     expect_all(&said, &["spinner ran for", "spin", "Kept in "]);
 
     let out = project
         .command()
-        .args(["profile", &watch])
+        .args(["profile", &look])
         .output()
         .expect("runs lilac");
     let said = text(&out);

@@ -52,7 +52,7 @@ private {
         times: readonly FunctionTimes
     ) nothing {
         timeline: readonly Profiling.Timeline = ref run.profile.timeline
-        threads: Int = count_working(timeline, times.worked)
+        threads: Int = count_busiest(timeline)
         length: Int = timeline.end - timeline.start
         // The system counts right on a computer that is full too.
         worked: Int = run.profile.program.worked.get_or(times.worked)
@@ -65,7 +65,9 @@ private {
         if threads == 0 {
             print_line($". It worked for {time_text(worked)}, too short to say where.")
         } else {
-            print($". Its {threads_text(threads)} worked for {time_text(worked)}")
+            print(
+                $". It worked for {time_text(worked)}, nearly all of that in {threads_text(threads)}"
+            )
 
             if threads > 1 {
                 tell_cores(run.profile, worked, length)
@@ -108,8 +110,12 @@ private {
         }
     }
 
-    /// How many threads did a hundredth of the work or more. A system starts some of its own.
-    count_working: function (timeline: readonly Profiling.Timeline, worked: Int) count: Int {
+    threads_text: function (count: Int) String =>
+        if count == 1 then "one thread" else $"{count} threads"
+
+    /// How many threads it takes, the busiest first, to have 95 of 100 parts of the work together. How many there
+    /// are would say less: a system starts some of its own, which only wait.
+    count_busiest: function (timeline: readonly Profiling.Timeline) count: Int {
         each: List[Int] = List[Int].new()
 
         timeline.tracks.view().for_each((_track) {
@@ -120,17 +126,20 @@ private {
             each.get(sample.track) += sample.length
         })
 
+        all: Int = 0
+        each.view().for_each((nanos) {
+            all += nanos
+        })
+
+        each.sort_by((a, b) => a > b)
+        together: Int = 0
         count = 0
 
-        each.view().for_each((nanos) {
-            if nanos > 0 and nanos * 100 >= worked {
-                count += 1
-            }
-        })
+        loop if together < all - all / 20 {
+            together += each.get(count)
+            count += 1
+        }
     }
-
-    threads_text: function (count: Int) String =>
-        if count == 1 then "one thread" else $"{count} threads together"
 
     /// How long each of the program's own functions took with what it had others do.
     tell_your_functions: function (

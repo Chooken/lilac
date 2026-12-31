@@ -303,7 +303,7 @@ main: function () nothing {
 ```
 
 ```text,varies
-primes ran for 231.24 ms. Its one thread worked for 228.64 ms.
+primes ran for 231.24 ms. It worked for 228.64 ms, nearly all of that in one thread.
 
 Where the time went in the code of primes, with the library functions it calls
                    itself   with all calls   in
