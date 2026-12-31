@@ -75,6 +75,10 @@ test "memory that grows all the time looks like a leak" {
 
     // A computer that was busy with something else for a while.
     expect_equal(count_leaks(places_of(20, 3, 14, 3)), 1)
+    // A full computer kept it slow for a quarter of the time.
+    expect_equal(count_leaks(places_of(3, 21, 15, 11)), 1)
+    // Two allocations that were noted are too few to say so.
+    expect_equal(count_leaks(places_of(20, 1, 10, 9)), 0)
 }
 
 test "what was taken once, or gives way to newer, is no leak" {
@@ -102,7 +106,9 @@ test "a program that begins slowly has a leak all the same" {
     expect_equal(count_later_leaks(20, places_of(2, 13, 12, 13)), 1)
     expect_equal(count_later_leaks(24, places_of(0, 13, 12, 13)), 1)
     expect_equal(count_later_leaks(30, places_of(0, 11, 15, 14)), 1)
-    expect_equal(count_later_leaks(49, places_of(0, 1, 20, 20)), 1)
+    expect_equal(count_later_leaks(35, places_of(0, 6, 15, 14)), 1)
+    // Half of the first quarter, with less in it than half of the others by chance.
+    expect_equal(count_later_leaks(12, places_of(2, 13, 13, 12)), 1)
 
     // It allocated from the beginning on, and only the newest is there.
     expect_equal(count_later_leaks(0, places_of(0, 13, 12, 13)), 0)
@@ -110,7 +116,9 @@ test "a program that begins slowly has a leak all the same" {
     // A level that was loaded later.
     expect_equal(count_later_leaks(30, places_of(0, 20, 20, 0)), 0)
     expect_equal(count_later_leaks(45, places_of(0, 20, 20, 0)), 0)
-    // Too short a part of the time to say anything.
+    // Too short a part of the time to say anything: a cache that fills looks the same.
+    expect_equal(count_later_leaks(36, places_of(0, 6, 15, 14)), 0)
+    expect_equal(count_later_leaks(49, places_of(0, 1, 20, 20)), 0)
     expect_equal(count_later_leaks(60, places_of(0, 0, 20, 20)), 0)
 }
 

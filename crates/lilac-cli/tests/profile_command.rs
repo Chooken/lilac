@@ -314,22 +314,72 @@ fn it_says_where_the_time_went() {
 
 /// What `code` says of itself, from the memory's table on.
 fn told_of(name: &str, code: &str) -> Option<String> {
-    let project = Project::new(name, code)?;
+    Some(memory_told(&Project::new(name, code)?))
+}
+
+fn memory_told(project: &Project) -> String {
     let out = project.profile(&["-q"], &[]);
     let said = text(&out);
     assert!(out.status.success(), "{said}");
     let at = said.find("\nMemory\n").expect("a table of the memory");
-    Some(said[at..].to_owned())
+    said[at..].to_owned()
 }
 
-/// It keeps something of all that it does, for two seconds or longer: on a full
-/// computer it may stand still for a tenth of one. Before that it does nothing for a
-/// while, as a program that loads something does.
+/// What a leak is judged by, which the report doesn't say: for each place, when it
+/// allocated first, and what is still there of each quarter of the time.
+fn ages(project: &Project) -> String {
+    let dir = project.dir.join("ages");
+    std::fs::create_dir_all(&dir).expect("creates a folder");
+    std::fs::write(dir.join("ages.lilac"), AGES).expect("writes the program");
+    let libraries = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib");
+    let mut command = project.command();
+    command.args(["build", "-q", "ages/ages.lilac", "--build-dir=ages/build"]);
+    for library in ["Standard", "Profile"] {
+        let folder = libraries.join(library);
+        command.arg(format!("--lib={library}={}", folder.display()));
+    }
+    let built = command.output().expect("runs lilac");
+    if !built.status.success() {
+        return text(&built);
+    }
+    let program = format!("ages/build/debug/ages{}", std::env::consts::EXE_SUFFIX);
+    let out = Command::new(project.dir.join(program))
+        .current_dir(&project.dir)
+        .output();
+    text(&out.expect("runs the program"))
+}
+
+const AGES: &str = r#"using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+using Profile
+
+main: function () nothing {
+    profile: SavedProfile = SavedProfile.load("build/profile/sample.profile") else -> error: ProfileError {
+        @panic($"{error}")
+    }
+
+    print_line($"looked at after {profile.allocations.at / 1000000} ms")
+
+    profile.allocations.sites.view().for_each((site) {
+        print($"first {site.first / 1000000} ms, {site.noted} noted, still there of each quarter:")
+        site.in_use_by_age.view().for_each((bytes) => print($" {bytes / 1024}"))
+        print_line(" KiB")
+    })
+}
+"#;
+
+/// It keeps something of all that it does, for three seconds or longer. A full computer
+/// can have it stand still for two and more, again and again, so that nothing is left
+/// of a quarter of its time, and then it doesn't grow all the time. So it goes on until
+/// it did. Before that it does nothing for a while, as a program that loads something
+/// does.
 #[test]
 fn a_leak_is_told_with_who_took_it() {
     let code = r#"using Standard
 using Standard.Collections
 using Standard.Io
+using Standard.Profiling as Profiling
 using Standard.Threads
 
 answers: List[String] = List[String].new()
@@ -343,29 +393,49 @@ forget: function (answer: readonly String) nothing {
     print(if copy.is_empty() then "!" else "")
 }
 
+/// Whether each quarter of the time but the first has a sixth of the steps.
+is_steady: function (steps: readonly List[Int]) is_steady: Bool {
+    counts: Array[Int, 4] = Array[Int, 4].filled(0)
+    quarter: Int = steps.read(steps.get_count() - 1) / 4 + 1
+    steps.view().for_each((step) {
+        counts.get(step / quarter) += 1
+    })
+    least: Int = counts.read(1).min(counts.read(2)).min(counts.read(3))
+    is_steady = least >= steps.get_count() / 6
+}
+
 main: function () nothing {
     answer: String = String.repeat("so it is. ", 20000)
     question: Int = 0
+    began: Int = Profiling.now()
+    steps: List[Int] = List[Int].new()
     sleep(700)
-    loop if question < 250 {
+    loop if question < 250 or question < 3000 and not is_steady(steps) {
         remember(answer)
         forget(answer)
-        sleep(8)
+        sleep(12)
         question += 1
+        steps.add(Profiling.now() - began)
     }
 }
 "#;
-    let Some(said) = told_of("leak", code) else {
+    let Some(project) = Project::new("leak", code) else {
         return;
     };
+    let said = memory_told(&project);
+    assert!(
+        said.contains("looks like a leak"),
+        "{said}\n{}",
+        ages(&project)
+    );
     expect_all(
         &said,
         &[
             "Who took memory, by one allocation in 512.0 KiB",
-            "remember (main.lilac:9)",
-            "forget (main.lilac:13)",
+            "remember (main.lilac:10)",
+            "forget (main.lilac:14)",
             "This looks like a leak: ",
-            "that `remember` (main.lilac:9) took are still there",
+            "that `remember` (main.lilac:10) took are still there",
         ],
     );
     assert_eq!(said.matches("looks like a leak").count(), 1, "{said}");

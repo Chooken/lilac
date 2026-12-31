@@ -294,11 +294,17 @@ private {
     MUCH_KEPT: Int => 4194304
     ENOUGH_KEPT: Int => 8
 
+    /// And how many of each quarter of the time.
+    ENOUGH_OF_QUARTER: Int => 3
+
     MOST_LEAKS: Int => 3
 
     /// What a program needs from the beginning on, such as a level, was taken in one part of the time.
-    /// What is there of each quarter grows with the time. A program can begin slowly, so the quarters before a
-    /// place allocated at all don't count, but it has to have done so for half of the time.
+    /// What is there of each quarter grows with the time.
+    ///
+    /// A program can begin slowly. When a place allocated for less than 60 of 100 of the first quarter, that one
+    /// doesn't count: by chance alone it could have too little. The other three always do: were two enough, a cache
+    /// that fills or is emptied now and then would look like a leak more often.
     judge_leaks: function (
         list: ref List[Advice],
         allocations: readonly Profiling.AllocationReport,
@@ -310,18 +316,18 @@ private {
         places.places.view().for_each((place) {
             amounts: readonly Profiling.AllocationSite = ref place.amounts
             length: Int = allocations.at.max(1)
-            grows: Bool = amounts.in_use_bytes >= least and amounts.first <= length / 2
+            // It had to have as much of the second one.
+            grows: Bool = amounts.in_use_bytes >= least and amounts.first <= length / 100 * 35
 
-            // The first quarter of which the place had at least a half.
-            index: Int = 0
-            loop if index < 2 and amounts.first > length / 8 * (index * 2 + 1) {
-                index += 1
-            }
+            index: Int = if amounts.first > length / 100 * 10 then 1 else 0
+            // It would be a fourth each if a program did the same all the time. A full computer can have it work at a
+            // tenth of its pace for a while, which leaves half of a sixteenth.
+            some: Int = (amounts.in_use_bytes / 32).max(
+                allocations.bytes_per_sample.saturating_multiply(ENOUGH_OF_QUARTER)
+            )
 
-            // It would be a fourth each if a program did the same all the time, on a computer that does
-            // nothing else.
             loop if index < 4 {
-                if amounts.in_use_by_age.read(index) < amounts.in_use_bytes / 16 {
+                if amounts.in_use_by_age.read(index) < some {
                     grows = false
                 }
 
