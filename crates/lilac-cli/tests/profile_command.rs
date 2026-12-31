@@ -118,6 +118,33 @@ main: function () nothing {
 }
 ";
 
+/// Starts what it is told, with Ctrl+C as in a terminal. A program that was started
+/// to ignore it, as whoever started these tests may have been, hands that on.
+#[cfg(windows)]
+const STARTER: &str = r#"using Standard
+using Standard.Collections
+using Standard.Process as Process
+using Standard.Os as Os
+using Standard.Os.Windows as Windows
+
+goes_on: export function (kind: @bit32) is_handled: @bit32 {
+    is_handled = 0x1
+}
+
+main: function () nothing {
+    Windows.SetConsoleCtrlHandler(@address_to_ptr(0x0), 0x0)
+    Os.hold_interrupts(ref goes_on)
+    arguments: List[String] = Process.arguments()
+    program: String = arguments.get(0)
+    arguments.remove(0)
+    command: Process.Command = Process.Command.new(program, arguments)
+    result: Process.ProgramResult = command.run() else -> error: Process.CommandError {
+        @panic($"{error}")
+    }
+    Process.exit(result.code)
+}
+"#;
+
 struct Project {
     dir: PathBuf,
     sysroot: PathBuf,
@@ -180,6 +207,64 @@ impl Project {
             .args(arguments)
             .output()
             .expect("runs lilac")
+    }
+
+    /// `lilac profile`, apart from the terminal and the group of these tests, which
+    /// Ctrl+C would end too.
+    fn profile_apart(&self, args: &[&str]) -> Option<Output> {
+        let mut command = self.command();
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let folder = self.dir.join("starter");
+            std::fs::create_dir_all(&folder).expect("creates its folder");
+            let manifest = std::fs::read_to_string(self.dir.join("lilac.toml"));
+            std::fs::write(folder.join("lilac.toml"), manifest.expect("a manifest"))
+                .expect("writes the manifest");
+            std::fs::write(folder.join("main.lilac"), STARTER).expect("writes the program");
+            let built = self.command().args(["build", "-q", "starter"]).output();
+            let built = built.expect("runs lilac");
+            assert!(built.status.success(), "{}", text(&built));
+            let starter = folder.join("build/debug/sample.exe");
+            let mut starter = Command::new(starter);
+            starter
+                .arg(command.get_program())
+                .current_dir(&self.dir)
+                .stdin(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW);
+            for (name, value) in command.get_envs() {
+                if let Some(value) = value {
+                    starter.env(name, value);
+                }
+            }
+            command = starter;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            // `scripts/test.sh` has its groups in the background, where a shell has
+            // Ctrl+C ignored, and so would all that is started here. No shell takes
+            // that back, but Perl does.
+            let mut perl = Command::new("perl");
+            perl.args(["-e", "$SIG{INT} = 'DEFAULT'; exec @ARGV"])
+                .arg(command.get_program())
+                .current_dir(&self.dir)
+                .stdin(Stdio::null())
+                .process_group(0);
+            for (name, value) in command.get_envs() {
+                if let Some(value) = value {
+                    perl.env(name, value);
+                }
+            }
+            command = perl;
+            if Command::new("perl").arg("-v").output().is_err() {
+                eprintln!("skipping: no perl");
+                return None;
+            }
+        }
+        let out = command.arg("profile").args(args).output();
+        Some(out.expect("runs lilac"))
     }
 
     fn has_profile(&self) -> bool {
@@ -511,28 +596,50 @@ fn ctrl_c_ends_the_program_and_keeps_its_profile() {
     let Some(project) = Project::new("interrupted", ENDLESS) else {
         return;
     };
-    let mut command = project.command();
-    // Apart from the terminal and the group of these tests, which would end too.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        command.process_group(0);
-    }
-    let out = command
-        .args(["profile", "-q", "--", "press"])
-        .output()
-        .expect("runs lilac");
+    let Some(out) = project.profile_apart(&["-q", "--", "press"]) else {
+        return;
+    };
     let said = text(&out);
     assert!(out.status.success(), "{:?}\n{said}", out.status);
     assert!(!said.contains("ended with code"), "{said}");
     expect_all(&said, &["sample ran for ", "Kept in "]);
     assert!(project.has_profile());
+}
+
+/// The first program presses Ctrl+C and ends, so there is none to end then: the
+/// next one isn't started. It would run for a minute.
+#[test]
+fn ctrl_c_between_two_programs_starts_no_other() {
+    let code = ENDLESS.replace(
+        "    rounds: Int = 0\n",
+        r#"    rounds: Int = 0
+
+    if not exists("pressed") {
+        if presses {
+            create_folder("pressed") else {
+                Process.exit(7)
+            }
+            press_ctrl_c()
+        }
+
+        Process.exit(0)
+    }
+
+    print_error_line("another one began")
+"#,
+    );
+    let Some(project) = Project::new("between", &code) else {
+        return;
+    };
+    let out = project.profile(&["-q"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let Some(out) = project.profile_apart(&["-q", "--compare", "--", "press"]) else {
+        return;
+    };
+    let said = text(&out);
+    assert!(project.dir.join("pressed").is_dir(), "{said}");
+    assert!(!out.status.success(), "{said}");
+    expect_all(&said, &["error: Ctrl+C came before the program began"]);
 }
 
 /// The program prints, and ends by itself: here is no terminal, so what is shown

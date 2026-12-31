@@ -2,7 +2,8 @@
 // then whether somebody pressed it.
 //
 // Linux and macOS send a signal, which every thread keeps from itself here, so that it waits until
-// somebody takes it. No handler runs, so nothing is limited to what a handler may do. Windows calls
+// somebody takes it. No handler runs, so nothing is limited to what a handler may do. On Linux any thread
+// can take it. On macOS it waits for one thread alone, so there a queue hears of it. Windows calls
 // a function on a thread of its own, which has to be an `export` of the program's.
 
 using Standard.Os.Linux as Linux
@@ -11,7 +12,8 @@ using Standard.Os.Windows as Windows
 
 /// Keeps Ctrl+C from ending the program. Call it before other threads start, since each has from its
 /// beginning what the one that started it had. Programs that this one starts on Linux and macOS
-/// keep it from themselves too, unless they say otherwise.
+/// keep it from themselves too, unless they say otherwise. One that was started to ignore Ctrl+C, as a script's
+/// jobs in the background are, goes on ignoring it.
 ///
 /// Windows calls `handler` with 0 for Ctrl+C. It answers 1 when the program is to go on. The others
 /// call nobody: see [take_interrupt].
@@ -21,12 +23,46 @@ hold_interrupts: function (
     match PLATFORM {
         .Windows => Windows.SetConsoleCtrlHandler(handler as ref unknown, 0x1)
         .Linux => {
+            before: Linux.SignalAction = Linux.SignalAction {
+                sa_handler = 0x0
+                sa_flags = 0x0
+                sa_restorer = 0x0
+                sa_mask = 0x0
+            }
+
+            Linux.rt_sigaction(Linux.SIGINT, null(), ref before as ref unknown, 0x8)
+
+            // Kept from every thread it would be there all the same.
+            if before.sa_handler == IGNORED {
+                return
+            }
+
             set: @bit64 = INTERRUPT
             Linux.rt_sigprocmask(Linux.SIG_BLOCK, ref set as ref unknown, null(), 0x8)
         }
         .Darwin => {
+            before: MacOs.SignalAction =
+                MacOs.SignalAction { sa_handler = 0x0, sa_mask = 0x0, sa_flags = 0x0 }
+            MacOs.sigaction(MacOs.SIGINT, null(), ref before as ref unknown)
+
+            // The queue would hear of it all the same.
+            if before.sa_handler == IGNORED {
+                return
+            }
+
             set: @bit32 = @truncate(INTERRUPT)
             MacOs.pthread_sigmask(MacOs.SIG_BLOCK, ref set, null())
+            open_interrupt_queue()
+
+            // Whoever started this program may have kept it from its threads already. Then one that came
+            // before the queue was there waits for this thread.
+            waiting: @bit32 = 0x0
+            MacOs.sigpending(ref waiting)
+
+            if @bit_and_32(waiting, set) != 0x0 {
+                take_queued_interrupt()
+                @atomic_store_32(ref early_interrupt, 0x1)
+            }
         }
     }
 }
@@ -47,17 +83,12 @@ take_interrupt: function () was_pressed: Bool {
                 ref none as ref unknown,
                 0x8
             )
+
             was_pressed = not Linux.is_error(taken)
         }
         .Darwin => {
-            waiting: @bit32 = 0x0
-            MacOs.sigpending(ref waiting)
-            set: @bit32 = @truncate(INTERRUPT)
-
-            if @bit_and_32(waiting, set) != 0x0 {
-                signal: @bit32 = 0x0
-                was_pressed = MacOs.sigwait(ref set, ref signal) == 0x0
-            }
+            was_pressed =
+                @atomic_swap_32(ref early_interrupt, 0x0) != 0x0 or take_queued_interrupt()
         }
     }
 }
@@ -65,4 +96,59 @@ take_interrupt: function () was_pressed: Bool {
 private {
     /// The set of signals that has `SIGINT` alone, which is number 2.
     INTERRUPT: @bit64 => 0x2
+
+    /// `SIG_IGN`.
+    IGNORED: @bit_native => 0x1
+
+    /// The queue that hears of Ctrl+C on macOS, and one more: 0 for none.
+    interrupt_queue: @bit32 = 0x0
+
+    /// 1 when somebody pressed Ctrl+C before there was a queue.
+    early_interrupt: @bit32 = 0x0
+
+    open_interrupt_queue: function () nothing {
+        if @atomic_load_32(ref interrupt_queue) != 0x0 {
+            return
+        }
+
+        queue: @bit32 = MacOs.kqueue()
+
+        if queue == 0xFFFFFFFF {
+            return
+        }
+
+        change: MacOs.Kevent = NO_EVENT
+        change.ident = @extend_zero(MacOs.SIGINT)
+        change.filter = MacOs.EVFILT_SIGNAL
+        change.flags = MacOs.EV_ADD
+        MacOs.kevent(queue, ref change as ref unknown, 0x1, null(), 0x0, null())
+        @atomic_store_32(ref interrupt_queue, @i_add_32(queue, 0x1))
+    }
+
+    take_queued_interrupt: function () was_there: Bool {
+        was_there = false
+        queue: @bit32 = @atomic_load_32(ref interrupt_queue)
+
+        if queue != 0x0 {
+            event: MacOs.Kevent = NO_EVENT
+            at_once: MacOs.Timespec = MacOs.Timespec { tv_sec = 0x0, tv_nsec = 0x0 }
+            was_there = MacOs.kevent(
+                @i_sub_32(queue, 0x1),
+                null(),
+                0x0,
+                ref event as ref unknown,
+                0x1,
+                ref at_once as ref unknown
+            ) == 0x1
+        }
+    }
+
+    NO_EVENT: MacOs.Kevent => MacOs.Kevent {
+        ident = 0x0
+        filter = 0x0
+        flags = 0x0
+        fflags = 0x0
+        data = 0x0
+        udata = 0x0
+    }
 }

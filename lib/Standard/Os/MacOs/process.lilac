@@ -13,8 +13,47 @@ kill: extern function (pid: @bit32, sig: @bit32) result: @bit32
 /// Sets of signals are a `@bit32`: signal `n` is bit `n - 1`. 0, or an error's number.
 pthread_sigmask: extern function (how: @bit32, set: ref @bit32, oldset: ref unknown) result: @bit32
 
-/// Which signals wait for a thread that keeps them from itself.
+/// Which signals wait for the thread that asks and keeps them from itself. One that waits for the process waits
+/// for a single thread, mostly the first: the others don't see it.
 sigpending: extern function (set: ref @bit32) result: @bit32
+
+/// What a process does with a signal. `act` null changes nothing.
+sigaction: extern function (sig: @bit32, act: ref unknown, oact: ref unknown) result: @bit32
+
+/// `struct sigaction`. `sa_handler` is 0 for the usual end and 1 for nothing.
+SignalAction: structure {
+    sa_handler: @bit_native
+    sa_mask: @bit32
+    sa_flags: @bit32
+}
+
+/// A queue that events come to: a file descriptor, which a program that is started doesn't get.
+kqueue: extern function () kq: @bit32
+
+/// Changes what `kq` hears of, then takes up to `nevents` events: how many it took. A `timeout` of 0 doesn't
+/// wait.
+kevent: extern function (
+    kq: @bit32,
+    changelist: ref unknown,
+    nchanges: @bit32,
+    eventlist: ref unknown,
+    nevents: @bit32,
+    timeout: ref unknown
+) count: @bit32
+
+/// `struct kevent`.
+Kevent: structure {
+    ident: @bit64
+    filter: @bit16
+    flags: @bit16
+    fflags: @bit32
+    data: @bit64
+    udata: @bit64
+}
+
+/// A signal came for the process, also when all threads keep it from themselves or it is ignored: -6.
+EVFILT_SIGNAL: @bit16 => 0xFFFA
+EV_ADD: @bit16 => 0x1
 
 /// Takes one of `set`, or waits for one. 0, or an error's number.
 sigwait: extern function (set: ref @bit32, sig: ref @bit32) result: @bit32

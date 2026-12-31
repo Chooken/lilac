@@ -20,10 +20,7 @@ run_live: function (
     command.output = .Pipe
     command.errors = .WithOutput
 
-    child: ChildProcess = command.start() else -> error: CommandError {
-        problem = $"{error}"
-        fail
-    }
+    child: ChildProcess = start_unless_stopped(command, options) else fail
 
     printed: String = $"{options.folder}/{options.name()}.txt"
     kept: KeptFile = KeptFile.create(printed) else fail

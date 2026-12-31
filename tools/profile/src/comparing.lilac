@@ -23,12 +23,15 @@ compare: function (
     comparison: Comparison = Comparison.new(options.source)
     loop if comparison.get_count() < options.runs and not was_stopped() {
         // The second one of a pair may be better off: something is still in memory, say.
-        if comparison.get_count() % 2 == 0 {
-            first = run_quietly(before, options, "before") else fail
-            second = run_quietly(options.program, options, "after") else fail
-        } else {
-            second = run_quietly(options.program, options, "after") else fail
-            first = run_quietly(before, options, "before") else fail
+        is_new_first: Bool = comparison.get_count() % 2 == 1
+        run_pair(options, before, is_new_first, ref first, ref second) else -> why: String {
+            // What there is until now counts.
+            if was_stopped() {
+                break
+            }
+
+            problem = why
+            fail
         }
 
         // A run that somebody ended isn't as long as the others.
@@ -56,6 +59,22 @@ compare: function (
 private {
     /// How many functions are shown.
     MOST_CHANGES: Int => 15
+
+    run_pair: function (
+        options: readonly Options,
+        before: readonly String,
+        is_new_first: Bool,
+        first: ref Run,
+        second: ref Run
+    ) nothing else problem: String {
+        if is_new_first {
+            second = run_quietly(options.program, options, "after") else fail
+            first = run_quietly(before, options, "before") else fail
+        } else {
+            first = run_quietly(before, options, "before") else fail
+            second = run_quietly(options.program, options, "after") else fail
+        }
+    }
 
     run_quietly: function (
         program: readonly String,

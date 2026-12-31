@@ -1069,6 +1069,8 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **In `Profile`.** `Comparison`, `Changes`, `FunctionChange`, `Change`, `Difference` and `NOT_YOURS`, and `FunctionTimes.of_folder`, `FunctionTime.is_yours`, `with_others` and
   `is_whole_file`. `Advice.about_allocations`, `about_waits` and `about_work` say what looks like a leak, which lock keeps the threads from working, and when there are too few cores, and `Changes.taken` how much memory was taken.
 - **In `Standard.Profiling`.** `AllocationSite.in_use_by_age`: from which quarter of the time that is which is still there.
+- **Mended.** `take_interrupt` never saw Ctrl+C on macOS unless the main thread asked. A program that was started to ignore Ctrl+C, as a script's jobs in the background are, now goes on ignoring it
+  after `hold_interrupts`. `lilac profile` starts no program after Ctrl+C, and ends one that began too late to notice it.
 - **Fixed.** A program with raw keys (`Terminal.RawMode`) that had started a thread before got an `E103` in `Standard`'s own code.
 - **Why.** Roadmap 33.6, `docs/profiling-plan.md`.
 - **Tests.** `crates/lilac-cli/tests/profile_command.rs`, `tests/profile`'s `Telling/comparing`, `tests/standard`'s `Os/process_work`, `globals.rs`.

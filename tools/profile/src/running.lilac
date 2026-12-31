@@ -4,6 +4,7 @@ using Standard.Os as Os
 using Standard.Process
 using Standard.Sync as Sync
 using Standard.Terminal as Terminal
+using Standard.Threads as Threads
 using Profile
 
 /// Windows calls it when somebody presses Ctrl+C. This program goes on, since the one that it runs
@@ -52,8 +53,10 @@ Run: structure {
             command.output = .Discard
         }
 
-        result: ProgramResult = command.run() else -> error: CommandError {
-            problem = $"{error}"
+        child: ChildProcess = start_unless_stopped(command, options) else fail
+
+        result: ProgramResult = @move(child).wait() else -> error: Error {
+            problem = $"`{program}` can't be waited for: {error}"
             fail
         }
 
@@ -104,7 +107,44 @@ Run: structure {
     }
 }
 
+/// Starts `command`, and returns once that program notes when somebody presses Ctrl+C, or has ended. Until then
+/// it can miss that, or it isn't there yet: then it is ended here, or it would run on for good.
+start_unless_stopped: function (
+    command: readonly Command,
+    options: readonly Options
+) child: ChildProcess else problem: String {
+    if was_stopped() {
+        problem = STOPPED_EARLY
+        fail
+    }
+
+    child = command.start() else -> error: CommandError {
+        problem = $"{error}"
+        fail
+    }
+
+    folder: String = running_folder(options)
+
+    // It makes the folder and holds Ctrl+C then. The folder is looked at last, so that nobody pressed it before
+    // that and is missed.
+    loop if child.is_running() {
+        if was_stopped() {
+            child.kill()
+            problem = STOPPED_EARLY
+            fail
+        }
+
+        if exists(folder) {
+            return
+        }
+
+        Threads.sleep(1)
+    }
+}
+
 private {
+    STOPPED_EARLY: String => "Ctrl+C came before the program began, so there is nothing to show"
+
     is_stopped: Sync.AtomicBool = Sync.AtomicBool.new(false)
 
     /// The folder that a program makes when it begins, and the profile that it leaves there.
