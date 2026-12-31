@@ -161,6 +161,8 @@ reader of version 2 reads. It says again and again what is new:
   the records. A block's pieces come in order, and a log's next block after all of the one before. A record and those that belong to it are always in one piece.
 - **33 ends a look**: how many records were given up before they could be sent, in all until now (8 bytes), and 1 when nothing was left to send, else 0 (1 byte). The clock (2) stands right before
   it. What came since the 33 before belongs together, and only then.
+- **A look has at most 1 MiB of records**, full blocks from the oldest on. So what the program recorded before somebody connected comes in several, and whoever stops after one whose last byte is 0 has a part of it. When the last one before 7 has a 0,
+  the recording ended before the rest was sent.
 - **Whatever is named was sent before**: a call's file, the calls and names of records, and the calls of 15. One that wasn't is damage.
 - **7 is the end**, when the program or its recording ended as it should.
 

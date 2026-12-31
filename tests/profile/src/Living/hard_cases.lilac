@@ -241,6 +241,60 @@ test "one thread that notes much more than can be sent doesn't keep the samples 
     expect_equal(recording.report().recorder.lost, 0)
 }
 
+test "a viewer is told whether older records are still to come" {
+    recording: Optional[Profiling.Recording] = .Some(Profiling.start())
+    // Six mebibytes.
+    measure_many(200000)
+
+    view: Profiling.OwnView = Profiling.OwnView.open() else {
+        @panic("no view")
+    }
+
+    profile: LiveProfile = LiveProfile.new()
+    expect(profile.is_behind)
+
+    // One look each.
+    pieces: Int = 0
+    loop if pieces < 100 and profile.is_behind {
+        expect(count_of(profile, "small") < 200000)
+        take_own(ref view, ref profile)
+        pieces += 1
+    }
+
+    expect(pieces >= 6 and pieces < 10)
+    expect(not profile.is_behind and profile.missed == 0)
+    expect_equal(count_of(profile, "small"), 200000)
+
+    // And of what came since.
+    measure_many(50000)
+    take_own(ref view, ref profile)
+    expect(profile.is_behind)
+    take_own(ref view, ref profile)
+    expect(not profile.is_behind)
+    expect_equal(count_of(profile, "small"), 250000)
+
+    // The recording ends, and the rest never comes.
+    measure_many(50000)
+    take_own(ref view, ref profile)
+    recording = .None
+    take_own(ref view, ref profile)
+    expect(profile.is_over and profile.is_behind)
+    expect(count_of(profile, "small") < 300000)
+}
+
+test "a program that watches another one has all from before once it isn't behind" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    _recording: Profiling.Recording = Profiling.start()
+    measure_many(200000)
+
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+    read_until(ref connection, ref profile, ref all, (seen) Bool => not seen.is_behind)
+    expect_equal(count_of(profile, "small"), 200000)
+    expect_equal(profile.missed, 0)
+}
+
 beginning_of: function (timeline: readonly Profiling.Timeline, name: String) began: Int {
     began = -1
 

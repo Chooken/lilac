@@ -85,8 +85,23 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
     has_ended: Bool = false
     // From when the program says something: it may be busy with another viewer first, or slow.
     began: Optional[Int] = .None
+    // From when it is to stop: what the program still has from before is read first.
+    stopped: Optional[Int] = .None
 
-    loop if not was_stopped() {
+    loop {
+        if stopped.is_none() and (was_stopped() or is_past(began, options.length)) {
+            stopped = .Some(Profiling.now())
+        }
+
+        if stopped.get() -> moment: Int {
+            has_more: Bool =
+                kept.size > 0 and kept.size < MOST_KEPT and table.profile.is_behind
+
+            if not has_more or Profiling.now() - moment > CATCHING_UP {
+                break
+            }
+        }
+
         bytes: List[Byte] = connection.read(READING) else -> error: LiveError {
             if error != .HasEnded {
                 problem = $"{process.name()} ({process.number}) can't be watched: {error}"
@@ -110,12 +125,6 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
 
         if kept.size > 0 and began.is_none() {
             began = .Some(Profiling.now())
-        }
-
-        if began.get() -> first: Int {
-            if options.length > 0 and Profiling.now() - first > options.length * 1000000 {
-                break
-            }
         }
     }
 
@@ -145,6 +154,10 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
 
     if is_cut {
         print_line("\nThis is about the beginning alone: after 512 MiB no more was kept.")
+    } else if table.profile.is_behind {
+        print_line(
+            "\nThe program had recorded more than was read before the end, so a part of that isn't here."
+        )
     }
 
     print_line($"\nKept in {shown_path(place)}.")
@@ -153,6 +166,19 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
 private {
     /// How long one read waits, in milliseconds.
     READING: Int => 50
+
+    /// How long it reads on at most when it is to stop, in nanoseconds: a program that records without a pause can
+    /// always have more.
+    CATCHING_UP: Int => 2000000000
+
+    /// Whether `length` milliseconds have passed since `began`, when that many were asked for.
+    is_past: function (began: Optional[Int], length: Int) is_past: Bool {
+        is_past = false
+
+        if began.get() -> moment: Int {
+            is_past = length > 0 and Profiling.now() - moment > length * 1000000
+        }
+    }
 
     /// How many bytes of a program that is watched are kept.
     MOST_KEPT: Int => 0x20000000

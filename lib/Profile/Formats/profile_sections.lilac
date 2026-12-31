@@ -474,13 +474,13 @@ RECORD_SIZE: Int => 16
 
 /// Reads what a profile begins with: that it is one, in a version that this library knows. 2 is one that was
 /// sent live.
-read_profile_head: function (input: ref ByteReader) nothing else error: ProfileError {
+read_profile_head: function (input: ref ByteReader) version: Uint32 else error: ProfileError {
     mark: Uint64 = input.uint64() else {
         error = .NotAProfile
         fail
     }
 
-    version: Uint32 = input.uint32() else {
+    version = input.uint32() else {
         error = .NotAProfile
         fail
     }

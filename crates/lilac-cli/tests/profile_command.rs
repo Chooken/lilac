@@ -806,6 +806,63 @@ fn a_program_that_runs_already_is_shown() {
     expect_all(&said, &["no program called", "lets others watch it"]);
 }
 
+/// It has recorded 58 MiB when somebody comes, who stops at once.
+const LONG_AGO: &str = r#"using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+using Standard.Threads as Threads
+
+main: function () nothing {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    _recording: Profiling.Recording = Profiling.start()
+    count: Int = 0
+    loop if count < 1900000 {
+        _part: Profiling.Part = Profiling.measure("small")
+        count += 1
+    }
+
+    print_line("ready")
+    Threads.sleep(600000)
+}
+"#;
+
+/// Whoever stops early has what was recorded before all the same, or is told that
+/// some of it is missing: on a full computer it can take too long to read.
+#[test]
+fn what_was_recorded_before_somebody_came_is_read_to_the_end() {
+    let Some(project) = Project::new("before", LONG_AGO) else {
+        return;
+    };
+    let out = project
+        .command()
+        .args(["build", "-q", "--mode=release", "-o", "before.exe"])
+        .output()
+        .expect("runs lilac");
+    assert!(out.status.success(), "{}", text(&out));
+
+    let mut program = Command::new(project.dir.join("before.exe"))
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("starts the program");
+    let mut ready = String::new();
+    BufReader::new(program.stdout.take().expect("its output"))
+        .read_line(&mut ready)
+        .expect("reads what it says");
+    let look = format!("--live={}", program.id());
+    let out = project
+        .command()
+        .args(["profile", &look, "--seconds=0.001"])
+        .output()
+        .expect("runs lilac");
+    program.kill().expect("ends the program");
+    program.wait().expect("waits for it");
+
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    let has_all = said.contains("1,900,000");
+    assert!(has_all || said.contains("more than was read"), "{said}");
+}
+
 /// What each system needs for it is only compiled in such a build. One for another
 /// machine is linked, and then refused.
 #[test]

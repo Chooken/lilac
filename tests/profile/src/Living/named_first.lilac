@@ -400,6 +400,7 @@ test "a saved profile that comes in pieces can be asked after each one too" {
 
         look_at_all(ref profile)
         at = next
+        expect(profile.is_behind == (at < 12))
     }
 
     expect(profile.is_over)

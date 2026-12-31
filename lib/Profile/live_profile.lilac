@@ -28,6 +28,13 @@ LiveProfile: structure {
     /// How many records the program had to give up before it could send them, since whoever read was too slow. They
     /// are in nothing here.
     missed: Int
+    /// Whether the program has records that it hasn't sent yet. What it recorded before you connected comes in pieces of
+    /// at most 1 MiB, the oldest first: read on until this is false, or you have a part of it only. But don't wait
+    /// forever, since a program can record more than you read.
+    ///
+    /// True until the first piece has come. When it is still true once this [is_over], the recording ended before the
+    /// rest was sent. False for a saved file, which has everything in it.
+    is_behind: Bool
     /// Whether the program said that it is over. When the bytes end before that, it was ended from outside.
     is_over: Bool
     /// The program's memory over time, about once a second.
@@ -60,6 +67,7 @@ LiveProfile: structure {
     /// One that keeps about `most_memory` bytes of records.
     keeping: function (most_memory: Int) LiveProfile => LiveProfile {
         missed = 0
+        is_behind = true
         is_over = false
         memory_over_time = List[MemoryMoment].new()
         sections = ProfileSections.new()
@@ -291,7 +299,8 @@ LiveProfile: structure {
                 }
 
                 head: ByteReader = ByteReader.of(all.view())
-                read_profile_head(ref head) else fail
+                version: Uint32 = read_profile_head(ref head) else fail
+                self.is_behind = version != 1
                 self.has_begun = true
                 done = 12
             }
@@ -399,8 +408,10 @@ LiveProfile: structure {
                 }
                 33 => {
                     missed: Int = input.int() else fail
-                    self.missed = missed.max(0)
+                    has_all: Bool = input.bool() else fail
                     self.end_look() else fail
+                    self.missed = missed.max(0)
+                    self.is_behind = not has_all
                 }
             } else {
                 self.sections.take_section(kind, ref input, 0) else fail

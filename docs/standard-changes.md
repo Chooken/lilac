@@ -1104,6 +1104,8 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **What.** `Profiling.allow_live()` lets other programs of the same user watch this one, for as long as its `LiveAccess` lives, and `Profiling.OwnView` is the same for a panel of the program's own. A program that `lilac profile` built and somebody
   starts by hand can always be watched.
 - **In `Profile`.** `LiveConnection` (`open` with a process's number, `read`, `processes`), `LiveProcess`, `LiveError`, `LiveProfile` and `MemoryMoment`. `SavedProfile` reads what came over the pipe too.
+- **In `Profile`, later.** `LiveProfile.is_behind`: the program still has records that it hasn't sent, such as those from before somebody connected. `lilac profile --live=<program>` reads those before it stops, for at most two
+  seconds, and says when that wasn't enough. When it was stopped right after it had begun, some were missing and nobody was told.
 - **In `Standard.Os`.** `serve_pipe`, `wait_for_reader`, `refuse_readers`, `has_reader_left`, `end_reader`, `stop_serving`, `open_served_pipe`, `open_served` and `next_served`: a pipe that another program of the same user finds by a process's number.
   `unsafe_spawn_helper` and `join_helper`: a thread that counts for nothing. `process_path`: which program a process runs.
 - **Changed.** `List.add_view` makes room for twice as many when it has to grow, as `add_slice` does. Many small ones copied everything each time.
