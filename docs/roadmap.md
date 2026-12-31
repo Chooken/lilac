@@ -382,9 +382,9 @@ self-hosting, or holds it up. Each step begins with a look at how others do it, 
 | **35.1 Command line options** (M) | `Standard` (decided) | A program says which options it takes, and gets their values, the help text and errors with "did you mean". It is what the docs and the book show for a program's arguments. `main` takes none, or everyone would think that is the way to read them. `Process.arguments()` stays for whoever wants to read the raw text, and its doc points to the parser (decided) |
 | **35.2 Packages** (L) | `lilac` | Dependencies with versions in `lilac.toml`, a file that keeps what was picked, and a check that a download is what it was |
 | **35.3 Networking** (M) | `Standard` | TCP, UDP, and looking up an address |
-| **35.4 HTTP** (L) | A library of ours, in `Standard` once its shape has settled | A client first, then a server. Windows and macOS bring encryption. Linux doesn't, and we don't write our own: to decide |
+| **35.4 HTTP** (XL) | `Standard` (decided) | A client, and a server that is a pleasure to write a web backend with: routes, JSON to and from a program's own structures, files, and shutting down cleanly. Windows and macOS bring encryption. Linux doesn't, and we don't write our own: to decide. How many connections a server holds with a thread for each is measured before its shape is settled, since that decides whether async input and output (below) comes first |
 | **35.5 Dates, times and time zones** (M) | `Standard` | |
-| **35.6 Compression** (M) | A library | Deflate, gzip and zip, which HTTP and packages want too |
+| **35.6 Compression** (M) | `Standard`, since HTTP needs it | Deflate, gzip and zip, which packages want too |
 | **35.7 Checking what was downloaded** (M) | A library | SHA-256, signatures, and comparing without telling by the time it takes |
 | **35.8 Regular expressions** (M) | A library | Never slow on a bad text: no way to make one take exponential time |
 | **35.9 SQLite** (S) | A library | Bindings and a safe layer |
