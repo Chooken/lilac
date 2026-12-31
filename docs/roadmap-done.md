@@ -3468,6 +3468,17 @@ With Waffle's editor open, 949 files, as the same program asked both versions of
 
 The memory was measured on Windows only. The calls that have Linux and macOS give memory back are written and not tried.
 
+### 32.11 No name, and half a line (S)
+
+**Done** (2026-12-31). Two things that Waffle's cards met.
+
+- **A declaration without a name has the mistake itself**, whatever it declares: `: function (a: Int) …`, `: Int = 3`, a field, a variant, a parameter. The mark of the
+  function was at the file, and the others were two or three pieces of nothing, of which one took the type for a name. Now each is one node and one error.
+- **`get_name()` and `type()` never take a parameter's for its function's.** A closure `(a: Int) Int { … }` was called `a` too.
+- **What an `extern` function gives is in `outs()`**, where it was taken for its body.
+- **Of a line that several statements or a brace are on, only the statement moves**, with its comments. `if a } else {` leaves `} else {`, as far in as the `if` it ends.
+- **Of 50,706 made-up mistakes** (32.8) 244 have fewer errors than before and 5 have one more: 45,995 errors in all, where it was 46,234.
+
 ### 32.5 Trying a function (L)
 
 **Done** (2026-12-30). `file.ask_try(place, List[String] { "4.0", "\"a lamp\"" })` runs a function without a build, and says what it gave, what each

@@ -86,6 +86,37 @@ fn a_declaration_says_whether_its_head_or_its_body_has_the_mistake() {
         ),
         ("S: structure {\n    a: Int", &["Members: { a: Int"]),
         ("S: structure {\n    a Int\n}", &["Error: a Int"]),
+        // Without a name, it is the declaration itself.
+        (
+            ": function (a: Int) nothing {\n    b()\n}",
+            &["Function: : function (a: Int) nothing { b() }"],
+        ),
+        (
+            "using A\n\n: function () nothing {\n}",
+            &["Function: : function () nothing { }"],
+        ),
+        (": Int = 3", &["Global: : Int = 3"]),
+        (": List[Int] => a", &["Constant: : List[Int] => a"]),
+        (
+            ": structure {\n    a: Int\n}",
+            &["Structure: : structure { a: Int }"],
+        ),
+        (": alias Int", &["Alias: : alias Int"]),
+        (
+            ": extern function () Int",
+            &["Function: : extern function () Int"],
+        ),
+        (
+            "S: structure {\n    : Int\n    b: Int\n}",
+            &["Field: : Int"],
+        ),
+        (
+            "E: either {\n    : Int = 3\n    B\n}",
+            &["Variant: : Int = 3"],
+        ),
+        ("f: function (: Int, b: Int) nothing {\n}", &["Slot: : Int"]),
+        // And here the `:` is one too many.
+        (": a: Int", &["Error: :"]),
         ("S:", &["Error: S:"]),
         ("using A.", &["Error: using A."]),
         // In nothing but the file.

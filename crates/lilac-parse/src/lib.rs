@@ -199,6 +199,7 @@ impl Parser {
             kind,
             TokenKind::KwPrivate | TokenKind::KwIf | TokenKind::KwMatch
         ) && !self.peek().starts_item()
+            && !self.lacks_name()
             && self.pass_extra(diags, "declaration name", Token::starts_item)
         {
             return self.error_item(before);

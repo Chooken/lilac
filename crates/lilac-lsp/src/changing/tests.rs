@@ -637,6 +637,62 @@ fn what_shares_a_line_stays_as_it_is() {
     assert_eq!(found, text.replace("    d", "    z()\n    d"));
 }
 
+/// Of a line that several things are on, only the statement moves.
+#[test]
+fn what_shares_a_line_moves_alone() {
+    let go = |place: fn(usize) -> Place, says: &'static str, to: &'static str| {
+        move |code: &Code| Edit::Move(at(code, says), place(at(code, to)))
+    };
+    let text = "a: function () nothing {\n    b()\n\n    // Of x.\n    if x } else {\n    c()\n}\n";
+    let found = one(text, go(Place::Before, "if x", "b()"));
+    let wanted =
+        "a: function () nothing {\n    // Of x.\n    if x\n    b()\n} else {\n    c()\n}\n";
+    assert_eq!(found, wanted);
+    assert_eq!(one(text, go(Place::After, "if x", "b()")), text);
+
+    let text = "    if a {\n        b( 1 )\n        c( 1 ) } else {\n        d()\n    }\n    e()\n";
+    let to = |place, to, wanted: &str| check(text, go(place, "c( 1 )", to), wanted);
+    let end = "    } else {\n        d()\n";
+    to(
+        Place::After,
+        "e()",
+        &format!("    if a {{\n        b( 1 )\n{end}    }}\n    e()\n    c( 1 )\n"),
+    );
+    to(
+        Place::After,
+        "d()",
+        &format!("    if a {{\n        b( 1 )\n{end}        c( 1 )\n    }}\n    e()\n"),
+    );
+    to(
+        Place::Before,
+        "b( 1 )",
+        &format!("    if a {{\n        c( 1 )\n        b( 1 )\n{end}    }}\n    e()\n"),
+    );
+    let without = format!("    if a {{\n        b( 1 )\n{end}    }}\n    e()\n");
+    check(text, |code| Edit::Remove(at(code, "c( 1 )")), &without);
+
+    let text = "    if a { b( 1 )  // Of b.\n\n        c()\n    }\n    d()\n";
+    check(
+        text,
+        go(Place::After, "b( 1 )", "d()"),
+        "    if a {\n        c()\n    }\n    d()\n    b( 1 )  // Of b.\n",
+    );
+    let text = "    // Of b.\n    b( 1 ) c( 1 ) d( 1 )\n    e()\n";
+    check(
+        text,
+        go(Place::After, "b( 1 )", "e()"),
+        "    c( 1 ) d( 1 )\n    e()\n    // Of b.\n    b( 1 )\n",
+    );
+    check(
+        text,
+        go(Place::After, "d( 1 )", "e()"),
+        "    // Of b.\n    b( 1 ) c( 1 )\n    e()\n    d( 1 )\n",
+    );
+    // Both at the end of it.
+    let text = "    if a {\n        b()\n        c()\n        d() }\n";
+    check_without(text, &["c()", "d()"], "    if a {\n        b()\n    }\n");
+}
+
 #[test]
 fn the_files_own_ways_stay() {
     let text = "go: function () nothing {\r\n\tif a {\r\n\t\tb()\r\n\t}\r\n}\r\n";

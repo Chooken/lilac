@@ -2437,7 +2437,8 @@
   but for what the edit says (`Want`): each untouched node in its place, no new mistake, and new code that is what was asked for. An edit that isn't sure
   gives several ways, the best first, and that decides: there is no table of what needs brackets. New code is laid out by `lilac-format` in a small file of its own
   between its neighbours (`layout.rs`). Several edits are one change, each about the text as it was: those before are told which nodes leave (`leaving`), and
-  neighbours that leave together share the empty lines between them (`run_of`).
+  neighbours that leave together share the empty lines between them (`run_of`). A statement that shares its line leaves alone, and what stays
+  has the line as if it had always been so (`without_part_of_line`).
 - **A change that keeps what the code means has to keep it or be refused**: `rename.rs` looks at each use for what the new name would hide or be
   hidden by, and what `extract.rs` makes is checked by the compiler before it is offered.
 - `accepting.rs` checks the texts as they would be. When only functions differ, it checks those alone (`Options::focus`, which has all else wait
@@ -3229,6 +3230,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
     `StrayBrace`, which `step` passes over. So move on by `step` or `bump`, never by `pos += 1`.
   - A head that can't be read (`parse_head`) or a pattern (`skip_pattern`) costs itself: the block behind it is read. `pass_extra`
     is for one token too many. `back_to_line` goes back when a mistake only shows on a later line.
+  - What begins with its `:` has no name (`lacks_name`), and the mark is its own: `name_is_missing`.
   - A declaration whose header is wrong has all its nodes, and is an `ItemKind::Error` (`wrong_header`), so
     that nobody goes by its types.
   - After a change, run `LILAC_MISTAKES=<file> cargo test -p lilac-parse --test mistakes -- --nocapture` before and after

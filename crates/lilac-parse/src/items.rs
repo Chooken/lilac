@@ -647,6 +647,37 @@ impl Parser {
         })
     }
 
+    /// Whether a declaration begins here with its `:`. When a name and another `:` are behind that, it is
+    /// one too many.
+    pub(crate) fn lacks_name(&self) -> bool {
+        if self.peek().kind != TokenKind::Colon {
+            return false;
+        }
+        let kind = self.peek_at(1).kind;
+        let is_declared = starts_type(kind)
+            || matches!(
+                kind,
+                TokenKind::KwStructure
+                    | TokenKind::KwEither
+                    | TokenKind::KwAlias
+                    | TokenKind::KwExtern
+            );
+        let mut behind = if kind == TokenKind::At { 2 } else { 1 };
+        behind += usize::from(self.peek_at(behind).kind == TokenKind::Ident);
+        let mut depth = 0usize;
+        loop {
+            match self.peek_at(behind).kind {
+                TokenKind::LBracket => depth += 1,
+                TokenKind::RBracket if depth > 0 => depth -= 1,
+                TokenKind::Eof => break,
+                _ if depth == 0 => break,
+                _ => {}
+            }
+            behind += 1;
+        }
+        is_declared && self.peek_at(behind).kind != TokenKind::Colon
+    }
+
     pub(crate) fn parse_item_name(
         &mut self,
         diags: &mut lilac_error::Diags,
@@ -658,9 +689,8 @@ impl Parser {
             let name = format!("@{}", ident.text);
             return Ok((name, join_spans(at.span, ident.span)));
         }
-        if self.peek().kind == TokenKind::Colon && self.peek_at(1).kind == TokenKind::KwFunction {
-            self.expected(diags, self.peek(), "declaration name");
-            self.wrong_header();
+        if self.lacks_name() {
+            self.name_is_missing(diags, "declaration name");
             return Ok((String::new(), self.peek().span));
         }
         let ident = self.expect(diags, TokenKind::Ident, "declaration name")?;
@@ -1037,8 +1067,7 @@ impl Parser {
             if self.peek().kind == TokenKind::Eof {
                 return Err(self.unclosed(diags, &open, "either body", self.peek()));
             }
-            let is_nameless = self.peek().kind == TokenKind::Colon
-                && self.peek_at(1).kind == TokenKind::KwFunction;
+            let is_nameless = self.lacks_name() && !self.is_nameless_variant();
             let is_member = is_nameless || self.at_enum_member();
             if is_member {
                 members.push(self.parse_item_or_skip(diags, true));
@@ -1066,6 +1095,12 @@ impl Parser {
         Ok((variants, members))
     }
 
+    /// Whether a variant begins here with the `:` before its type.
+    fn is_nameless_variant(&self) -> bool {
+        let is_type = |kind| starts_type(kind) && kind != TokenKind::KwFunction;
+        self.lacks_name() && is_type(self.peek_at(1).kind)
+    }
+
     /// A variant, or a method or constant that begins like one.
     fn parse_variant(
         &mut self,
@@ -1075,6 +1110,21 @@ impl Parser {
     ) -> Result<(), ErrorGuaranteed> {
         let doc = self.peek().doc.clone();
         let start = self.pos;
+        if self.is_nameless_variant() {
+            let around = self.header_is_wrong;
+            self.name_is_missing(diags, "variant name");
+            self.header_is_wrong = around;
+            self.bump();
+            self.parse_type(diags);
+            self.part(Part::Type);
+            if self.peek().kind == TokenKind::Eq {
+                self.bump();
+                self.parse_expr(diags)?;
+                self.part(Part::Value);
+            }
+            self.done(NodeKind::Variant, start);
+            return Ok(());
+        }
         let ident = self.expect(diags, TokenKind::Ident, "variant name")?;
         let name_span = ident.span;
         self.name_done(start);
@@ -1173,7 +1223,7 @@ impl Parser {
     }
 
     /// Notes a mistake before the body of a declaration, which is read on.
-    fn wrong_header(&mut self) {
+    pub(crate) fn wrong_header(&mut self) {
         self.recover();
         self.header_is_wrong = true;
     }
@@ -1258,6 +1308,29 @@ impl Parser {
             }
             let first = self.pos;
             let recoveries = self.recoveries;
+            if self.peek().kind == TokenKind::Colon && starts_type(self.peek_at(1).kind) {
+                self.name_is_missing(diags, "parameter name");
+                self.bump();
+                let ty = self.parse_type(diags);
+                self.part(Part::Type);
+                self.done(NodeKind::Slot, first);
+                self.part(Part::Parameter);
+                params.push(Param {
+                    name: String::new(),
+                    span: ty.span,
+                    ty,
+                });
+                if self.peek().kind == TokenKind::Comma {
+                    self.bump();
+                    continue;
+                }
+                self.skip_in_params(first, indent);
+                if self.peek().kind != TokenKind::Comma {
+                    break;
+                }
+                self.bump();
+                continue;
+            }
             let is_param = |token: &Token| {
                 token.kind == TokenKind::At || Self::is_anonymous_param(token, token)
             };
@@ -1347,7 +1420,10 @@ impl Parser {
             let (body, closures) = self.with_closures(|p| p.parse_func_body(diags, is_extern));
             (body?, None, closures)
         };
-        self.part(Part::Body);
+        // The last node of one without is its out.
+        if body.is_some() || assembly.is_some() {
+            self.part(Part::Body);
+        }
         Ok(FuncDecl {
             generic_params,
             generic_spans: Vec::new(),

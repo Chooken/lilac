@@ -670,7 +670,10 @@ impl Asked<'_> {
     /// The name that `node` declares, the first of several.
     fn name_node(&self, node: usize) -> Option<usize> {
         let slot = self.tree().children(node);
-        let mut slot = slot.filter(|child| self.kind(*child) == NodeKind::Slot);
+        // What a function takes is none of its own.
+        let is_own =
+            |child: &usize| self.kind(*child) == NodeKind::Slot && self.part(*child) == Part::Item;
+        let mut slot = slot.filter(is_own);
         let own = self.child(node, Part::Name);
         own.or_else(|| self.child(slot.next()?, Part::Name))
     }

@@ -87,6 +87,17 @@ impl Parser {
         self.mistakes.borrow_mut().push(mistake);
     }
 
+    /// Notes that what begins at the `:` here has no name (`what`): it has the mistake, not what is before
+    /// it.
+    pub(crate) fn name_is_missing(&mut self, diags: &mut Diags, what: &str) {
+        self.expected(diags, self.peek(), what);
+        self.wrong_header();
+        let (first, last) = (self.pos, self.pos);
+        if let Some(own) = self.mistakes.get_mut().last_mut() {
+            *own = Mistake::Of { first, last };
+        }
+    }
+
     /// Forgets all nodes but the first `count`: their code is read again.
     pub(crate) fn keep_nodes(&mut self, count: usize) {
         if let Some(nodes) = &mut self.nodes {

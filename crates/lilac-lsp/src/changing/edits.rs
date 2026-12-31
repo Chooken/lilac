@@ -823,10 +823,8 @@ impl Code<'_> {
         }
         let run = (self.lines_of(node, node)).map(|_| (of(row[first]).0, of(row[last]).1));
         let Some((start, end)) = run else {
-            let (start, end) = self.place(node);
-            let spaces =
-                self.text[end..].len() - self.text[end..].trim_start_matches([' ', '\t']).len();
-            return Cut::new(start, end + spaces, "");
+            let is_before_gone = first > 0 && leaving.contains(&row[first - 1]);
+            return self.without_part_of_line(node, body, is_before_gone);
         };
         let before = self.before_gap(start);
         let after = self.after_gap(end);
@@ -844,6 +842,42 @@ impl Code<'_> {
             own(start, after)
         } else {
             own(start, end)
+        }
+    }
+
+    /// What goes with a statement of `body` that shares its line: all of the line that is its own. What
+    /// is left stands as if it had never been there.
+    fn without_part_of_line(&self, node: usize, body: usize, is_before_gone: bool) -> Cut {
+        let (start, end) = self.place(node);
+        let (open, close) = match self.inside(body) {
+            Some(inside) if body != 0 => inside,
+            _ => (0, self.text.len()),
+        };
+        match (self.line_of_first(node), self.line_behind(node)) {
+            // The brace gets the line, as far in as what it ends.
+            (Some(line), None) if self.text[end..close].trim().is_empty() => {
+                let line = if is_before_gone {
+                    line
+                } else {
+                    self.before_gap(line)
+                };
+                Cut::new(line, close, self.lead(self.place(body).0))
+            }
+            (None, Some(line)) => {
+                let before = self.text[..start].trim_end().len();
+                if before == open {
+                    return Cut::new(before, self.after_gap(line), self.newline);
+                }
+                Cut::new(before, self.text[..line].trim_end().len(), "")
+            }
+            (line, _) => {
+                let rest = self.text[end..].trim_start_matches([' ', '\t']);
+                let behind = self.text.len() - rest.len();
+                match line {
+                    Some(line) => Cut::new(line, behind, self.lead(start)),
+                    None => Cut::new(start, behind, ""),
+                }
+            }
         }
     }
 
@@ -912,11 +946,14 @@ impl Code<'_> {
             cuts.extend(self.insert_part(place, &gap, own)?);
             return Ok(cuts);
         }
-        let whole = self.lines_of(node, node);
+        // With its comments, also when it has no line of its own.
+        let (start, end) = self.place(node);
+        let start = self.line_of_first(node).unwrap_or(start);
+        let end = self.line_behind(node).unwrap_or(end);
         let mut cuts = vec![self.without_step(node, leaving)];
         let lead = self.lead(self.place(node).0);
-        let whole = whole.map(|(start, end)| (&self.text[start..end], lead));
-        cuts.extend(self.insert_step(place, &gap, own, whole)?);
+        let whole = (&self.text[start..end], lead);
+        cuts.extend(self.insert_step(place, &gap, own, Some(whole))?);
         Ok(cuts)
     }
 

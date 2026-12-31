@@ -168,6 +168,57 @@ test "a node says whether there is a mistake in it, and where" {
     expect(not functions.read(3).contains_mistake())
 }
 
+test "a declaration without a name says so, and takes none from what is in it" {
+    reader: CodeReader = CodeReader.open() else -> problem: OpenProblem {
+        @panic($"{problem}")
+    }
+
+    written: String = ": function (a: Int) nothing {\n    b()\n}\n\n: Int = 3\n\nLamp: structure {\n    : Bool\n}\n\nc: function (: Int, d: Int) nothing {\n}\n"
+    declared: List[Node] = reader.read_file(written).root().children()
+    expect_equal(declared.get_count(), 4)
+
+    nameless: Node = declared.read(0)
+    expect(nameless.get_kind() == .Function)
+    expect(nameless.has_mistake())
+    expect(nameless.has_mistake_in_head())
+    expect(not nameless.statements().read(0).contains_mistake())
+    expect_equal(nameless.get_name(), "")
+    expect_equal(nameless.parameters().read(0).get_name(), "a")
+
+    number: Node = declared.read(1)
+    expect(number.get_kind() == .Global)
+    expect(number.has_mistake())
+    expect_equal(number.get_name(), "")
+    expect_equal(part_of(number, .Type), "Int")
+
+    field: Node = declared.read(2).statements().read(0)
+    expect(field.get_kind() == .Field)
+    expect(field.has_mistake())
+    expect_equal(field.get_name(), "")
+    expect(not declared.read(2).has_mistake_in_head())
+
+    slots: List[Node] = declared.read(3).parameters()
+    expect_equal(slots.get_count(), 2)
+    expect(slots.read(0).has_mistake())
+    expect_equal(slots.read(0).get_name(), "")
+    expect(declared.read(3).has_mistake_in_head())
+    expect(not declared.read(3).has_mistake())
+
+    // Of right code, what a closure takes is no name of it, nor its type.
+    values: List[Node] = reader.read_values("f((e: Int) Int { e })").root().children()
+    closure: Node = values.read(0).arguments().read(0)
+    expect(closure.get_kind() == .Closure)
+    expect_equal(closure.get_name(), "")
+
+    if closure.type() -> type: Node {
+        @panic($"it has none, and not {type}")
+    }
+
+    outside: Node = reader.read_file("f: extern function (g: Int) Int").root().children().read(0)
+    expect_equal(outside.outs().get_count(), 1)
+    expect_equal(outside.statements().get_count(), 0)
+}
+
 test "a node is found at a place, and around what is selected" {
     folder: String = make_project("tree-places", LAMP)
     code: Workspace = open_project(folder)

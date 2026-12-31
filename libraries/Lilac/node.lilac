@@ -108,13 +108,8 @@ Node: structure {
             return
         }
 
-        // Of a variable, the first one.
-        slots: List[Node] = self.children()
-
-        if slots.first() -> slot: ref Node {
-            if slot.get_kind() == .Slot and self.get_kind() != .Slot {
-                name = slot.get_name()
-            }
+        if self.first_declared() -> slot: Node {
+            name = slot.get_name()
         }
     }
 
@@ -237,13 +232,7 @@ Node: structure {
             return
         }
 
-        slots: List[Node] = self.children()
-        slot: ref Node = slots.first() else fail
-
-        if slot.get_kind() != .Slot {
-            fail
-        }
-
+        slot: Node = self.first_declared() else fail
         type = slot.child_as(.Type) else fail
     }
 
@@ -348,6 +337,16 @@ Node: structure {
         own: function (self: readonly Node) readonly NodeRow => ref self.data().nodes.read(self.row)
 
         at: function (self: readonly Node, row: Int) Node => Node { tree = self.tree, row = row }
+
+        // Of a variable, the first name with its type. What a function or a closure takes is
+        // none of its own.
+        first_declared: function (self: readonly Node) slot: Node else nothing {
+            slot = self.child_as(.Item) else fail
+
+            if slot.get_kind() != .Slot {
+                fail
+            }
+        }
 
         // Whether it is one of the things that a body has one after the other, or the value
         // behind a `=>` that stands for them.
