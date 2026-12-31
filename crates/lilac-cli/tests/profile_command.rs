@@ -433,7 +433,7 @@ main: function () nothing {
 fn it_says_how_many_threads_did_the_work() {
     let code = ENDLESS.replace(
         "main: function () nothing {",
-        r#"Worker: structure {
+        r"Worker: structure {
     is_busy: Bool
 
     run: function (self) nothing {
@@ -454,7 +454,7 @@ main: function () nothing {
     }
     group.join()
     Process.exit(0)
-"#,
+",
     );
     let Some(project) = Project::new("threads", &code) else {
         return;
