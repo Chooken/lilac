@@ -69,6 +69,11 @@ TimelineMaker: structure {
             waited = 0
         }
 
+        // The files of the others haven't come yet.
+        maker.timeline.calls.remove_range(
+            Range.of(sections.checked_calls, sections.calls.get_count())
+        )
+
         sections.threads.view().for_each((thread) {
             is_main: Bool = thread.number != 0 and thread.number == sections.main_thread
             name: String = if not thread.name.is_empty() then thread.name
@@ -162,6 +167,9 @@ TimelineMaker: structure {
 
         nest_parts(ref timeline)
     }
+
+    /// How many tracks there are until now: those of the threads that said their names, before anything is read.
+    count_tracks: function (self: readonly TimelineMaker) Int => self.timeline.tracks.get_count()
 
     /// Gives each thread of `threads` the index of its track in place of its number.
     find_tracks: function (self, threads: ref List[Profiling.ThreadAllocations]) nothing {

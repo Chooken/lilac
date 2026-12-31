@@ -73,6 +73,9 @@ ProfileSections: structure {
     /// Where the samples were, and the files of that code. None in a file that was cut off before.
     calls: List[Profiling.SampledCall]
     files: Optional[List[Profiling.CodeFile]]
+    /// How many of `calls`, from the first on, are known to be in one of `files`. Nothing else may name a
+    /// call, or whoever looks for its file finds none.
+    checked_calls: Int
     sampler: Profiling.SamplerUse
     allocations: Profiling.AllocationReport
     /// None in a file from before there was such a section.
@@ -109,6 +112,38 @@ ProfileSections: structure {
         self.read_section(kind, ref input, start) else fail
     }
 
+    /// Checks the calls that are new, as far as their files are here: whether all of them are.
+    check_new_calls: function (self) is_all: Bool {
+        file_count: Int = self.count_files()
+
+        loop if self.checked_calls < self.calls.get_count()
+                and self.calls.get(self.checked_calls).file < file_count {
+            self.checked_calls += 1
+        }
+
+        is_all = self.checked_calls == self.calls.get_count()
+    }
+
+    count_files: function (self: readonly ProfileSections) count: Int {
+        count = 0
+
+        if self.files.read() -> known: readonly List[Profiling.CodeFile] {
+            count = known.get_count()
+        }
+    }
+
+    /// Whether each place that `report` names is at a call that is known.
+    has_calls_of: function (
+        self: readonly ProfileSections,
+        report: readonly Profiling.AllocationReport
+    ) has_all: Bool {
+        has_all = true
+
+        report.sites.view().for_each((site) {
+            has_all = has_all and site.call < self.checked_calls
+        })
+    }
+
     /// Those of a profile that nothing was read of yet.
     new: function () sections: ProfileSections {
         sections = ProfileSections {
@@ -122,6 +157,7 @@ ProfileSections: structure {
             memory = .None
             calls = List[Profiling.SampledCall].new()
             files = .None
+            checked_calls = 0
             sampler = Profiling.SamplerUse {
                 looks = 0
                 samples = 0
@@ -411,7 +447,7 @@ ProfileSections: structure {
         /// A call is in one of the files that there are. Without their section, which comes after
         /// the calls, nothing is known of where they were.
         check_calls: function (self) nothing else error: ByteError {
-            files: readonly List[Profiling.CodeFile] = self.files.read() else {
+            if self.files.is_none() {
                 self.calls = List[Profiling.SampledCall].new()
 
                 self.allocations.sites.for_each((site) {
@@ -421,26 +457,9 @@ ProfileSections: structure {
                 return
             }
 
-            is_known: Bool = true
-
-            self.allocations.sites.view().for_each((site) {
-                is_known = is_known and site.call < self.calls.get_count()
-            })
-
-            if not is_known {
+            if not self.check_new_calls() or not self.has_calls_of(self.allocations) {
                 error = ByteError { at = 0, problem = .BadNumber }
                 fail
-            }
-
-            index: Int = 0
-            loop if index < self.calls.get_count() {
-                call: Profiling.SampledCall = self.calls.get(index)
-                index += 1
-
-                if call.file >= files.get_count() {
-                    error = ByteError { at = 0, problem = .BadNumber }
-                    fail
-                }
             }
         }
     }

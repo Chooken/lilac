@@ -446,6 +446,9 @@
   that is the beginning of what its holder is blamed for (`HeldLock`); what isn't known is nobody's. `enter_notes` and `leave_notes` stand around all
   that uses the tables, since the end of a recording waits for whoever is in there. `known_code.lilac` and `call_tree.lilac` are shared with the sampler: no lock is
   held there while the system is asked.
+- What is told live (`Profiling/live_writer.lilac`) names calls, files, names and threads, and the program makes new ones all the time. **Take what names something first and what it names after it, and
+  send them the other way round.** `Profile` takes nothing else: a number in a stream that names something is checked when it comes (`ProfileSections.checked_calls`), and `tests/profile`'s
+  `Living/named_first.lilac` puts wrong ones everywhere. Add new ones there.
 - A loaded library records with its program (`Profiling/host.lilac`): the program sets each library's own `recording` and
   `host_functions` (`tell_libraries`), and whatever writes a record there asks `host_functions` first.
 - Live (33.7; `Profiling/{live,live_writer,live_records,own_view}.lilac`, `Os/{served_pipe,helper_thread}.lilac`): two may watch, `OUTSIDE` and `INSIDE`, and each has its own `sent` in every `Block`, so whatever takes a full block out of the

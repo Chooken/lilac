@@ -1,4 +1,8 @@
 // A recording as whoever watches it gets it: a profile of version 2 (`docs/profile-format.md`), look after look.
+//
+// The program goes on meanwhile and has new calls, files, names and threads all the time. So whatever names
+// one of these is taken first, and those it names after it: they only grow, so all of them are there then. They are
+// sent the other way round, so nothing that arrives names what hasn't.
 
 using Standard
 using Standard.Bytes as Bytes
@@ -58,8 +62,7 @@ private {
             writer.end_section(SECTION_PROGRAM)
         }
 
-        /// Copies what is new. Names and calls come before the records that name them, though they are looked at
-        /// after those: they only grow.
+        /// Copies what is new. The records are taken first here, and are sent after `sections`.
         look: function (self, records: ref LiveRecords) state: CopyState {
             // Before the first look at a block, as in `Snapshot`.
             self.moment = Moment.now()
@@ -100,7 +103,11 @@ private {
         }
 
         private {
+            /// All that others may name, after they were taken and before they are written.
             write_news: function (self) nothing {
+                // Before the files, since each call is in one.
+                last_call: Int = known_calls()
+
                 if @atomic_load_acquire_32(ref name_count) != self.names {
                     self.names = write_names_after(ref self.body, self.names)
                     self.end_section(SECTION_NAMES)
@@ -124,8 +131,9 @@ private {
                     self.end_section(SECTION_FILES)
                 }
 
-                if known_calls() > self.calls {
-                    self.calls = write_calls_after(ref self.body, self.calls)
+                if last_call > self.calls {
+                    write_calls_between(ref self.body, self.calls, last_call)
+                    self.calls = last_call
                     self.end_section(SECTION_CALLS)
                 }
             }
@@ -177,11 +185,14 @@ private {
             /// Who allocates, and how much each thread worked.
             write_notes: function (self) nothing {
                 allocations: AllocationReport = take_allocations()
+                work: WorkReport = WorkReport.take()
+                self.write_news()
+
                 write_allocations(ref self.body, allocations)
                 self.end_section(SECTION_ALLOCATIONS)
                 write_thread_allocations(ref self.body, allocations)
                 self.end_section(SECTION_THREAD_ALLOCATIONS)
-                write_work(ref self.body, WorkReport.take())
+                write_work(ref self.body, work)
                 self.end_section(SECTION_WORK)
             }
 

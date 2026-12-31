@@ -43,7 +43,6 @@ LiveProfile: structure {
         read: Int
         /// How many of names, threads and calls, which are never given up.
         kept: Int
-        checked_calls: Int
 
         store: LiveStore
         logs: List[LiveLog]
@@ -69,7 +68,6 @@ LiveProfile: structure {
         rest = List[Byte].new()
         read = 0
         kept = 0
-        checked_calls = 0
         store = LiveStore.new(most_memory)
         logs = List[LiveLog].new()
         known_logs = Map[Uint64, Int].new()
@@ -84,7 +82,7 @@ LiveProfile: structure {
             self.take_in(bytes) else -> problem: ProfileError {
                 // What nobody has looked at yet could lead anywhere.
                 self.sections.calls.remove_range(
-                    Range.of(self.checked_calls, self.sections.calls.get_count())
+                    Range.of(self.sections.checked_calls, self.sections.calls.get_count())
                 )
                 self.problem = .Some(problem)
                 error = problem
@@ -120,10 +118,18 @@ LiveProfile: structure {
     memory: function (self: readonly LiveProfile) Optional[Profiling.MemoryReport] =>
         self.sections.memory
 
-    /// Who allocates, as it was about a second ago at most. The tracks of its threads are those of [timeline].
+    /// Who allocates, as it was about a second ago at most. Its calls and the tracks of its threads are those of
+    /// [timeline].
     allocations: function (self: readonly LiveProfile) allocations: Profiling.AllocationReport {
         allocations = self.sections.allocations
-        TimelineMaker.of(self.sections).find_tracks(ref allocations.threads)
+        maker: TimelineMaker = TimelineMaker.of(self.sections)
+        known: Int = maker.count_tracks()
+        maker.find_tracks(ref allocations.threads)
+
+        // What it adds for those that it doesn't know isn't in a timeline.
+        allocations.threads.for_each((thread) {
+            thread.track = if thread.track < known then thread.track else -1
+        })
     }
 
     /// How much each thread worked, as the system counts it, and like [allocations] otherwise.
@@ -131,7 +137,13 @@ LiveProfile: structure {
         work = self.sections.work
 
         if work.get_ref() -> found: ref Profiling.WorkReport {
-            TimelineMaker.of(self.sections).find_workers(ref found.threads)
+            maker: TimelineMaker = TimelineMaker.of(self.sections)
+            known: Int = maker.count_tracks()
+            maker.find_workers(ref found.threads)
+
+            found.threads.for_each((thread) {
+                thread.track = if thread.track < known then thread.track else -1
+            })
         }
     }
 
@@ -352,13 +364,31 @@ LiveProfile: structure {
                     self.end_look() else fail
                     self.is_over = true
                 }
+                12 => {
+                    self.sections.take_section(12, ref input, 0) else fail
+                    self.sections.check_new_calls()
+                }
                 13 => {
                     before: Optional[List[Profiling.CodeFile]] = self.sections.files
+                    count: Int = self.sections.count_files()
                     self.sections.take_section(13, ref input, 0) else fail
 
                     // Calls name them by their places.
-                    if self.count_files() < count_in(before) {
+                    if self.sections.count_files() < count {
                         self.sections.files = before
+                        error = ByteError { at = 0, problem = .BadNumber }
+                        fail
+                    }
+
+                    // In a file the calls come first.
+                    self.sections.check_new_calls()
+                }
+                15 => {
+                    before: Profiling.AllocationReport = self.sections.allocations
+                    self.sections.take_section(15, ref input, 0) else fail
+
+                    if not self.sections.has_calls_of(self.sections.allocations) {
+                        self.sections.allocations = before
                         error = ByteError { at = 0, problem = .BadNumber }
                         fail
                     }
@@ -440,7 +470,10 @@ LiveProfile: structure {
 
         /// All that came until now belongs together: it is counted.
         end_look: function (self) nothing else error: ByteError {
-            self.check_new_calls() else fail
+            if not self.sections.check_new_calls() {
+                error = ByteError { at = 0, problem = .BadNumber }
+                fail
+            }
 
             index: Int = 0
             loop if index < self.logs.get_count() {
@@ -500,30 +533,6 @@ LiveProfile: structure {
 
             block: ref LiveBlock = ref self.store.block(number)
             block.to = block.to.max(until)
-        }
-
-        /// Each is in one of the files that there are.
-        check_new_calls: function (self) nothing else error: ByteError {
-            file_count: Int = self.count_files()
-
-            loop if self.checked_calls < self.sections.calls.get_count() {
-                if self.sections.calls.get(self.checked_calls).file >= file_count {
-                    error = ByteError { at = 0, problem = .BadNumber }
-                    fail
-                }
-
-                self.checked_calls += 1
-            }
-        }
-
-        count_files: function (self: readonly LiveProfile) Int => count_in(self.sections.files)
-
-        count_in: function (files: readonly Optional[List[Profiling.CodeFile]]) count: Int {
-            count = 0
-
-            if files.read() -> known: readonly List[Profiling.CodeFile] {
-                count = known.get_count()
-            }
         }
 
         /// Whether a part may go on in the block, though nothing was written to it for long.

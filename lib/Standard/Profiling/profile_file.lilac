@@ -197,16 +197,15 @@ private {
     }
 
     write_calls: function (out: ref Bytes.ByteWriter) nothing {
-        write_calls_after(ref out, 0)
+        write_calls_between(ref out, 0, known_calls())
     }
 
-    /// Those with a number above `last`: the last one there is.
-    write_calls_after: function (out: ref Bytes.ByteWriter, last: Int) count: Int {
-        count = known_calls().max(last)
-        out.count(count - last)
+    /// Those with a number above `last`, up to `newest`.
+    write_calls_between: function (out: ref Bytes.ByteWriter, last: Int, newest: Int) nothing {
+        out.count(newest - last)
 
         number: Int = last + 1
-        loop if number <= count {
+        loop if number <= newest {
             call: KnownCall = call_at(@truncate(number as @bit_native))
             out.uint32(call.caller as Uint32)
             out.uint32(call.file as Uint32)

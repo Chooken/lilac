@@ -56,7 +56,7 @@ private {
             })
         }
 
-        /// The place of the call `index`, which may be -1.
+        /// The place of the call `index`, which may be -1 or one that came later than the timeline.
         find: function (self, index: Int) place: CallPlace {
             if self.known.read(index) -> known: readonly CallPlace {
                 place = known
@@ -75,6 +75,10 @@ private {
             nameless: String = ""
 
             call: Int = index
+
+            if index >= self.calls.get_count() {
+                return
+            }
 
             steps: Int = 0
             loop if call >= 0 and steps < MOST_CALLERS {

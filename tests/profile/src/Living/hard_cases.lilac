@@ -500,11 +500,55 @@ all_until: function (all: readonly List[Byte], end: Int) bytes: List[Byte] {
     bytes.add_view(all.view_range(Range.of(0, end)))
 }
 
-/// Asks for all there is, but the names, which other tests are about.
+/// Asks for all there is, but the names, which other tests are about. Whatever one thing says about another
+/// one is there.
 look_at_all: function (profile: ref LiveProfile) nothing {
     _tree: String = $"{profile.parts()}"
     window: Profiling.Timeline = profile.timeline(0, Int.MAX)
     _report: String = $"{window.report()}"
     half: Profiling.Timeline = profile.timeline(profile.length() / 2, profile.length())
     _last: String = $"{PartTree.of(half)}"
+    expect(names_what_is_there(profile, window))
+}
+
+/// Whether all calls, files and tracks that `profile` names are in its timeline.
+names_what_is_there: function (
+    profile: readonly LiveProfile,
+    timeline: readonly Profiling.Timeline
+) is_right: Bool {
+    is_right = true
+    calls: Int = timeline.calls.get_count()
+    tracks: Int = timeline.tracks.get_count()
+
+    timeline.calls.view().for_each((call) {
+        is_right = is_right and call.caller < calls and call.file < timeline.files.get_count()
+    })
+
+    timeline.samples.view().for_each((sample) {
+        is_right = is_right and sample.call < calls and sample.track < tracks
+    })
+
+    timeline.waits.view().for_each((wait) {
+        is_right = is_right and wait.call < calls and wait.track < tracks
+    })
+
+    timeline.wakes.view().for_each((wake) {
+        is_right = is_right and wake.call < calls and wake.track < tracks
+    })
+
+    allocations: Profiling.AllocationReport = profile.allocations()
+
+    allocations.sites.view().for_each((site) {
+        is_right = is_right and site.call < calls
+    })
+
+    allocations.threads.view().for_each((thread) {
+        is_right = is_right and thread.track < tracks
+    })
+
+    if profile.work().get() -> work: Profiling.WorkReport {
+        work.threads.view().for_each((thread) {
+            is_right = is_right and thread.track < tracks
+        })
+    }
 }

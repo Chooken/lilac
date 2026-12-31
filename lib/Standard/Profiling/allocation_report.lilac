@@ -216,7 +216,8 @@ AllocationReport: structure {
 AllocationSite: structure {
     /// The same in each report of a recording.
     number: Int
-    /// The index of the call in [Timeline.calls], -1 for unknown.
+    /// The index of the call in [Timeline.calls], -1 for unknown. New calls come all the time, so take the timeline
+    /// after the report.
     call: Int
     /// The type's name, "" for memory that no type was said of.
     type: String
@@ -316,7 +317,7 @@ AllocationSite: structure {
 
 /// What one thread took and gave back, in bytes.
 ThreadAllocations: structure {
-    /// The index of the thread in [Timeline.tracks].
+    /// The index of the thread in [Timeline.tracks], -1 for one that isn't there.
     track: Int
     taken_bytes: Int
     given_back_bytes: Int

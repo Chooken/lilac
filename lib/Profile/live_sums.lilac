@@ -98,6 +98,9 @@ private {
                         self.work.add(sample)
                         block.sample_count += 1
                     }
+                    // Who waited, and who ended a wait: a timeline looks for these later.
+                    12 => check_call(record, sections) else fail
+                    15 => check_call(record, sections) else fail
                     8 => {
                         // It tells its time by the system's clock, and can be long over.
                         began: Int =
@@ -182,6 +185,17 @@ private {
         }
 
         private {
+            /// That the call which `record` names is known.
+            check_call: function (
+                record: ProfileRecord,
+                sections: readonly ProfileSections
+            ) nothing else error: ByteError {
+                if record.name.to_int_wrapping() > sections.checked_calls {
+                    error = ByteError { at = 0, problem = .BadNumber }
+                    fail
+                }
+            }
+
             open: function (
                 self,
                 log: ref LiveLog,
@@ -245,7 +259,7 @@ private {
             ) found: Profiling.ThreadSample else error: ByteError {
                 index: Int = call.name.to_int_wrapping() - 1
                 length: Int = call.ticks.to_int_wrapping()
-                is_right: Bool = index < sections.calls.get_count() and length >= 0
+                is_right: Bool = index < sections.checked_calls and length >= 0
                     and length < LONGEST_SAMPLE
 
                 if not is_right or self.work.worked > Int.MAX / 4 {

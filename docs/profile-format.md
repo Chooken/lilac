@@ -160,7 +160,8 @@ reader of version 2 reads. It says again and again what is new:
 - **32 has the new records of one block**, in place of 5: the log (8 bytes), the block (8), the thread (4), how many records of this block came before (4), how many there are (4), and
   the records. A block's pieces come in order, and a log's next block after all of the one before. A record and those that belong to it are always in one piece.
 - **33 ends a look**: how many records were given up before they could be sent, in all until now (8 bytes), and 1 when nothing was left to send, else 0 (1 byte). The clock (2) stands right before
-  it. What came since the 33 before belongs together, and only then: a record can name a call that the same look says.
+  it. What came since the 33 before belongs together, and only then.
+- **Whatever is named was sent before**: a call's file, the calls and names of records, and the calls of 15. One that wasn't is damage.
 - **7 is the end**, when the program or its recording ended as it should.
 
 As in a file, leave out the records after the moment somebody looked, but keep them: they count once the next look is there.
