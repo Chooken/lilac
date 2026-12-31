@@ -3329,5 +3329,6 @@ The `dev` profile is lightly optimized (`Cargo.toml`), since the tests mostly wa
 every tool installed, and fails when a test prints a line starting with
 `skipping`, so print exactly that when a tool is missing. When it fails,
 `scripts/ci/report_failures.py` puts the failing tests and their output on the
-run's page, where no sign-in is needed. It also links
+run's page, where no sign-in is needed. `scripts/ci/run_tests.py` ends a test that runs for over 40
+minutes and names it as failed, with the programs it was waiting for. The workflow also links
 `examples/ios` for a device and starts it in the Simulator.

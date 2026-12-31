@@ -92,8 +92,8 @@ jobs:
 
       - name: cargo test
         run: |
-          set -o pipefail
-          cargo test --workspace --no-fail-fast -- --show-output 2>&1 | tee "$RUNNER_TEMP/test.log"
+          python scripts/ci/run_tests.py "$RUNNER_TEMP/test.log" \
+            cargo test --workspace --no-fail-fast -- --show-output
 
       # The log needs a sign-in to read, and what this writes doesn't.
       - name: Which tests failed
