@@ -686,6 +686,8 @@ and `tests/standard/src/Collections/for_each.lilac`.
   `current_name()` reads it, `ThreadOptions.with_name(name)` starts one named,
   and a panic there says `panic in thread "name": `. `ThreadOptions` has a new
   field, `name`. `Os.current_thread_id` keeps its answer in a `thread_local`.
+  A library's threads have their whole name in the program that loaded it too (`shared_names`,
+  `use_names`, `stop_using_names`, which `Runtime` calls): Linux keeps only 15 bytes of one.
 - **Why.** `docs/roadmap-done.md` 9.14.
 - **Tests.** `tests/standard`'s `Threads.thread_locals`;
   `tests/run/panic_in_named_thread`.

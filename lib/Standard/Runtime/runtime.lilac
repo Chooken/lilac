@@ -202,6 +202,7 @@ load: function (path: Format) library: Library else error: LoadError {
     }
     Heap.default_allocator = .Some(given.allocator)
     Io.use_streams(given.streams)
+    Threads.use_names(@address_to_ptr(given.names) as ref Threads.SharedNames)
     Profiling.use_recorder(given.recorder)
     connected = 0x1
 }
@@ -218,6 +219,7 @@ load: function (path: Format) library: Library else error: LoadError {
     }
     Io.stop_using_streams()
     Profiling.stop_using_recorder()
+    Threads.stop_using_names()
     // Through an address, since the compiler cannot see that no thread is
     // left: that was checked above.
     address: ref unknown = ref Heap.default_allocator as ref unknown
@@ -238,6 +240,8 @@ private {
         streams: Io.SharedStreams
         /// Where the program says that it records.
         recorder: Profiling.SharedRecorder
+        /// Where the program's `Threads.SharedNames` are.
+        names: @bit_native
     }
 
     /// This program's runtime. It is no `=>` function, whose value a type may
@@ -249,6 +253,7 @@ private {
             allocator = Heap.get_default_allocator()
             streams = Io.shared_streams()
             recorder = Profiling.shared_recorder()
+            names = @ptr_to_address(ref Threads.shared_names() as ref unknown)
         }
     }
 

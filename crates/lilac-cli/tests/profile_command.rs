@@ -510,7 +510,13 @@ main: function () nothing {
     let Some(said) = told_of("healthy", code) else {
         return;
     };
-    for unwanted in ["waited", "Who took memory", "leak"] {
+    // On a busy computer Linux says how long the threads waited for a core, which is not the program's doing.
+    for unwanted in [
+        "What the threads waited for",
+        "for a lock",
+        "Who took memory",
+        "leak",
+    ] {
         assert!(!said.contains(unwanted), "`{unwanted}` in\n{said}");
     }
 }

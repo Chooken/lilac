@@ -325,6 +325,40 @@ test "the thread that takes samples is the profiler's own" {
     expect(String.new($"{report}").contains("was the profiler's"))
 }
 
+/// Gets its name long after the sampler met it, and ends before the sampler asks for names again.
+NamedLate: structure {
+    number: Int
+
+    run: function (self) nothing {
+        began: Int = Profiling.now()
+        loop if Profiling.now() - began < 500000000 {}
+        set_name($"named late {self.number}")
+    }
+}
+
+test "a thread that is named right before it ends has its name in the timeline" {
+    if not Os.CAN_LOOK {
+        return
+    }
+
+    // The sampler asks every 16 looks, so about every 160 milliseconds.
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 100
+    recording: Profiling.Recording = Profiling.start_with(options)
+    track: Int = -1
+
+    // On a full computer the sampler may not have met it in that time.
+    tries: Int = 0
+    loop if tries < 20 and track < 0 {
+        Thread[NamedLate].start(NamedLate { number = tries }).join()
+        track = work_named(recording.work(), $"named late {tries}").track
+        tries += 1
+    }
+
+    expect_with(track >= 0, $"{recording.work()}")
+    expect_equal(recording.timeline().tracks.get(track).name, $"named late {tries - 1}")
+}
+
 /// Ends in the middle of what it does.
 Failing: structure {
     run: function (self) nothing {

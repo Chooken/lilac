@@ -168,13 +168,18 @@ private {
         name: Threads.ThreadName = name_of_this_thread()
         number: @bit32 = if state.recording == current_recording() then state.number else 0x0
 
-        // It wrote nothing itself, but may have samples.
+        // It wrote nothing itself, but may have samples. Who takes those asks for names only now and then,
+        // and can't once the thread has ended.
         if number == 0x0 and is_sampling() {
             recorder_lock.lock_briefly()
             known: @bit_native = find_known(id)
 
             if known != 0x0 {
                 number = thread_at(known).number
+
+                if not name.is_empty() and thread_at(known).name != name {
+                    rename_thread(number, name)
+                }
             }
 
             recorder_lock.unlock()

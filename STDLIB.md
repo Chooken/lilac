@@ -278,6 +278,9 @@ A job is a structure with a `run: function (self) nothing`.
 | `ThreadOptions` | a stack size and a name |
 | `ThreadName`, `ThreadId` | which thread this is |
 
+`SharedNames`, `use_names` and `stop_using_names` are how a loaded library tells its program what a
+thread is called: a program never needs them.
+
 The compiler checks that a job may cross to another thread (`E100`), that what
 it borrows is left alone meanwhile (`E101`), and that a global it uses doesn't
 change (`E103`).
