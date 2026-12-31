@@ -57,6 +57,8 @@ CI is what shows it working.
 - A step that claims a speed-up is measured before and after
   (`lilac check --timings`, release compiler, `Standard` mounted).
 - The compiler names no library type, function or convention.
+- `Standard` is friendly, safe and quick for most work, and forces nobody to do things its way. The
+  layer below stays public (`Standard.Os`, `Process.arguments()`), and the docs show the good way first.
 - No new warnings. Optional advice is a faded editor hint.
 - A plan never picks an error number. The step that adds the error takes
   the next free one in `lilac_error::codes`.
