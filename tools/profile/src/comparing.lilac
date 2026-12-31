@@ -106,7 +106,7 @@ private {
             tell_time("slowest frame of 100", slow)
         }
 
-        if changes.middle_frame.is_none() and options.length == 0 {
+        if changes.middle_frame.is_none() and options.seconds.milliseconds == 0 {
             tell_time("from beginning to end", changes.length)
         }
 

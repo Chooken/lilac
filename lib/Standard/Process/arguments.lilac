@@ -8,6 +8,9 @@ using Standard.Os as Os
 /// The arguments the program was started with, in order, without the
 /// program's own name: `seek to poem.txt` gives `to` and `poem.txt`. Bytes
 /// that are not valid UTF-8 become `U+FFFD`.
+///
+/// This is the raw text. `CommandLine.read` makes a structure of it, with numbers checked, a help
+/// and errors that say what was meant.
 arguments: function () result: List[String] {
     result = all_arguments()
 

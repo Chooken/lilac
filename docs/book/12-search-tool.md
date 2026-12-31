@@ -53,67 +53,53 @@ To an admiring bog!
 to the world outside. We'll put everything else in a namespace, `Search`, in the
 folder `src/Search`:
 
-- `config.lilac`: a `Config` structure holding what the user asked for,
-  and the code that reads it from the arguments.
+- `config.lilac`: a `Config` structure, which says what the user can ask for.
 - `search.lilac`: `run`, which reads the file and prints the matches, and
   `search`, which finds the matching lines. `search` doesn't print or read
   anything, so it's easy to test.
 
 ## Reading the arguments
 
-`Process.arguments()` gives a program its arguments as a `List[String]`,
-without the program's own name. Instead of calling it from `Config`, we let
-`Config` take any list, so a test can pass one of its own.
-
-`src/Search/config.lilac`:
+A structure says which options the program has, and `CommandLine.read` fills it from
+the arguments. `src/Search/config.lilac`:
 
 ```lilac
 using Standard.Collections
+using Standard.CommandLine as CommandLine
 using Standard.Testing
 
+/// Finds the lines of a file that contain some text.
 Config: structure {
+    /// What to look for.
     query: String
+    /// The file to look in.
     path: String
+    /// Finds `Frog` for `frog` too.
     ignore_case: Bool
 
-    from_arguments: function (arguments: readonly List[String]) config: Config else nothing {
-        config = Config { query = "", path = "", ignore_case = false }
-        words: List[String] = List[String].new()
-        view: MemoryView[String] = arguments.view()
-        loop if view.next() -> argument: readonly String {
-            if argument == "--ignore-case" {
-                config.ignore_case = true
-            } else {
-                words.add(argument)
-            }
-        }
-        if words.get_count() != 2 {
-            fail
-        }
-        config.query = words.get(0)
-        config.path = words.get(1)
-    }
+    UNNAMED: String => "query, path"
+    LETTERS: String => "i -> ignore_case"
 }
 ```
 
-`--ignore-case` may come anywhere, so each argument is either that or one
-of the words. There must be exactly two: what to look for and where. With
-any other number there's nothing sensible to do, so `from_arguments` fails,
-with no failure outs: `else nothing`.
+- **Each field is an option.** `ignore_case` is `--ignore-case`, and since it is a `Bool`, it is
+  there or not.
+- **`UNNAMED`** lists the fields that are given without a name, in order. So it's `seek frog poem.txt`,
+  not `seek --query=frog --path=poem.txt`.
+- **`LETTERS`** gives an option a short name: `-i`.
+- **The `///` comments are the help.** You write them anyway, and `seek --help` shows them.
 
-Grouping the three settings in one structure means the rest of the program
+Grouping the three settings in one structure also means the rest of the program
 passes around one `Config` instead of three loose values, and adding a
 fourth setting later changes one type, not every function.
 
-Two tests, in the same file:
+`CommandLine.read` ends the program when something is wrong. A test wants to know what
+came of it instead, so it calls `CommandLine.parse`, which takes any list and can fail. Two tests, in the same file:
 
 ```lilac
 test "the words are the query and the path" {
-    arguments: List[String] = List[String].new()
-    arguments.add("frog")
-    arguments.add("--ignore-case")
-    arguments.add("poem.txt")
-    config: Config = Config.from_arguments(arguments) else {
+    arguments: List[String] = List[String] { "frog", "--ignore-case", "poem.txt" }
+    config: Config = CommandLine.parse[Config](arguments) else -> _error: CommandLine.CommandLineError {
         @panic("two words are enough")
     }
     expect_text($"{config.query}", "frog")
@@ -122,10 +108,11 @@ test "the words are the query and the path" {
 }
 
 test "a missing path fails" {
-    arguments: List[String] = List[String].new()
-    arguments.add("frog")
-    if Config.from_arguments(arguments) {
+    arguments: List[String] = List[String] { "frog" }
+    if CommandLine.parse[Config](arguments) -> _config: Config {
         @panic("there is no path")
+    } else -> error: CommandLine.CommandLineError {
+        expect_text($"{error.text}", "`<path>` is missing.")
     }
 }
 ```
@@ -217,14 +204,12 @@ It doesn't decide what to tell the user; that's `main`'s job.
 `src/main.lilac`:
 
 ```lilac,ignore
+using Standard.CommandLine as CommandLine
 using Standard.Process as Process
 using Search
 
 main: function () nothing {
-    config: Config = Config.from_arguments(Process.arguments()) else {
-        print_error_line("usage: seek <text> <file> [--ignore-case]")
-        Process.exit(1)
-    }
+    config: Config = CommandLine.read[Config]()
     run(config) else -> why: Error {
         print_error_line($"couldn't read {config.path}: {why}")
         Process.exit(1)
@@ -232,9 +217,10 @@ main: function () nothing {
 }
 ```
 
-When something goes wrong, `main` prints a message to the error output
+When the file can't be read, `main` prints a message to the error output
 and exits with code 1, the convention for "this didn't work".
-`Process.exit` never comes back, so the guards need no `return`.
+`Process.exit` never comes back, so the guard needs no `return`.
+`CommandLine.read` doesn't come back either when the arguments are wrong: it says why, and exits with code 2.
 
 ```text
 $ lilac run -q -- frog poem.txt
@@ -243,14 +229,148 @@ How public, like a frog
 $ lilac run -q -- frog nope.txt
 couldn't read nope.txt: not found
 
-$ lilac run -q
-usage: seek <text> <file> [--ignore-case]
+$ lilac run -q -- frog poem.txt --ignore-csae
+error: there is no option `--ignore-csae`. Did you mean `--ignore-case`?
+`seek --help` says what there is.
+
+$ lilac run -q -- --help
+Finds the lines of a file that contain some text.
+
+Usage: seek [options] <query> <path>
+
+  <query>             What to look for.
+  <path>              The file to look in.
+
+Options:
+  -i, --ignore-case   Finds `Frog` for `frog` too.
+  -h, --help          Shows this.
 ```
 
 Arguments are split at spaces; quotes keep one together:
 `lilac run -- "How dreary" poem.txt`. What comes after `--` goes to the
 program, and `-q` leaves out the lines about the build. Someone with the
 built program, `build/debug/seek`, writes `seek frog poem.txt`.
+
+## More about options
+
+A field can be more than text or a `Bool`. A number is checked, and what an `Optional` or a
+`List` doesn't get is no mistake. An `either` is one of its names. `DEFAULT` says what is left out:
+
+```lilac
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Io
+
+Quality: either {
+    Low
+    High
+}
+
+/// Makes pictures smaller.
+Options: structure {
+    /// The pictures to make smaller.
+    pictures: List[String]
+    /// How wide they are at most, in pixels.
+    width: Int
+    /// How good they look.
+    quality: Quality
+    /// The folder they go to. Beside the old ones when it is left out.
+    output: Optional[String]
+
+    DEFAULT: Options => Options {
+        pictures = List[String].new()
+        width = 800
+        quality = .High
+        output = .None
+    }
+
+    UNNAMED: String => "pictures"
+    LETTERS: String => "w -> width, o -> output"
+}
+
+try: function (arguments: readonly List[String]) nothing {
+    options: Options = CommandLine.parse[Options](arguments) else -> error: CommandLine.CommandLineError {
+        print_line($"{error}")
+        return
+    }
+
+    print_line($"{options.pictures} at most {options.width} wide")
+}
+
+main: function () nothing {
+    try(List[String] { "cat.png", "-w300", "dog.png" })
+    try(List[String] { "cat.png", "--width", "wide" })
+    try(List[String] { "cat.png", "--quality=hihg" })
+    try(List[String] { "--", "-cat.png" })
+}
+```
+
+```text
+[cat.png, dog.png] at most 300 wide
+`--width` is wrong: `wide` is no whole number.
+`--quality` is wrong: `hihg` is none of `low`, `high`. Did you mean `high`?
+[-cat.png] at most 800 wide
+```
+
+After `--` nothing is an option, so a file may be called `-cat.png`.
+
+A tool with several things to do, as `lilac` has `build` and `run`, has a **command** for each. That is
+an `either` too, with the options of each command in its variant, and `match` says what to do:
+
+```lilac
+using Standard
+using Standard.Collections
+using Standard.CommandLine as CommandLine
+using Standard.Io
+
+/// Looks after your poems.
+Command: either {
+    /// Adds a poem.
+    Add: AddOptions
+    /// Lists them all.
+    List
+}
+
+AddOptions: structure {
+    name: String
+    /// Where in the list it goes.
+    place: Optional[Int]
+
+    UNNAMED: String => "name"
+}
+
+main: function () nothing {
+    arguments: List[String] = List[String] { "add", "frog", "--place=2" }
+
+    command: Command = CommandLine.parse[Command](arguments) else -> error: CommandLine.CommandLineError {
+        print_line($"{error}")
+        return
+    }
+
+    match command {
+        .Add -> options: AddOptions => print_line($"adding {options.name}, {options.place}")
+        .List => print_line("listing")
+    }
+
+    print($"{CommandLine.help[Command]("poems", 80)}")
+}
+```
+
+```text
+adding frog, Some(2)
+Looks after your poems.
+
+Usage: poems <command> [options]
+
+Commands:
+  add    Adds a poem.
+  list   Lists them all.
+
+`poems <command> --help` shows the options of one.
+```
+
+Don't make a password an option: everybody on the computer can see what a program was started with.
 
 ## Ignoring case
 

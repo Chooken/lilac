@@ -1,10 +1,13 @@
 // The half of `lilac profile` that runs the program: `lilac` built it.
 
+using Standard.CommandLine as CommandLine
 using Standard.Process as Process
 using Profile
 
 main: function () nothing {
-    options: Options = Options.of_command_line() else -> problem: String {
+    options: Options = CommandLine.read[Options]()
+
+    options.check() else -> problem: String {
         stop_with(problem)
     }
 
@@ -42,7 +45,7 @@ private {
         options: readonly Options,
         place: readonly String
     ) run: Run else problem: String {
-        if options.is_live {
+        if options.live {
             run = run_live(options, place) else fail
         } else {
             run = Run.of(options.program, options, place, false) else fail

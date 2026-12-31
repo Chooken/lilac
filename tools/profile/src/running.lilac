@@ -71,10 +71,10 @@ Run: structure {
         folder: String = running_folder(options)
         prepare(options.folder, folder, left_profile(options)) else fail
 
-        command = Command.new(program, options.arguments)
+        command = Command.new(program, options.arguments.arguments)
         command.set_variable("LILAC_PROFILE", folder)
-        command.set_variable("LILAC_PROFILE_AFTER", $"{options.after}")
-        command.set_variable("LILAC_PROFILE_LENGTH", $"{options.length}")
+        command.set_variable("LILAC_PROFILE_AFTER", $"{options.after.milliseconds}")
+        command.set_variable("LILAC_PROFILE_LENGTH", $"{options.seconds.milliseconds}")
     }
 
     /// What `program` left when it ended with `code`.

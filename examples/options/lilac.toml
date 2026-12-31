@@ -1,0 +1,9 @@
+# The options and commands of a program (docs/command-line-plan.md): `lilac run -- --help`.
+
+[project]
+name = "poems"
+root = "src"
+usings = ["Standard", "Standard.Io", "Standard.Collections"]
+
+[libraries]
+Standard = "../../lib/Standard"

@@ -235,7 +235,7 @@ fn watch(program: &str, for_tool: &[String]) -> ExitCode {
         return ExitCode::from(1);
     }
     let mut wanted = for_tool.to_vec();
-    wanted.push(format!("--live={program}"));
+    wanted.push(format!("--watched={program}"));
     wanted.push(format!("--folder={}", folder.display()));
     wanted.push(format!("--source={}", here.display()));
     start(&tool, &wanted, fail)

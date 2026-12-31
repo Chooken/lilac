@@ -1,0 +1,124 @@
+// A tool that keeps poems in a folder: `lilac run -- add frog.txt --by "Emily Dickinson"`. Try
+// `--help`, `add --help`, and a mistake.
+
+using Standard.CommandLine as CommandLine
+using Standard.Process as Process
+
+/// Keeps poems in a folder.
+Command: either {
+    /// Writes a new poem.
+    Add: AddOptions
+    /// Says which poems there are.
+    List: ListOptions
+    /// Starts another program with one of them.
+    Open: OpenOptions
+}
+
+AddOptions: structure {
+    /// The file it goes to.
+    file: String
+    /// Its lines, each with a `--line` of its own.
+    line: List[String]
+    /// Who wrote it.
+    by: Optional[String]
+    /// The folder of the poems.
+    folder: String
+
+    DEFAULT: AddOptions => AddOptions {
+        file = "poem.txt"
+        line = List[String].new()
+        by = .None
+        folder = "poems"
+    }
+
+    UNNAMED: String => "file"
+    LETTERS: String => "l -> line, f -> folder"
+}
+
+ListOptions: structure {
+    /// The folder of the poems.
+    folder: String
+    /// How they are sorted.
+    order: Order
+    /// How many are shown, 0 for all.
+    most: Int
+
+    DEFAULT: ListOptions => ListOptions { folder = "poems", order = .Name, most = 0 }
+
+    LETTERS: String => "f -> folder"
+}
+
+Order: either {
+    Name
+    Backwards
+}
+
+OpenOptions: structure {
+    /// The program, such as `notepad`.
+    program: String
+    /// The poem's file.
+    file: String
+    /// What else the program is told.
+    arguments: CommandLine.Rest
+
+    UNNAMED: String => "program, file"
+}
+
+main: function () nothing {
+    command: Command = CommandLine.read[Command]()
+
+    match command {
+        .Add -> options: AddOptions => add(options) else -> error: Error {
+            stop_with($"the poem can't be written: {error}")
+        }
+        .List -> options: ListOptions => list(options) else -> error: Error {
+            stop_with($"`{options.folder}` can't be read: {error}")
+        }
+        .Open -> options: OpenOptions => open(options)
+    }
+}
+
+private {
+    add: function (options: readonly AddOptions) nothing else error: Error {
+        text: String = String.join(options.line, "\n")
+
+        if options.by.read() -> author: readonly String {
+            text.add($"\n\n{author}")
+        }
+
+        create_folder(options.folder) else fail
+        write_file($"{options.folder}/{options.file}", $"{text}\n") else fail
+        print_line($"{options.file} is there now")
+    }
+
+    list: function (options: readonly ListOptions) nothing else error: Error {
+        entries: List[FolderEntry] = list_folder(options.folder) else fail
+
+        if options.order == .Backwards {
+            entries.reverse()
+        }
+
+        shown: Int = 0
+        loop if shown < entries.get_count() and (options.most == 0 or shown < options.most) {
+            print_line(entries.get(shown).name)
+            shown += 1
+        }
+    }
+
+    open: function (options: readonly OpenOptions) nothing {
+        arguments: List[String] = options.arguments.arguments
+        arguments.insert(0, options.file)
+
+        command: Process.Command = Process.Command.new(options.program, arguments)
+        result: Process.ProgramResult = command.run() else -> error: Process.CommandError {
+            stop_with($"{error}")
+        }
+
+        Process.exit(result.code)
+    }
+
+    stop_with: function (why: String) never {
+        print_error_line($"error: {why}")
+        Process.exit(1)
+    }
+}

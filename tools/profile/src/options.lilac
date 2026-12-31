@@ -1,8 +1,9 @@
 // What `lilac profile` tells this program.
 
-using Standard.Process
+using Standard.CommandLine as CommandLine
 
-/// What to run, and how.
+/// Runs a program that `lilac profile` built, and says where its time went. `lilac profile` starts
+/// it.
 Options: structure {
     /// The program, which `lilac profile` built to record itself.
     program: String
@@ -12,55 +13,41 @@ Options: structure {
     folder: String
     /// The folder of the program's own code.
     source: String
-    /// What the program is told.
-    arguments: List[String]
     /// How many times each of two programs runs.
     runs: Int
-    /// How many milliseconds of the program are wanted, 0 for all, and after how many of them.
-    length: Int
-    after: Int
-    /// Whether it is shown while it runs.
-    is_live: Bool
+    /// How many seconds of the program are wanted, 0 for all.
+    seconds: Seconds
+    /// After how many seconds they begin.
+    after: Seconds
+    /// Shows it while it runs.
+    live: Bool
     /// Which program that runs already is to be shown: the number of its process, or its name.
     watched: Optional[String]
+    /// What the program is told.
+    arguments: CommandLine.Rest
 
-    /// Those of the command line. `lilac` has looked at them already.
-    of_command_line: function () options: Options else problem: String {
-        options = Options {
-            program = ""
-            before = .None
-            folder = ""
-            source = ""
-            arguments = List[String].new()
-            runs = 10
-            length = 0
-            after = 0
-            is_live = false
-            watched = .None
-        }
+    DEFAULT: Options => Options {
+        program = ""
+        before = .None
+        folder = ""
+        source = ""
+        runs = 10
+        seconds = Seconds { milliseconds = 0 }
+        after = Seconds { milliseconds = 0 }
+        live = false
+        watched = .None
+        arguments = CommandLine.Rest { arguments = List[String].new() }
+    }
 
-        all: List[String] = arguments()
-
-        index: Int = 0
-        loop if index < all.get_count() {
-            argument: String = all.get(index)
-            index += 1
-
-            if argument == "--" {
-                options.arguments.add_view(all.view_range(Range.of(index, all.get_count())))
-                break
-            }
-
-            options.take(argument) else fail
-        }
-
-        if options.program.is_empty() and options.watched.is_none() or options.folder.is_empty() {
+    /// Fails with what is wrong when two of them don't go together.
+    check: function (self: readonly Options) nothing else problem: String {
+        if self.program.is_empty() and self.watched.is_none() or self.folder.is_empty() {
             problem = "it is `lilac profile` that starts this program"
             fail
         }
 
-        if options.runs < FEWEST_RUNS and options.before.is_some() {
-            problem = $"`--runs={options.runs}` is too few to tell a change from chance: {FEWEST_RUNS} at least"
+        if self.runs < FEWEST_RUNS and self.before.is_some() {
+            problem = $"`--runs={self.runs}` is too few to tell a change from chance: {FEWEST_RUNS} at least"
             fail
         }
     }
@@ -72,36 +59,32 @@ Options: structure {
         name.remove_suffix("-new")
         name.remove_suffix("-profile")
     }
+}
 
-    private {
-        take: function (self, argument: String) nothing else problem: String {
-            value: String = argument
+/// A length of time, typed in seconds: `2.5`.
+Seconds: structure {
+    milliseconds: Int
 
-            if value.remove_prefix("--program=") {
-                self.program = value
-            } else if value.remove_prefix("--before=") {
-                self.before = .Some(value)
-            } else if value.remove_prefix("--folder=") {
-                self.folder = value
-            } else if value.remove_prefix("--source=") {
-                self.source = value
-            } else if argument == "--live" {
-                self.is_live = true
-            } else if value.remove_prefix("--live=") {
-                self.watched = .Some(value)
-            } else if value.remove_prefix("--runs=") {
-                self.runs = Int.parse(value) else {
-                    problem = $"`{argument}` is no number of runs"
-                    fail
-                }
-            } else if value.remove_prefix("--seconds=") {
-                self.length = milliseconds(argument, value) else fail
-            } else if value.remove_prefix("--after=") {
-                self.after = milliseconds(argument, value) else fail
-            } else {
-                problem = $"`{argument}` means nothing here"
-                fail
-            }
+    /// For [CommandLine.read].
+    parse: function (text: readonly String) value: Seconds else why: String {
+        why = "that is no number of seconds"
+
+        seconds: Float = Float.parse(text) else {
+            fail
+        }
+
+        milliseconds: Int = (seconds * 1000.0).to_int() else {
+            why = "that is too long"
+            fail
+        }
+
+        value = Seconds { milliseconds = milliseconds }
+    }
+
+    /// `2.5`, or nothing for none.
+    @format: function (self: readonly Seconds, out: ref Formatter) nothing {
+        if self.milliseconds != 0 {
+            out.write($"{self.milliseconds.to_float64_rounded() / 1000.0}")
         }
     }
 }
@@ -109,19 +92,4 @@ Options: structure {
 private {
     /// With fewer nothing is ever sure ([Change]).
     FEWEST_RUNS: Int => 6
-
-    milliseconds: function (
-        argument: readonly String,
-        text: readonly String
-    ) milliseconds: Int else problem: String {
-        seconds: Float = Float.parse(text) else {
-            problem = $"`{argument}` is no number of seconds"
-            fail
-        }
-
-        milliseconds = (seconds * 1000.0).to_int() else {
-            problem = $"`{argument}` is too long"
-            fail
-        }
-    }
 }

@@ -3930,6 +3930,18 @@ in the end was far from the mistake. [Its plan](nan-checks-plan.md) has the rese
 
 ---
 
+## Stage 35: Libraries people look for first
+
+### 35.1 Command line options
+
+`CommandLine.read[Options]()` fills a structure from what the program was told; an `either` of structures is a program with commands
+(`docs/command-line-plan.md`: how it looks, each decision, what it costs).
+
+- **The compiler** got `@type_doc`, `@field_doc` and `@variant_doc`, so that the help is what the `///` comments say. A comment is now part of a program that reads
+  one, which `lilac build --watch` didn't know. A condition that compares `@variant_count(T)` rules out code for the other kind of type.
+- **`tools/profile`** reads its options with it, and the book's search tool does.
+- **Not reached:** 38 KiB, which was the goal for what it adds to a program. It is 60 KiB in Release-Small and 78 in Release.
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

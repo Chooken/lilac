@@ -228,6 +228,7 @@ fn the_program_is_the_same() {
         "examples/terminal/canvas",
         "examples/assets",
         "examples/bare",
+        "examples/options",
     ];
     support::parallel(&programs, |program| {
         let name = program.replace(['/', '.'], "-");

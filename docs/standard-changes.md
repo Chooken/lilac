@@ -6,6 +6,17 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## `Standard.CommandLine`: the options of a program (35.1)
+
+- **What.** `CommandLine.read[Options]()` fills a structure from the program's arguments. A `Bool`, a number, a text, an `Optional`, a `List` and an
+  `either` need nothing more, and any other type a function `parse`. An `either` of structures is a program with commands. The help is
+  what the `///` comments say. `parse` is for tests, and `Rest` for what belongs to another program.
+- **Why.** Each program read its arguments with a loop of its own, with no help and a different idea of what is wrong.
+- **Beside it.** `Optional`, `List`, `String` and `Bool` have two functions more, `option_shape` and `from_option`.
+- **In the compiler.** `@type_doc`, `@field_doc` and `@variant_doc` give a program its own comments, and a condition that compares
+  `@variant_count(T)` rules out code as `@sees_all_fields(T)` does.
+- **Tests.** `tests/standard`'s `CommandLine`, `tests/run/command_line_*`.
+
 ## A panic's first line is written at once
 
 - **What.** `panic: `, the message and the line's end go to standard error in one write, up to what a pipe takes whole (4,096 bytes, 512 on macOS), and

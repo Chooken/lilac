@@ -89,7 +89,7 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
     stopped: Optional[Int] = .None
 
     loop {
-        if stopped.is_none() and (was_stopped() or is_past(began, options.length)) {
+        if stopped.is_none() and (was_stopped() or is_past(began, options.seconds.milliseconds)) {
             stopped = .Some(Profiling.now())
         }
 

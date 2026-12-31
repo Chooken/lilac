@@ -304,9 +304,17 @@ change (`E103`).
 
 In Debug, a program whose threads all wait on each other panics.
 
+## `Standard.CommandLine`
+
+- `CommandLine.read[T]()` gives what the program was told, as a structure whose fields are the options, or an `either` whose
+  variants are commands. It has a help, made of the `///` comments, and says what is wrong.
+- `parse[T](arguments)` fails with a `CommandLineError` instead of ending the program, and `help[T](program, columns)` is the text of `--help`.
+- `Rest` is a field for what stands after `--`. A type of your own is an option with a function `parse`, or with `option_shape` and
+  `from_option`, for which there are `OptionShape`, `OptionCount`, `shape_of`, `shape_of_each` and `value_of`.
+
 ## `Standard.Process`, `Standard.Random`, `Standard.Debug`
 
-- `Process.arguments()`, `program_name()`, `exit(code)`, `environment_variable(name)`.
+- `Process.arguments()` (the raw text: [`Standard.CommandLine`](#standardcommandline) reads options), `program_name()`, `exit(code)`, `environment_variable(name)`.
 - `Process.Command` starts another program, with its `ProgramInput`, `ProgramOutput` and `ProgramErrors`. `run` and
   `capture` give a `ProgramResult`, and `start` a `ChildProcess`. A `CommandError` has the `CommandProblem`.
   `find_program(name)` says where one is.
