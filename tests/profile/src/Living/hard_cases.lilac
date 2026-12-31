@@ -187,6 +187,14 @@ test "one thread that notes much more than can be sent doesn't keep the samples 
     // It has a log of its own meanwhile, and the samples are in another one.
     outer: Profiling.Part = Profiling.measure("outer")
     work_for(100)
+
+    // On a full computer the one that takes samples waits for its first turn like everybody.
+    tries: Int = 0
+    loop if tries < 100 and not has_work(recording.timeline()) {
+        work_for(20)
+        tries += 1
+    }
+
     measure_many(200000)
 
     view: Profiling.OwnView = Profiling.OwnView.open() else {
@@ -208,6 +216,16 @@ test "one thread that notes much more than can be sent doesn't keep the samples 
     expect_equal(count_of(profile, "small"), 200000)
     outer.end()
     expect_equal(recording.report().recorder.lost, 0)
+}
+
+has_work: function (timeline: readonly Profiling.Timeline) has: Bool {
+    has = false
+
+    timeline.samples.view().for_each((sample) {
+        if sample.length > 0 {
+            has = true
+        }
+    })
 }
 
 take_own: function (view: ref Profiling.OwnView, profile: ref LiveProfile) nothing {

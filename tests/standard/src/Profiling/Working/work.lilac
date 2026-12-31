@@ -13,9 +13,16 @@ Busy: structure {
     name: String
     millis: Int
     elapsed: Int
+    /// Whether it asks for a core before others, on Windows and macOS.
+    goes_first: Bool
 
     run: function (self) nothing {
         set_name($"{self.name}")
+
+        if self.goes_first {
+            Os.hurry_this_thread()
+        }
+
         began: Int = Profiling.now()
 
         loop if self.elapsed < self.millis * 1000000 {
@@ -25,7 +32,7 @@ Busy: structure {
 }
 
 busy: function (name: String, millis: Int) Busy =>
-    Busy { name = name, millis = millis, elapsed = 0 }
+    Busy { name = name, millis = millis, elapsed = 0, goes_first = false }
 
 work_named: function (
     report: readonly Profiling.WorkReport,
@@ -69,7 +76,10 @@ test "a thread that works has a core for as long as it worked, also when it is o
     loop if tries < 50 and not is_right {
         name: String = $"busy {tries}"
         millis: Int = if tries % 2 == 0 then 30 else 6
-        thread: Thread[Busy] = Thread[Busy].start(busy(name, millis))
+        job: Busy = busy(name, millis)
+        job.goes_first = true
+
+        thread: Thread[Busy] = Thread[Busy].start(job)
         elapsed: Int = thread.join().elapsed
         report: Profiling.WorkReport = recording.work()
         work: Profiling.ThreadWork = work_named(report, name)
