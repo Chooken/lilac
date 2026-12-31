@@ -211,7 +211,7 @@ impl Project {
 
     /// `lilac profile`, apart from the terminal and the group of these tests, which
     /// Ctrl+C would end too.
-    fn profile_apart(&self, args: &[&str]) -> Option<Output> {
+    fn profile_apart(&self, args: &[&str]) -> Output {
         let mut command = self.command();
         #[cfg(windows)]
         {
@@ -258,13 +258,9 @@ impl Project {
                 }
             }
             command = perl;
-            if Command::new("perl").arg("-v").output().is_err() {
-                eprintln!("skipping: no perl");
-                return None;
-            }
         }
         let out = command.arg("profile").args(args).output();
-        Some(out.expect("runs lilac"))
+        out.expect("runs lilac, by Perl where that is needed")
     }
 
     fn has_profile(&self) -> bool {
@@ -599,9 +595,7 @@ fn ctrl_c_ends_the_program_and_keeps_its_profile() {
     let Some(project) = Project::new("interrupted", ENDLESS) else {
         return;
     };
-    let Some(out) = project.profile_apart(&["-q", "--", "press"]) else {
-        return;
-    };
+    let out = project.profile_apart(&["-q", "--", "press"]);
     let said = text(&out);
     assert!(out.status.success(), "{:?}\n{said}", out.status);
     assert!(!said.contains("ended with code"), "{said}");
@@ -636,9 +630,7 @@ fn ctrl_c_between_two_programs_starts_no_other() {
     };
     let out = project.profile(&["-q"], &[]);
     assert!(out.status.success(), "{}", text(&out));
-    let Some(out) = project.profile_apart(&["-q", "--compare", "--", "press"]) else {
-        return;
-    };
+    let out = project.profile_apart(&["-q", "--compare", "--", "press"]);
     let said = text(&out);
     assert!(project.dir.join("pressed").is_dir(), "{said}");
     assert!(!out.status.success(), "{said}");
