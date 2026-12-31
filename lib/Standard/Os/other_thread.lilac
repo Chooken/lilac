@@ -406,6 +406,18 @@ hurry_this_thread: function () nothing {
     }
 }
 
+/// The same for a thread that was just started, so that it doesn't queue up for its first turn: with every
+/// processor busy that can take a second. Only Windows lets one thread say it for another, and the thread says it
+/// for itself too.
+hurry_new_thread: function (thread: readonly Thread) nothing {
+    match PLATFORM {
+        .Windows => {
+            // `THREAD_PRIORITY_HIGHEST`.
+            Windows.SetThreadPriority(@address_to_ptr(thread.value), 0x2)
+        }
+    }
+}
+
 private {
     /// Nanoseconds since then.
     nanos_since: function (moment: @bit64) nanos: Int {

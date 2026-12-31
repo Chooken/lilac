@@ -1,0 +1,85 @@
+// Twice as many threads as processors, and a recording begins. Whoever looks at the threads is a new one, which may
+// queue up behind all of them for its first turn: on Windows that took up to a second. What the program did
+// meanwhile was in no sample. So the first look has to come right after the recording's beginning is over.
+// `sampling.rs` runs it.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads
+
+TURNS: Int => 15
+
+/// In nanoseconds. A turn of one of the busy threads is longer.
+MOST: Int => 10000000
+
+is_over: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+/// What the loop works on, so that it can't be left out.
+value: thread_local Float = 1.5
+
+Worker: structure {
+    run: function (self) nothing {
+        loop if not is_over.get() {
+            index: Int = 0
+            loop if index < 100000 {
+                value = value * 0.9999999 + 0.5
+                index += 1
+            }
+        }
+    }
+}
+
+main: function () nothing {
+    group: ThreadGroup[Worker] = ThreadGroup[Worker].new()
+
+    number: Int = 0
+    loop if number < available_parallelism() * 2 {
+        group.start(Worker {})
+        number += 1
+    }
+
+    // Until all of them are busy.
+    sleep(300)
+    delays: List[Int] = List[Int].new()
+
+    turn: Int = 0
+    loop if turn < TURNS {
+        delays.add(first_look())
+        turn += 1
+    }
+
+    is_over.set(true)
+    group.join()
+    delays.sort()
+    middle: Int = delays.get(TURNS / 2)
+    print_line(
+        $"the first look came after {middle / 1000} us, and after {delays.get(TURNS - 1) / 1000} at the latest"
+    )
+
+    if middle > MOST {
+        Process.exit(1)
+    }
+
+    print_line("right")
+}
+
+/// How long after a recording's beginning somebody looked at the threads.
+first_look: function () delay: Int {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    begins: Int = recording.timeline().end
+    delay = -1
+
+    loop if delay < 0 {
+        sleep(30)
+
+        if recording.timeline().samples.first() -> sample: Profiling.ThreadSample {
+            delay = (sample.at - begins).max(0)
+        }
+    }
+}

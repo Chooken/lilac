@@ -63,6 +63,10 @@ private {
     /// How often it looks whether every processor is busy, in nanoseconds.
     LOAD_EVERY: Int => 250000000
 
+    /// How long a recording waits at most for the sampler's thread to run, in nanoseconds. That is 0.15 ms, but
+    /// where every processor is busy a new thread needs 45 ms and more for its first turn, though it goes first.
+    LONGEST_BEGIN: Int => 500000000
+
     /// What a stop is taken to cost before there was one, in nanoseconds.
     USUAL_COST: Int => 20000
 
@@ -143,6 +147,9 @@ private {
     /// 1 while it is to go on, in `sampler_goes_on`.
     sampler_goes_on: @bit32 = 0x0
 
+    /// 1 once its thread runs.
+    sampler_has_begun: @bit32 = 0x0
+
     sampler: function () ref Sampler => ref sampler_state as ref unknown as ref Sampler
 
     /// Whether there is one, with its memory.
@@ -189,6 +196,7 @@ private {
         }
 
         @atomic_store_release_32(ref sampler_goes_on as ref unknown as ref @bit32, 0x1)
+        @atomic_store_32(ref sampler_has_begun as ref unknown as ref @bit32, 0x0)
 
         // It runs nothing of the program's and uses none of its globals. The check of globals would take it for
         // one that may, and refuse a program that sets a global after this and then starts a thread.
@@ -200,13 +208,30 @@ private {
 
         match started {
             .Ok -> worker: Os.Thread {
+                Os.hurry_new_thread(worker)
                 sampler().worker = worker
+                wait_for_sampler()
             }
             .Error -> _error: Os.Error {
                 @atomic_store_release_32(ref sampler_goes_on as ref unknown as ref @bit32, 0x0)
                 Os.unmap_pages(pages, SAMPLER_SIZE)
                 Os.end_looks()
             }
+        }
+    }
+
+    /// What the program does right after a recording began is in the samples too, so it waits until somebody looks.
+    wait_for_sampler: function () nothing {
+        until: Int = now() + LONGEST_BEGIN
+
+        loop if @atomic_load_32(ref sampler_has_begun) == 0x0 {
+            left: Int = until - now()
+
+            if left <= 0 {
+                return
+            }
+
+            Os.wait_on_address_timeout(ref sampler_has_begun, 0x0, (left as Int64) as @bit64)
         }
     }
 
@@ -250,6 +275,9 @@ private {
         // It is none of the threads that a recording has.
         state.recording = current_recording()
         state.number = 0x0
+
+        @atomic_store_32(ref sampler_has_begun as ref unknown as ref @bit32, 0x1)
+        Os.wake_all(ref sampler_has_begun)
 
         began: Int = now()
         next: Int = began

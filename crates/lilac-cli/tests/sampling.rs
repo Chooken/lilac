@@ -268,6 +268,13 @@ fn a_full_computer_is_measured_right_and_goes_on() {
     is_right("full_computer", &["--mode=release"]);
 }
 
+/// Where every processor is busy a new thread waits for its turn, and so would the
+/// one that takes the samples.
+#[test]
+fn samples_begin_at_once_on_a_full_computer() {
+    is_right("first_look", &["--mode=debug"]);
+}
+
 /// The number before `unit` in the last column of `line` that has one, in milliseconds.
 fn milliseconds(line: &str) -> f64 {
     let mut words: Vec<&str> = line.split_whitespace().collect();
