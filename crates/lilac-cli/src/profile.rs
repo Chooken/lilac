@@ -4,6 +4,7 @@
 //! written in Lilac (`tools/profile`), since it reads profiles with the library
 //! `Profile`. What is here only decides what to build.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -30,6 +31,8 @@ struct Asked {
     /// `--live=`: a program that runs already, by its process's number or name.
     /// Nothing is built for it.
     watched: Option<String>,
+    /// `--build-only`: says where the program is, and runs nothing.
+    only_builds: bool,
     /// `--live`, `--runs=`, `--seconds=` and `--after=`, which the tool reads.
     for_tool: Vec<String>,
     /// The rest, for the build.
@@ -50,6 +53,8 @@ fn parse_flags(args: &[String]) -> Result<Asked, String> {
             }
             asked.compare = true;
             asked.before = Some(program.to_owned());
+        } else if arg == "--build-only" {
+            asked.only_builds = true;
         } else if arg == "--live" {
             asked.for_tool.push(arg.clone());
         } else if let Some(program) = arg.strip_prefix("--live=") {
@@ -70,6 +75,20 @@ fn parse_flags(args: &[String]) -> Result<Asked, String> {
             ));
         } else {
             asked.for_build.push(arg.clone());
+        }
+    }
+    if asked.only_builds {
+        let other = if asked.compare {
+            Some("--compare")
+        } else if asked.watched.is_some() {
+            Some("--live=")
+        } else {
+            asked.for_tool.first().map(String::as_str)
+        };
+        if let Some(other) = other {
+            return Err(format!(
+                "`--build-only` runs nothing, so `{other}` doesn't go with it"
+            ));
         }
     }
     let is_live = asked.for_tool.iter().any(|flag| flag == "--live");
@@ -124,6 +143,13 @@ pub fn cmd_profile(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if asked.only_builds && !program_args.is_empty() {
+        eprintln!(
+            "`--build-only` runs nothing, so arguments for the program don't go with it\n{}",
+            crate::HELP_HINT
+        );
+        return ExitCode::from(2);
+    }
     if let Some(program) = &asked.watched {
         return watch(program, &asked.for_tool);
     }
@@ -145,6 +171,12 @@ pub fn cmd_profile(args: &[String]) -> ExitCode {
             built.target
         );
         return ExitCode::from(2);
+    }
+
+    if asked.only_builds {
+        let program = std::path::absolute(&built.exe).unwrap_or(built.exe);
+        let said = writeln!(std::io::stdout(), "{}", program.display());
+        return said.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
     }
 
     let mut wanted = asked.for_tool;
@@ -304,6 +336,7 @@ mod tests {
             compare: true,
             before: None,
             watched: None,
+            only_builds: false,
             for_tool: args(&["--seconds=2.5", "--runs=5"]),
             for_build: args(&["game"]),
         };
@@ -334,6 +367,25 @@ mod tests {
             &["--live", "--compare"],
         ] {
             assert!(parse_flags(&args(wrong)).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_build_alone_goes_with_nothing_that_runs() {
+        let asked = parse_flags(&args(&["--build-only", "game", "-q"])).expect("is right");
+        assert!(asked.only_builds);
+        assert_eq!(asked.for_build, args(&["game", "-q"]));
+        for other in [
+            "--compare",
+            "--compare=game",
+            "--live",
+            "--live=game",
+            "--runs=5",
+            "--seconds=5",
+            "--after=5",
+        ] {
+            let problem = parse_flags(&args(&["--build-only", other])).expect_err(other);
+            assert!(problem.contains("`--build-only` runs nothing"), "{problem}");
         }
     }
 

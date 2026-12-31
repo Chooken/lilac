@@ -844,6 +844,40 @@ fn a_program_without_standard_says_why_there_is_nothing() {
     expect_all(&said, &["left no profile", "whose runtime is `Standard`"]);
 }
 
+/// For a program that starts it itself: it has one line to read, whatever the
+/// build says, and the program there leaves a profile where it is told to.
+#[test]
+fn it_builds_for_somebody_else_to_run() {
+    let Some(project) = Project::new("built", PROGRAM) else {
+        return;
+    };
+    let out = project.profile(&["--build-only"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let printed = String::from_utf8(out.stdout).expect("a path");
+    let program = PathBuf::from(printed.trim_end());
+    assert_eq!(printed.lines().count(), 1, "{printed}");
+    assert!(program.is_absolute(), "{printed}");
+    let progress = String::from_utf8_lossy(&out.stderr);
+    assert!(progress.contains("Finished"), "{progress}");
+    assert!(!project.dir.join("build/profile").exists(), "it ran");
+
+    let kept = project.dir.join("kept");
+    let out = Command::new(&program)
+        .env("LILAC_PROFILE", &kept)
+        .output()
+        .expect("starts the program");
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("worked: true"), "{}", text(&out));
+    assert!(kept.join("program.profile").is_file());
+
+    // A mistake is said where it always is.
+    project.write("main: function () nothing { no_such_thing() }\n");
+    let out = project.profile(&["--build-only"], &[]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(out.stdout.is_empty(), "{}", text(&out));
+    assert!(text(&out).contains("no_such_thing"), "{}", text(&out));
+}
+
 #[test]
 fn what_it_cannot_take_is_said_at_once() {
     for flags in [
@@ -853,6 +887,9 @@ fn what_it_cannot_take_is_said_at_once() {
         &["--live=game", "--compare"],
         &["-o", "x"],
         &["--emit=object"],
+        &["--build-only", "--compare"],
+        &["--build-only", "--live"],
+        &["--build-only", "--", "fail"],
     ] {
         let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
             .arg("profile")

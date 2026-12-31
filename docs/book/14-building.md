@@ -388,6 +388,9 @@ A program that reads keys or draws in the terminal needs that for itself. Start 
 The same goes for a program that has run for hours, if it lets others watch it: one that `lilac profile` built always does, and any other that keeps `_live: Profiling.LiveAccess = Profiling.allow_live()` in `main`. Only
 programs of your own user can watch, on this computer, and nothing is recorded while nobody does.
 
+`lilac profile --build-only` builds that program and runs nothing. It prints where the program is, as its only line on standard output, so a script or another program can start it. A program started so keeps a
+profile when the environment variable `LILAC_PROFILE` names a folder that isn't there yet, inside one that is. It makes that folder, and leaves `program.profile` in it when it ends.
+
 You can name parts of your own, too, and `lilac profile` shows them. A part begins where you write it and ends with its block. Without
 `lilac profile` a program can record itself:
 

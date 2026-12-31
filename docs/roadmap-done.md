@@ -3735,6 +3735,8 @@ loaded once doesn't. Of waits only those for locks and files are told, since a t
 estimated: 254.4 MiB twice was "the same, within 0.1%" with six runs. A program that only allocates took 2 to 5% longer for it, eight threads on one lock and one that only computes nothing that shows (21 pairs of runs).
 With more than one thread it also says how many cores they had at work and, where the system says it, how long they waited for one, and it counts the page faults (33.9).
 
+**`--build-only`** builds the program and prints its path as the only line on standard output, for whoever starts it themselves: Waffle's window, whose Stop button ends it. With `LILAC_PROFILE` it leaves a profile.
+
 **A program that doesn't end by itself:** `--seconds=` and `--after=`, or Ctrl+C, and the profile is there all the same.
 
 **What came out otherwise than thought.**

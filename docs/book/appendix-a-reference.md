@@ -211,7 +211,7 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | `lilac init [folder]` | starts a new project |
 | `lilac run` | builds the project and runs it (`lilac run -- arguments`) |
 | `lilac build` | builds the project (`--release`, `--target=...`) |
-| `lilac profile` | builds the project, runs it and says where its time goes (`--live` while it runs, `--live=NAME` for one that runs already, `--compare` after a change, `--runs=N`, `--seconds=N`, `--after=N`) |
+| `lilac profile` | builds the project, runs it and says where its time goes (`--live` while it runs, `--live=NAME` for one that runs already, `--compare` after a change, `--runs=N`, `--seconds=N`, `--after=N`, `--build-only` to run nothing) |
 | `lilac test` | builds and runs the tests (`--filter=TEXT`, `--all`; `--seed=N` and `--inputs=N` for made-up inputs) |
 | `lilac check` | checks the project without building |
 | `lilac fix` | makes the fixes the compiler is sure of, such as a missing `ref` or `using`, or a name a library changed (`--check` only shows them) |
