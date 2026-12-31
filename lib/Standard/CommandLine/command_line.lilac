@@ -2,9 +2,7 @@
 
 using Standard
 using Standard.Collections
-using Standard.Io as Io
 using Standard.Process as Process
-using Standard.Terminal as Terminal
 
 /// What this program was told when it was started, as a `T` that says which options there are:
 ///
@@ -26,9 +24,9 @@ using Standard.Terminal as Terminal
 ///
 ///     options: Options = CommandLine.read[Options]()
 ///
-/// after `using Standard.CommandLine as CommandLine`. `smaller --width=300 --quiet cat.png` then gives what one would expect. `smaller --help` shows
-/// what the `///` comments say, and ends the program. So does a mistake, with a sentence about it
-/// and the exit code 2.
+/// after `using Standard.CommandLine as CommandLine`. Then `smaller --width=300 --quiet cat.png`
+/// gives what one would expect. `smaller --help` shows what the `///` comments say, and ends the
+/// program. So does a mistake, with a sentence about it and the exit code 2.
 ///
 /// - **A field is an option** with its name: `dry_run` is `--dry-run`. A `Bool` is there or not, and
 ///   one that is `true` in `DEFAULT` is turned off by `--no-` before its name. An `Optional` may be

@@ -98,6 +98,23 @@ test "the help of commands" {
     expect(said("folder add --help").starts_with("Makes one.\n\nUsage: "))
 }
 
+// `-h` is the help only where no option has that letter.
+Drawing: either {
+    Draw: Sizes
+}
+
+Sizes: structure {
+    height: Int
+
+    LETTERS: String => "h -> height"
+}
+
+test "a command whose option has the letter of the help" {
+    expect_text($"{mistake[Drawing]("-h 3 draw")}", "none")
+    expect_text($"{mistake[Drawing]("draw -h 3")}", "none")
+    expect(help_of[Drawing]("draw --help").contains("      --help"))
+}
+
 // One option that takes a value for one command, and none for the other.
 Mixed: either {
     One: WithText

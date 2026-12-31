@@ -45,6 +45,7 @@ private {
             arguments: readonly List[String]
         ) place: Int else error: CommandLineError {
             asks_for_help: Bool = false
+            has_own_letter: Bool = self.has_letter("h")
             place = 0
 
             loop if place < arguments.get_count() {
@@ -58,7 +59,7 @@ private {
                     return
                 }
 
-                if is_same(argument, "--help") or is_same(argument, "-h") {
+                if is_same(argument, "--help") or is_same(argument, "-h") and not has_own_letter {
                     asks_for_help = true
                 } else {
                     has_value: Bool = self.has_value_behind(argument) else -> problem: String {
@@ -88,6 +89,16 @@ private {
                 $"a command is missing. There are {join_names(names.view(), ", ", "`")}"
             )
             fail
+        }
+
+        // Whether an option of some command has the letter `letter`.
+        has_letter: function (self: readonly CommandTable, letter: String) has_it: Bool {
+            has_it = false
+
+            tables: MemoryView[OptionTable] = self.tables.view()
+            loop if tables.next() -> table: readonly OptionTable {
+                has_it = has_it or table.find_letter(letter).is_some()
+            }
         }
 
         // Whether the value of the option `argument` is the argument after it.
