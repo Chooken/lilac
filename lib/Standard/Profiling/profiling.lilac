@@ -58,7 +58,8 @@ RecordingOptions: structure {
     /// more often than about 1000 times); 0 is for not looking. A thread that runs is stopped for a
     /// few millionths of a second each time, and looked at less often when that would take more than
     /// 2 of 100 of its time. A Mac with no processor to spare moves such a thread to its slow ones: there
-    /// a program was 4 to 6 of 100 slower, else about 1. The samples are in [Recording.timeline] and in the file that [Recording.save] writes.
+    /// a program was 4 to 6 of 100 slower, else about 1. There, a thread that works for only a millisecond or so at a
+    /// time also has too large a share for what it does last before it waits. The samples are in [Recording.timeline] and in the file that [Recording.save] writes.
     ///
     /// On Linux and macOS a program has to be built with `--frame-pointers=on` for the callers.
     /// Otherwise a sample has the function alone, and so it does in a Linux container that forbids

@@ -4,12 +4,14 @@
 #
 #     bash scripts/test.sh
 #
-# A test file named in no group below runs in the last one, so none is left out.
+# A test file named in no group below runs in the last one, so none is left out. Those in
+# `alone` run after all groups, with nothing beside them.
 set -u
 cd "$(dirname "$0")/.."
 
 programs="run testing build shared_library"
 heavy="fuzz bindgen math unicode references constants stays"
+alone="sampling_alone"
 logs=target/test-logs
 mkdir -p "$logs"
 rm -f "$logs"/*.log
@@ -29,7 +31,7 @@ export TMPDIR="$temp" TMP="$temp" TEMP="$temp"
 others=""
 for file in crates/lilac-cli/tests/*.rs; do
     name=$(basename "$file" .rs)
-    case " $programs $heavy " in
+    case " $programs $heavy $alone " in
         *" $name "*) ;;
         *) others="$others $name" ;;
     esac
@@ -62,6 +64,9 @@ failed=0
 for worker in "${workers[@]}"; do
     wait "$worker" || failed=1
 done
+
+# shellcheck disable=SC2046,SC2086
+cargo test --no-fail-fast -p lilac-cli $(pick $alone) > "$logs/alone.log" 2>&1 || failed=1
 
 grep -hE "^test .*FAILED|panicked at|^skipping|^error" "$logs"/*.log
 echo "$(cat "$logs"/*.log | grep -c '^test result: ok') test files passed, $(cat "$logs"/*.log | grep -c '^test result: FAILED') failed (logs in $logs)"

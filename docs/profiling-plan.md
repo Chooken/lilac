@@ -361,6 +361,20 @@ others `<redacted>` (from memory, not looked up). That is about 150 lines by est
   all samples together said 36 to 39 of 100 of the work. By the clock the shares are right: 50.5 to 51.2 on Linux. Only macOS needs the other way, while all processors are busy, since there one that queues looks like one that runs.
 - *On a full computer the clock says too much.* Whoever looks is late himself, and then finds a thread at work more often than it is: two to three times what it worked. Never letting a thread's samples say more than it had worked brought the first mistake back (57 and 60 of 100).
   Now all of a thread's samples are made shorter by the same part, by what it worked lately, so no place in a burst is favoured. On Linux they say 99.6 to 100 of 100 of the work then. Windows doesn't say what a thread worked in nanoseconds, so there it isn't done.
+- *On a Mac* (2026-12-31, M1 with 8 cores) it is right while there are free processors, and was wrong in 6 of 6 runs on a full one:
+
+  | | Second half, of 100 | Samples, of 100 of the work |
+  |---|---|---|
+  | Debug, free Mac | 49.8 to 50.3 (before: 53.4 to 53.9) | 99.9 to 100.0 (92.6 to 93.4) |
+  | Release, free Mac | 51.6 to 53.4 (65.7 to 67.6) | 99.4 to 100.1 (76.8 to 78.3) |
+  | Debug, beside 40 busy threads | 69.8 to 76.9 | 95.7 to 97.3 |
+  | Release, beside 40 busy threads | 57.4 to 62.7 | 74.4 to 79.6 |
+
+  "Before" is `4ec1ff5d`, which wasn't measured on a full Mac. There what the thread worked is a sample's length, so the ends of short bursts have too much, as the first point says. Threads that work for longer are right on a full Mac too: `known_shares` in 24 of 24 runs and `full_computer` in 6 of 6,
+  with 107 to 116 µs for a stop in Release and 129 to 142 in Debug, and 0.5 of 100 of the time stopped. So `sampling_alone.rs` runs the bursts with no other test beside them, and
+  `bursts.lilac` asks how busy the processors were: on a Mac that something else fills, a wrong share isn't counted as a mistake.
+  *Not tried:* while a thread runs, the kernel says what it had worked when it entered it last, and once it is stopped, all of it. So where the count of the look and that of the stop are the same, or nearly, the thread was waiting for a processor, and needs no sample.
+  All others could have their length by the clock and be made shorter by one part, as on Linux. A Mac would have to show first how far the two counts are apart for one that waits.
 - *A thread is left alone after every look*, not only after a stop. Before, one that slept was looked at more often than one that worked, so each burst was caught at its beginning. On Windows the samples then said 61 to 69 of 100 of the work, and 80 to 94 after.
 - *On one processor* whoever looks has to get it first. On Linux 6.12 and later it asks for short turns (`sched_setattr`), and an older system takes no notice. Bursts of a millisecond had 53.6 to 56.4 there
   with that, and those of a quarter of one 72 to 74, so one core isn't in the test.

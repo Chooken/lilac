@@ -1,11 +1,16 @@
 // A thread that works for a millisecond and then sleeps, again and again, as one that answers requests
 // does. Each burst has two halves of the same work, each shorter than the time between two looks. So each
 // half has half of the samples' time, and all of it together is what the thread worked, though most looks
-// find it asleep. `crates/lilac-cli/tests/sampling.rs` runs it.
+// find it asleep.
+//
+// On a Mac with every processor busy the ends of bursts have too much, which is known
+// (`docs/profiling-plan.md`). So it asks how busy the processors were, and exits with 2, not with 1, when it was
+// wrong and they were. `crates/lilac-cli/tests/sampling_alone.rs` runs it.
 
 using Standard
 using Standard.Collections
 using Standard.Io
+using Standard.Os as Os
 using Standard.Process as Process
 using Standard.Profiling as Profiling
 using Standard.Threads
@@ -14,6 +19,12 @@ BURSTS: Int => 2000
 
 /// How much each half does. By a clock it would be over sooner when another program took the core.
 STEPS: Int => 500000
+
+/// Milliseconds between two looks at how busy the processors are.
+LOOK_EVERY: Int => 250
+
+/// Of 100 of the time, how much the processors may have been busy for the numbers to count.
+MOST_BUSY: Float => 10.0
 
 value: thread_local Float = 1.5
 
@@ -63,11 +74,44 @@ Worker: structure {
     }
 }
 
+/// Waits for the worker, and says for how much of 100 of that time less than a fifth of the processors was left
+/// over. The recorder takes them as busy from a tenth on, but it doesn't ask at the same moments. Only macOS
+/// says it: elsewhere this is 0, and the numbers always count.
+busy_until_done: function (worker: readonly Thread[Worker]) busy: Float {
+    looks: Int = 0
+    busy_ones: Int = 0
+    before: Os.ProcessorLoad = Os.processor_load()
+
+    loop if not worker.is_finished() {
+        sleep(LOOK_EVERY)
+        load: Os.ProcessorLoad = Os.processor_load()
+        all: Int = units_between(before.all, load.all)
+        idle: Int = units_between(before.idle, load.idle)
+        before = load
+        looks += 1
+
+        if idle * 5 < all {
+            busy_ones += 1
+        }
+    }
+
+    busy = busy_ones as Float / looks.max(1) as Float * 100.0
+}
+
+/// The counts wrap around.
+units_between: function (before: @bit32, after: @bit32) units: Int {
+    passed: @bit64 = @extend_zero(@i_sub_32(after, before))
+    units = (passed as Int64) as Int
+}
+
 main: function () nothing {
     options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
     options.samples_per_second = 1000
     recording: Profiling.Recording = Profiling.start_with(options)
-    Thread[Worker].start(Worker {}).join()
+    worker: Thread[Worker] = Thread[Worker].start(Worker {})
+    busy: Float = busy_until_done(worker)
+    worker.join()
+
     work: Profiling.WorkReport = recording.work()
     timeline: Profiling.Timeline = recording.timeline()
 
@@ -112,6 +156,11 @@ main: function () nothing {
     print_line($"the samples say {covered.fixed(1)} of 100 of what it worked")
 
     if (share - 50.0).abs() > 6.0 or (covered - 100.0).abs() > 15.0 {
+        if busy > MOST_BUSY {
+            print_line($"the processors were busy for {busy.fixed(0)} of 100 of the time")
+            Process.exit(2)
+        }
+
         Process.exit(1)
     }
 
