@@ -56,6 +56,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 
 - **What.** `FunctionNames` looks each name up once, and says how long the threads worked in any stretch of time and on any threads (`WorkFilter`). Its answer, a `FunctionWork`, has the
   table of functions as before, and for one of them its lines, callers and callees (`FunctionDetail`). `FunctionTree` is the tree of functions, both ways.
+- **What a thread was in at each moment:** `FunctionNames.functions_at` has the functions of one call (`CallFunctions`), to draw them beside the parts.
 - **`Advice` says where:** a line (`place`), a stretch of the recording (`moment`) and a function (`function_number`), where they are known.
 - **Changed.** `FunctionTime` has three fields more (`number`, `slowest_line`, `busiest_line`), `Advice` those three, and `NamedWait` one (`longest`), for whoever writes all of them out.
 - **Mended.** A file with a very deep way through one library without names took time by the square of its depth.

@@ -292,11 +292,13 @@ Sums: structure {
 /// Compares every number that `work` has with what the samples say one by one. `places` has the functions of
 /// each call, the deepest first.
 compare_all: function (
+    names: ref FunctionNames,
     timeline: readonly Profiling.Timeline,
     filter: readonly WorkFilter,
     work: readonly FunctionWork,
     places: readonly List[List[KnownFrame]]
 ) nothing {
+    expect_same_ways(ref names, timeline, work, places)
     functions: Sums = Sums.new()
     lines: Sums = Sums.new()
     pairs: Sums = Sums.new()
@@ -417,6 +419,83 @@ compare_all: function (
     expect_tree(ref tree, work, ref outside_in, "outside in")
     tree = FunctionTree.turned_round(work)
     expect_tree(ref tree, work, ref turned_round, "turned round")
+}
+
+/// The functions of each call are those that `places` has, with the numbers that `work` knows them by.
+expect_same_ways: function (
+    names: ref FunctionNames,
+    timeline: readonly Profiling.Timeline,
+    work: readonly FunctionWork,
+    places: readonly List[List[KnownFrame]]
+) nothing {
+    index: Int = timeline.calls.get_count() - 1
+    loop if index >= 0 {
+        known: readonly List[KnownFrame] = ref places.read(index)
+        here: CallFunctions = names.functions_at(timeline, index) else {
+            @panic("each call is known")
+        }
+
+        expect_equal(here.caller, timeline.calls.read(index).caller)
+        expect_equal(here.get_count(), known.get_count())
+
+        place: Int = 0
+        loop if place < known.get_count() {
+            expect_equal(here.name(place), known.read(known.get_count() - 1 - place).name)
+
+            // One that did no work isn't in there.
+            if work.find(here.number(place)) -> function_time: readonly FunctionTime {
+                expect_equal(here.name(place), function_time.name)
+            } else {
+                expect_equal(number_of(work, here.name(place)), -1)
+            }
+
+            place += 1
+        }
+
+        index -= 1
+    }
+}
+
+test "a call is known before anybody asked for work, and one that isn't there is nothing" {
+    profile: SavedProfile = simple()
+    names: FunctionNames = FunctionNames.of(profile, "")
+    way: String = ""
+
+    index: Int = 2
+    loop if names.functions_at(profile.timeline, index) -> here: CallFunctions {
+        way.add($"{here.name(0)} {here.number(0)}; ")
+        index = here.caller
+    }
+
+    expect_equal(way, "lib.dll+0x30 0; lib.dll+0x20 1; lib.dll+0x10 2; ")
+    work: FunctionWork = names.work(profile.timeline, WorkFilter.ALL)
+    expect_equal(number_of(work, "lib.dll+0x20"), 1)
+
+    List[Int] { -1, 5, Int.MAX, Int.MIN }.view().for_each((missing) {
+        if names.functions_at(profile.timeline, missing) -> _here: CallFunctions {
+            @panic("there is no such call")
+        }
+    })
+
+    // A program that still runs has more of them later.
+    profile.timeline.calls.add(call(0, 64))
+    here: CallFunctions = names.functions_at(profile.timeline, 5) else {
+        @panic("it is there now")
+    }
+
+    expect_text($"{here.name(0)}", "lib.dll+0x40")
+    expect_equal(here.caller, 0)
+}
+
+test "a call says nothing of a function that it doesn't have" {
+    names: FunctionNames = FunctionNames.new(0, "")
+    profile: SavedProfile = simple()
+    here: CallFunctions = names.functions_at(profile.timeline, 0) else {
+        return
+    }
+
+    expect_panic("asked for function 1 of a call that has 1")
+    _number: Int = here.number(1)
 }
 
 expect_adds_up: function (
@@ -541,7 +620,7 @@ test "what is asked is what each sample says" {
         loop if question < 3 {
             filter: WorkFilter = make_filter(ref random, end)
             work: FunctionWork = names.work(profile.timeline, filter)
-            compare_all(profile.timeline, filter, work, known)
+            compare_all(ref names, profile.timeline, filter, work, known)
             question += 1
         }
 
@@ -631,7 +710,7 @@ test "lines and inlined functions are those that the program's names say" {
 
         filter: WorkFilter = make_filter(ref random, profile.timeline.samples.get(59).at)
         work: FunctionWork = names.work(profile.timeline, filter)
-        compare_all(profile.timeline, filter, work, known)
+        compare_all(ref names, profile.timeline, filter, work, known)
         round += 1
 
         if round == 1 {

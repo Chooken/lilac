@@ -96,6 +96,23 @@ measure: function (title: String, question: scoped function () nothing) nothing 
     print_line($"  {title}: {millis(times.get(10))}")
 }
 
+/// Asks for the innermost function of every call, with its name.
+ask_calls: function (names: ref FunctionNames, profile: readonly SavedProfile) sum: Int {
+    sum = 0
+
+    index: Int = 0
+    loop if names.functions_at(profile.timeline, index) -> here: CallFunctions {
+        last: Int = here.get_count() - 1
+        sum += here.number(last)
+
+        if not here.name(last).is_empty() {
+            sum += 1
+        }
+
+        index += 1
+    }
+}
+
 try_with: function (
     sample_count: Int,
     call_count: Int,
@@ -108,6 +125,22 @@ try_with: function (
 
     names: FunctionNames = FunctionNames.of(profile, "")
     began: Int = Profiling.now()
+    sum: Int = ask_calls(ref names, profile)
+    print_line($"  each call, the first time: {millis(Profiling.now() - began)}")
+
+    measure(
+        "each call after that",
+        () {
+            sum += ask_calls(ref names, profile)
+        }
+    )
+
+    if sum == 0 {
+        print_line("no call")
+    }
+
+    names = FunctionNames.of(profile, "")
+    began = Profiling.now()
     work: FunctionWork = names.work(profile.timeline, WorkFilter.ALL)
     print_line($"  the first question, with the names: {millis(Profiling.now() - began)}")
     print_line($"  {work.times.functions.get_count()} functions")

@@ -502,6 +502,9 @@ the function's own time.
 time and 12 ms for a hundredth. With 100,000 samples in 20,000 calls it is 7, 5 and 4 ms. One function takes 1 to 6 ms more, and the tree down to a thousandth of the work 3 to 9. The names
 came from the program the first time, in 30 ms.
 
+**What a thread was in at each moment** is `FunctionNames.functions_at`: the functions of one call, with the numbers of the table, and the call around it. For 100,000 different calls it takes
+40 to 70 ms the first time, and about 1 ms after that, since nothing is made or copied.
+
 ## What a reader says in sentences (looked up on 2026-12-30, for step 5)
 
 | | How | Known faults | What we take |

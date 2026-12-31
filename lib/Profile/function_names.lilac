@@ -83,6 +83,45 @@ FunctionNames: structure {
     ) FunctionWork =>
         self.work_of(timeline.calls, timeline.files, WorkSums.of(timeline, filter))
 
+    /// The functions at the call `index` of [Profiling.Timeline.calls], such as a sample's
+    /// [Profiling.ThreadSample.call]. Nothing when there is no such call, as for the -1 of an unknown one.
+    ///
+    /// All functions that a thread was in, from the innermost call outwards:
+    ///
+    ///     index: Int = sample.call
+    ///     loop if names.functions_at(profile.timeline, index) -> here: CallFunctions {
+    ///         print_line($"{here.name(here.get_count() - 1)}")
+    ///         index = here.caller
+    ///     }
+    ///
+    /// A call is looked up when it is asked for the first time. After that nothing is made or copied, so a
+    /// window can ask for each sample in each of its pictures.
+    functions_at: function (
+        self,
+        timeline: readonly Profiling.Timeline,
+        index: Int
+    ) functions: CallFunctions else nothing {
+        if index < 0 or index >= timeline.calls.get_count() {
+            fail
+        }
+
+        if index >= self.call_places.get_count() or self.call_places.get(index).count == 0 {
+            self.take_files(timeline.files)
+
+            loop if self.call_places.get_count() <= index {
+                self.call_places.add(FramesAt { first = 0, count = 0 })
+            }
+
+            self.call_places.get(index) = self.frames_at(timeline.calls.read(index))
+        }
+
+        functions = CallFunctions {
+            caller = timeline.calls.read(index).caller
+            names = ref self
+            place = self.call_places.get(index)
+        }
+    }
+
     private {
         /// The work of `calls` by `sums`, for whoever adds up samples as they come.
         work_of: function (
@@ -129,6 +168,10 @@ FunctionNames: structure {
                 worked = 0
             })
 
+            self.take_files(files)
+        }
+
+        take_files: function (self, files: readonly List[Profiling.CodeFile]) nothing {
             loop if self.file_places.get_count() < files.get_count() {
                 file: readonly Profiling.CodeFile =
                     ref files.read(self.file_places.get_count())
@@ -571,6 +614,36 @@ FunctionNames: structure {
             files.sort_by((a, b) => a.worked > b.worked)
         }
     }
+}
+
+/// The functions at one call: the one that was called, and those that were inlined there, each inside the
+/// one before it. It lasts until its [FunctionNames] is asked for something else.
+CallFunctions: scoped structure {
+    /// The place in [Profiling.Timeline.calls] of the call that this one was made from, -1 for none. It is
+    /// always lower than its own.
+    caller: Int
+
+    private {
+        names: readonly FunctionNames
+        place: FramesAt
+    }
+
+    /// How many there are: one at least.
+    get_count: function (self: readonly CallFunctions) Int => self.place.count
+
+    /// The number of one of them, as in [FunctionTime.number]. 0 is the outermost, which was called.
+    number: function (self: readonly CallFunctions, index: Int) number: Int {
+        if index < 0 or index >= self.place.count {
+            @panic($"asked for function {index} of a call that has {self.place.count}")
+        }
+
+        // The deepest comes first there.
+        number = self.names.frames.read(self.place.first + self.place.count - 1 - index).number
+    }
+
+    /// The name of the same one, as in [FunctionTime.name].
+    name: function (self: readonly CallFunctions, index: Int) readonly String =>
+        ref self.names.functions.read(self.number(index)).name
 }
 
 private {

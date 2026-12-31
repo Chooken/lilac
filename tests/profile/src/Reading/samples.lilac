@@ -206,6 +206,14 @@ test "a sample says when, how long and where" {
 ask_all: function (profile: readonly SavedProfile) nothing {
     names: FunctionNames = FunctionNames.of(profile, "")
 
+    profile.timeline.samples.view().for_each((sample) {
+        index: Int = sample.call
+        loop if names.functions_at(profile.timeline, index) -> here: CallFunctions {
+            expect(here.get_count() > 0 and here.caller < index)
+            index = here.caller
+        }
+    })
+
     List[WorkFilter] {
         WorkFilter.ALL,
         WorkFilter.between(90, 95),
