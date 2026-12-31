@@ -286,7 +286,7 @@ self-hosting, or holds it up. Each step begins with a look at how others do it, 
 
 | Step | Where | What |
 |---|---|---|
-| **35.1 Command line options** (M) | `Standard` (decided) | A program says which options it takes, and gets their values, the help text and errors with "did you mean". It is what the docs and the book show for a program's arguments. `main` takes none, or everyone would think that is the way to read them. `Process.arguments()` stays for whoever wants to read the raw text, and its doc points to the parser (decided) |
+| **35.1 Command line options** (M) | `Standard` (decided) | A program says which options it takes, and gets their values, the help text and errors with "did you mean". It is what the docs and the book show for a program's arguments. `main` takes none, or everyone would think that is the way to read them. `Process.arguments()` stays for whoever wants to read the raw text, and its doc points to the parser (decided). The plan is `docs/command-line-plan.md` |
 | **35.2 Packages** (L) | `lilac` | Dependencies with versions in `lilac.toml`, a file that keeps what was picked, and a check that a download is what it was |
 | **35.3 Networking** (M) | `Standard` | TCP, UDP, and looking up an address |
 | **35.4 HTTP** (XL) | `Standard` (decided) | A client, and a server that is a pleasure to write a web backend with: routes, JSON to and from a program's own structures, files, and shutting down cleanly. The goal is tens of thousands of connections at once, so its first step is a look at how the best servers do that on each system (`io_uring`, completion ports, `kqueue`), and async input and output (below) comes with it. **Nobody installs anything for encryption: `lilac build` is all it takes** (decided). How: 35.10 |
