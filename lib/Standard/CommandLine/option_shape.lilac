@@ -81,8 +81,8 @@ shape_of_each[T]: function (count: OptionCount) shape: OptionShape {
 ///         parse: function (text: readonly String) value: Size else String { ... }
 ///     }
 ///
-/// "a size looks like `300x200`" is such a reason.
-/// or one like those of the numbers, from a `Format` and with a `ParseError`.
+/// "a size looks like `300x200`" is such a reason. A `parse` like those of the numbers, from a
+/// `Format` and with a `ParseError`, works too.
 value_of[T]: function (texts: readonly List[String]) value: T else why: String {
     if @has_function(T, from_option, function (readonly List[String]) T else String) {
         value = T.from_option(texts) else fail
