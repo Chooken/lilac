@@ -13,6 +13,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Both take seconds; the rest is for a machine busy with other tests.
@@ -22,6 +23,10 @@ const TIME_LIMIT: Duration = Duration::from_secs(300);
 struct Built {
     dir: PathBuf,
 }
+
+/// How many programs were built. Two tests may build the same one at once, and the first one that is
+/// done deletes its folder.
+static BUILDS: AtomicUsize = AtomicUsize::new(0);
 
 impl Built {
     /// `None` without a linker.
@@ -37,9 +42,10 @@ impl Built {
         };
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let dir = std::env::temp_dir().join(format!(
-            "lilac-sampling-{name}{}-{}",
+            "lilac-sampling-{name}{}-{}-{}",
             args.concat(),
-            std::process::id()
+            std::process::id(),
+            BUILDS.fetch_add(1, Ordering::Relaxed)
         ));
         let library = |name: &str| {
             let path = repository.join("lib").join(name);
