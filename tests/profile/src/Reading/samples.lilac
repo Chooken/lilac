@@ -202,6 +202,24 @@ test "a sample says when, how long and where" {
     expect_equal(file.unloaded.get_or(0), 120)
 }
 
+/// Everything that says which thread it is of names one that is there.
+expect_tracks: function (timeline: readonly Profiling.Timeline) nothing {
+    count: Int = timeline.tracks.get_count()
+
+    timeline.samples.view().for_each((sample) {
+        expect(sample.track >= 0 and sample.track < count)
+    })
+    timeline.parts.view().for_each((part) {
+        expect(part.track >= 0 and part.track < count)
+    })
+    timeline.waits.view().for_each((wait) {
+        expect(wait.track >= 0 and wait.track < count)
+    })
+    timeline.wakes.view().for_each((wake) {
+        expect(wake.track >= 0 and wake.track < count)
+    })
+}
+
 /// Every question that a window can ask.
 ask_all: function (profile: readonly SavedProfile) nothing {
     names: FunctionNames = FunctionNames.of(profile, "")
@@ -238,6 +256,7 @@ ask_all: function (profile: readonly SavedProfile) nothing {
 test "a damaged one gives functions or an error" {
     bytes: List[Byte] = make_samples(1, 1, 2, true)
     read: Int = 0
+    of_others: Int = 0
 
     index: Int = 0
     loop if index < bytes.get_count() {
@@ -249,8 +268,17 @@ test "a damaged one gives functions or an error" {
             if SavedProfile.of_bytes(bytes) -> profile: SavedProfile {
                 text: String = $"{FunctionTimes.of(profile)}"
                 expect(text.contains("\n"))
+                expect_tracks(profile.timeline)
                 ask_all(profile)
                 read += 1
+
+                if profile.timeline.samples.get_count() > 0 {
+                    track: Int = profile.timeline.samples.get(0).track
+
+                    if profile.timeline.tracks.get(track).name == "other threads" {
+                        of_others += 1
+                    }
+                }
             }
         })
 
@@ -259,6 +287,8 @@ test "a damaged one gives functions or an error" {
     }
 
     expect(read > 100)
+    // Some said that a sample was of a thread that the file doesn't have.
+    expect(of_others > 0)
 }
 
 /// This program's own file.

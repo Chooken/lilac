@@ -295,6 +295,7 @@ test "damaged notes give places or an error" {
                 change: Profiling.AllocationReport =
                     profile.allocations.since(profile.allocations)
                 expect_equal(change.noted, 0)
+                expect_tracks(profile.timeline)
                 read += 1
             }
         })
