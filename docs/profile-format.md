@@ -82,7 +82,7 @@ What the system counted since the recording began. Numbers have 8 bytes, and -1 
 had a core, page faults, how many of those read from a disk, how often it was taken from its core though it had more to do, and nanoseconds that it could have run and no core was free.
 
 - How many nanoseconds the recording lasted, and how many threads can run at once.
-- Five numbers of the whole program. How many nanoseconds of its work were the profiler's own thread's.
+- Five numbers of the whole program. How many nanoseconds of its work were the profiler's own threads': the one that takes the samples, the one that sends to a viewer, and those of a program that `lilac profile` built which wait for its end and save this.
 - How many threads ended that aren't listed, and their five numbers together.
 - A count, then each thread: its number (4 bytes, 0 when it isn't in section 4), its name, a text, 1 if it ended and else 0 (1 byte), and its five numbers.
 - Which of these is the main thread (4 bytes), from 1, and 0 for none. Older files end before this.

@@ -483,7 +483,7 @@
   (`a_healthy_program_is_told_nothing_of_it`). A leak goes by `AllocationSite.in_use_by_age`, and three quarters of the time always count (`judge_leaks`): with two, a cache looks like one more often.
 - How much each thread worked (33.9; `Profiling/thread_work.lilac`, `work_report.lilac`, `Os/work_counts.lilac`): **what a system doesn't say is `.None`, and a number that means something else on one
   system is one it doesn't say** (its file says which). A thread tells its counts right before it ends (`thread_notes.lilac`), so a new way for a thread to end calls `note_thread_ends`. It has a lock of its own,
-  and nobody holds that and `recorder_lock` together.
+  and nobody holds that and `recorder_lock` together. A thread of the profiler's own is in `WorkReport.profiler` and has no samples (`is_profiles_thread`, `is_live_thread`): a new one has to say so, or it is taken for the program's work.
 - `lib/Profile` (`docs/profiling-plan.md`, step 5) is a library beside `Standard`, for viewers: `Symbols` gives an address its functions and lines, from a
   PDB, DWARF 2 to 5 or a Mach-O program's objects (`Formats/`), and `SavedProfile`, `PartTree` and `Advice` read a `.profile`. **Nothing in a file is
   believed**: numbers go through `Cursor`, lists that entries share through an `Allowance`, and what was found damaged stays so (`check`). A unit or module is read at

@@ -933,6 +933,56 @@ fn what_was_recorded_before_somebody_came_is_read_to_the_end() {
     assert!(has_all || said.contains("more than was read"), "{said}");
 }
 
+/// It sleeps, and says how long it did not, by the clock.
+const SLEEPY: &str = r#"using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+using Standard.Threads as Threads
+
+main: function () nothing {
+    awake: Int = 0
+    value: Float = 1.5
+    round: Int = 0
+    loop if round < 20 {
+        Threads.sleep(100)
+        began: Int = Profiling.now()
+        loop if Profiling.now() - began < 1000000 {
+            value = value * 0.9999999 + 0.5
+        }
+
+        awake += Profiling.now() - began
+        round += 1
+    }
+
+    print_line($"awake for {awake} ns, {value > 0.0}")
+}
+"#;
+
+/// The profiler works about as long as this program does, and that is not what
+/// anyone asked for. On a full computer the program was awake for longer than it
+/// worked, so the most that may stand there only grows.
+#[test]
+fn the_profilers_own_work_is_not_the_programs() {
+    let Some(project) = Project::new("sleepy", SLEEPY) else {
+        return;
+    };
+    let out = project.profile(&["-q"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    let awake: f64 = between(&said, "awake for ", " ns").parse().expect("a time");
+    let worked = between(&said, "It worked for ", " ms");
+    let worked: f64 = worked.parse().expect("less than a second");
+    assert!(
+        worked * 1e6 < awake * 1.4,
+        "{worked} ms of {awake} ns: {said}"
+    );
+}
+
+fn between<'a>(said: &'a str, before: &str, after: &str) -> &'a str {
+    let (_, rest) = said.split_once(before).expect(before);
+    rest.split_once(after).expect(after).0
+}
+
 /// What each system needs for it is only compiled in such a build. One for another
 /// machine is linked, and then refused.
 #[test]

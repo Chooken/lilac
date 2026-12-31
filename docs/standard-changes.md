@@ -1093,6 +1093,8 @@ and `tests/standard/src/Collections/for_each.lilac`.
   `is_whole_file`. `Advice.about_allocations`, `about_waits` and `about_work` say what looks like a leak, which lock keeps the threads from working, and when there are too few cores, and `Changes.taken` how much memory was taken.
 - **In `Standard.Profiling`.** `AllocationSite.in_use_by_age`: from which quarter of the time that is which is still there. `AllocationSite.first`: when the place allocated first, one field more for whoever writes all of them out.
 - **In `Profile`, later.** `Advice.has_too_many_threads` and `waits_much_for_cores`: a program is told to start fewer threads only when it alone wants more than all cores. `NameProblem.InSystem` is for those of macOS' own libraries that are no files. Universal files are read: `Symbols.load_build` takes the program with a given identity, and `read_identities` and `read_program` are below it.
+- **Later.** `lilac profile` says how long the program worked without the profiler's own threads, and compares that. Of a program that mostly sleeps they were a fifth to a third of the number. `WorkReport.worked_without_profiler` and `SavedProfile.worked_without_profiler`
+  give it, and `WorkReport.profiler` has the threads that wait for the end and save the profile too, which were listed as the program's.
 - **Mended.** `take_interrupt` never saw Ctrl+C on macOS unless the main thread asked. A program that was started to ignore Ctrl+C, as a script's jobs in the background are, now goes on ignoring it
   after `hold_interrupts`. `lilac profile` starts no program after Ctrl+C, and ends one that began too late to notice it.
 - **Fixed.** A program with raw keys (`Terminal.RawMode`) that had started a thread before got an `E103` in `Standard`'s own code.

@@ -119,6 +119,48 @@ test "work that the samples missed on a full computer is no change" {
     expect(not changes.functions.get(0).time.is_sure_of(changes.worked.before))
 }
 
+/// The same where `profilers` of that were the profiler's. No thread is listed: some C library had them all.
+shared_run: function (worked: Int, profilers: Int) profile: SavedProfile {
+    profile = run_of(worked, 10)
+    work: Profiling.WorkReport = work_of(0, .None, 0)
+    work.program.worked = .Some(worked)
+    work.profiler = .Some(profilers)
+    profile.work = .Some(work)
+}
+
+test "the profiler's own work is in neither version" {
+    comparison: Comparison = Comparison.new("C:/nowhere")
+
+    // The program works half as long, and the profiler as long as before.
+    index: Int = 0
+    loop if index < 10 {
+        profilers: Int = 3000000 + index * 100000
+        comparison.add(
+            shared_run(2000000 + profilers, profilers),
+            shared_run(1000000 + profilers, profilers)
+        )
+        index += 1
+    }
+
+    changes: Changes = comparison.finish()
+    expect(changes.worked.is_sure())
+    expect((changes.worked.before - 2000000.0).abs() < 1.0)
+    expect((changes.worked.after - 1000000.0).abs() < 1.0)
+    expect((changes.functions.get(0).time.change() + 1000000.0).abs() < 1.0)
+}
+
+test "a file that doesn't tell the profiler's work apart doesn't say how much the program's was" {
+    profile: SavedProfile = run_of(1000, 10)
+    profile.work = .None
+    expect(profile.worked_without_profiler().is_none())
+
+    // Nor is there anything to take off where nobody took samples.
+    profile.work = .Some(work_of(0, .None, 0))
+    expect_equal(profile.worked_without_profiler().get_or(-1), 1000)
+    profile.program.worked = .None
+    expect(profile.worked_without_profiler().is_none())
+}
+
 test "how much a function's time can be off is by Student's t" {
     comparison: Comparison = Comparison.new("C:/nowhere")
 

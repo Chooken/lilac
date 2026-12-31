@@ -24,6 +24,15 @@ private {
     /// program's.
     noters: @bit_native = 0x0
 
+    /// The threads of a program that `lilac profile` built which wait for its end and save its profile: what
+    /// `Os.current_thread_id` says in them, 0 for none. What they do is the profiler's work, not the program's.
+    profiles_watcher: @bit64 = 0x0
+    profiles_saver: @bit64 = 0x0
+
+    is_profiles_thread: function (id: @bit64) Bool =>
+        id == @atomic_load_relaxed_64(ref profiles_watcher)
+        or id == @atomic_load_relaxed_64(ref profiles_saver)
+
     /// What `Profiling` does with what it is told.
     Noters: structure {
         taken: ref function (address: @bit_native, size: Int, owner: @bit_native) nothing

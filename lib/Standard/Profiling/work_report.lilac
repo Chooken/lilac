@@ -60,7 +60,7 @@ WorkReport: structure {
     cores: Int
     /// All threads together, the profiler's own and those that ended too.
     program: WorkDone
-    /// How many nanoseconds of that the profiler's own thread had. None when there was none.
+    /// How many nanoseconds of that the profiler's own threads had. None when there was none.
     profiler: Optional[Int]
     /// Each thread, the one that worked most first. One that a C library started is missing when it ended
     /// before somebody looked.
@@ -68,6 +68,17 @@ WorkReport: structure {
     /// How many threads ended that aren't in the list, since there were more than 4,096, and their sum.
     more_count: Int
     more: WorkDone
+
+    /// How many nanoseconds the program worked without the profiler's own threads. It is taken off the count of the
+    /// whole program, so no thread is missing, whoever started it and whenever it ended. What a recording costs the
+    /// program's own threads is still in it. None where the system doesn't say.
+    worked_without_profiler: function (self: readonly WorkReport) nanos: Optional[Int] {
+        nanos = .None
+
+        if self.program.worked.get() -> all: Int {
+            nanos = .Some((all - self.profiler.get_or(0)).max(0))
+        }
+    }
 
     /// How many cores the program had at work, on average. None where the system doesn't say.
     cores_used: function (self: readonly WorkReport) cores: Optional[Float] {
@@ -203,7 +214,7 @@ WorkReport: structure {
 
             look.running.for_each((thread) {
                 if thread.is_profilers {
-                    // One takes the samples, and one sends all to who watches.
+                    // One takes the samples, one sends all to who watches, and `lilac profile` has two more.
                     if done_of(thread.counts, scale).worked.get() -> worked: Int {
                         report.profiler = .Some(report.profiler.get_or(0) + worked)
                     }
@@ -302,6 +313,7 @@ private {
                     own_name = Threads.ThreadName.NONE
                     is_profilers = thread.id == @atomic_load_relaxed_64(ref profilers_thread)
                         or is_live_thread(thread.id)
+                        or is_profiles_thread(thread.id)
                     counts = counts
                 })
             })

@@ -26,7 +26,7 @@ tell: function (options: readonly Options, run: readonly Run) nothing {
 
     places: AllocationPlaces = AllocationPlaces.of(profile)
     waits: WaitPlaces = WaitPlaces.of(profile)
-    worked: Int = profile.program.worked.get_or(times.worked)
+    worked: Int = worked_by(profile, times)
     tell_allocations(profile.allocations, places)
     tell_waits(profile.timeline, waits, worked)
 
@@ -46,6 +46,18 @@ private {
     /// The widest name.
     MOST_WIDTH: Int => 48
 
+    /// How long the program worked, without the profiler where that is known. The system counts right on a computer
+    /// that is full too, where samples are missing.
+    worked_by: function (profile: readonly SavedProfile, times: readonly FunctionTimes) Int =>
+        profile.worked_without_profiler().get_or(profile.program.worked.get_or(times.worked))
+
+    /// What to add to that where the two can't be told apart. The profiler is in no sample.
+    with_profiler: function (profile: readonly SavedProfile) words: String {
+        is_mixed: Bool = profile.program.worked.is_some()
+            and profile.worked_without_profiler().is_none()
+        words = if is_mixed then " together with the profiler" else ""
+    }
+
     tell_length: function (
         options: readonly Options,
         run: readonly Run,
@@ -54,8 +66,7 @@ private {
         timeline: readonly Profiling.Timeline = ref run.profile.timeline
         threads: Int = count_busiest(timeline)
         length: Int = timeline.end - timeline.start
-        // The system counts right on a computer that is full too.
-        worked: Int = run.profile.program.worked.get_or(times.worked)
+        worked: Int = worked_by(run.profile, times)
         print($"{options.name()} ran for {time_text(length)}")
 
         if run.code != 0 and run.code != INTERRUPTED {
@@ -63,10 +74,12 @@ private {
         }
 
         if threads == 0 {
-            print_line($". It worked for {time_text(worked)}, too short to say where.")
+            print_line(
+                $". It worked for {time_text(worked)}{with_profiler(run.profile)}, too short to say where."
+            )
         } else {
             print(
-                $". It worked for {time_text(worked)}, nearly all of that in {threads_text(threads)}"
+                $". It worked for {time_text(worked)}{with_profiler(run.profile)}, nearly all of that in {threads_text(threads)}"
             )
 
             if threads > 1 {

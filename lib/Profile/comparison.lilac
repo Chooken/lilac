@@ -126,8 +126,12 @@ Comparison: structure {
                 self.has_frames = false
             }
 
-            // With no samples there is nothing to share out.
-            worked: Float = profile.program.worked.get_or(times.worked) as Float
+            // The system counts right on a full computer, where samples are missing. The profiler's threads do
+            // as much in both versions, and would make a change look smaller. With no samples there is
+            // nothing to share out.
+            worked: Float = profile.worked_without_profiler().get_or(
+                profile.program.worked.get_or(times.worked)
+            ) as Float
             nanos: Float = worked / times.worked.max(1) as Float / shared
             self.worked.set(self.count, is_after, worked / shared)
             self.memory.set(self.count, is_after, most_owned(profile) as Float)

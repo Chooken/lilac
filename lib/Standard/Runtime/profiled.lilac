@@ -113,6 +113,7 @@ if @builtin.Build.is_profiled != 0x0 {
         }
 
         watch_profile: function (_nothing: ref unknown) nothing {
+            @atomic_store_relaxed_64(ref profiles_watcher, Os.current_thread_id())
             after: Int = asked_time("LILAC_PROFILE_AFTER")
             length: Int = asked_time("LILAC_PROFILE_LENGTH")
             passed: Int = 0
@@ -167,6 +168,7 @@ if @builtin.Build.is_profiled != 0x0 {
         }
 
         write_profile: function (_nothing: ref unknown) nothing {
+            @atomic_store_relaxed_64(ref profiles_saver, Os.current_thread_id())
             write_what_is_recorded()
             @atomic_store_32(ref save_state, 0x2)
             Os.wake_all(ref save_state)
