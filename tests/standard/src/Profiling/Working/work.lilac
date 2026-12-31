@@ -79,7 +79,9 @@ test "a thread that works has a core for as long as it worked, also when it is o
         // It began before it looked at the clock, by a little, and the length of a tick is measured.
         expect_with(worked < elapsed + elapsed / 20 + 3000000, $"{worked} of {elapsed}")
         check_sums(report)
-        is_right = worked > elapsed - elapsed / 10
+        // Where the system says how long it waited for a core, that is the rest of its time.
+        waited: Int = work.work.waited_for_core.get_or(0)
+        is_right = worked + waited > elapsed - elapsed / 10
         tries += 1
     }
 
