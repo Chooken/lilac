@@ -377,7 +377,7 @@ self-hosting, or holds it up. Each step begins with a look at how others do it, 
 
 | Step | Where | What |
 |---|---|---|
-| **35.1 Command line options** (M) | `Standard` (decided) | A program says which options it takes, and gets their values, the help text and errors with "did you mean". It is how a program reads its arguments: `Process.arguments()` gives raw text, and whether that stays public is decided with it |
+| **35.1 Command line options** (M) | `Standard` (decided) | A program says which options it takes, and gets their values, the help text and errors with "did you mean". It is what the docs and the book show for a program's arguments. `main` takes none, or everyone would think that is the way to read them. `Process.arguments()` stays for whoever wants to read the raw text, and its doc points to the parser (decided) |
 | **35.2 Packages** (L) | `lilac` | Dependencies with versions in `lilac.toml`, a file that keeps what was picked, and a check that a download is what it was |
 | **35.3 Networking** (M) | `Standard` | TCP, UDP, and looking up an address |
 | **35.4 HTTP** (L) | A library of ours, in `Standard` once its shape has settled | A client first, then a server. Windows and macOS bring encryption. Linux doesn't, and we don't write our own: to decide |
