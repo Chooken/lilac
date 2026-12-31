@@ -246,13 +246,16 @@ fn mistakes(text: &str, whole: &Read, random: &mut Random) -> Vec<Mistake> {
     };
     let conditions = parts(Part::Condition, None);
     let patterns = parts(Part::Pattern, None);
+    // Behind an arm that ends in a value `-2` goes on with it, whatever line it is on. Only its `=>` says otherwise.
+    let mut plain_patterns = patterns.clone();
+    plain_patterns.retain(|(start, _)| !text[*start..].starts_with('-'));
     for (name, places, only_behind, text) in [
         ("no condition", &conditions, false, ""),
         ("half a condition", &conditions, true, " > "),
         ("no pattern", &patterns, false, ""),
-        ("two patterns", &patterns, true, ", 2"),
-        ("two captures", &patterns, true, " -> a: Int, b: Int"),
-        ("a capture that is none", &patterns, true, " -> 2"),
+        ("two patterns", &plain_patterns, true, ", 2"),
+        ("two captures", &plain_patterns, true, " -> a: Int, b: Int"),
+        ("a capture that is none", &plain_patterns, true, " -> 2"),
     ] {
         for _ in 0..2 {
             if let Some((start, end)) = places.get(random.below(places.len())) {

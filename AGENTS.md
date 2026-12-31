@@ -3252,7 +3252,8 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   - The way back is `last_read` and `read_before`, never `pos - 1`, which may be a brace that was passed over. `peek_at` counts
     missing braces as `peek` does.
   - `LILAC_SEED=<number>` and `LILAC_ROUNDS=<number>` have the tests with made-up code (`mistakes.rs`, and those of `lilac-lex`, `lilac-tree`
-    and `lilac-format`) make other code, and more: run them so for some minutes after a change here.
+    and `lilac-format`) make other code, and more: run them so for some minutes after a change here. `fuzz.rs` has `LILAC_FUZZ_FIRST` for that, and
+    `LILAC_FUZZ_THREADS`, since on a full computer its limit of time is soon over.
   - After a change, run `LILAC_MISTAKES=<file> cargo test -p lilac-parse --test mistakes -- --nocapture` before and after
     it and compare the two files: 47,000 made-up mistakes, each with what it cost. `recovery.rs` has the cases to read.
 - Lex errors (`E000`) never stop the lexer, and one typo is one error.

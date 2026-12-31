@@ -674,7 +674,10 @@ impl Parser {
         let behind = std::mem::replace(&mut self.pos, open_at);
         let after = self.after_group(0);
         let is_empty = self.peek_at(1).kind == TokenKind::RParen;
-        let body = after.map(|after| self.peek_at(after).kind);
+        // A `=>` that begins a line is of an arm whose pattern is missing. An error it is in any case.
+        let is_body = |token: &&Token| token.kind != TokenKind::FatArrow || !token.newline_before;
+        let body = after.map(|after| self.peek_at(after)).filter(is_body);
+        let body = body.map(|token| token.kind);
         self.pos = behind;
 
         let is_closure =

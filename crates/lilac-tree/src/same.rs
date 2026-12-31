@@ -547,34 +547,47 @@ impl Pairs<'_> {
         let Change {
             start,
             old_end,
-            new_end,
             is_one,
+            ..
         } = self.change;
         if !is_one {
             return;
         }
         for &old in olds {
             let (from, to) = self.old.tree.place(old);
-            let is_around = from <= start && to >= old_end && to - from > old_end - start;
-            if !is_around || self.taken[old] {
+            if from > start || to < old_end || self.taken[old] {
                 continue;
             }
             let place = (from, self.change.moved(to));
-            let is_part = place.1 - place.0 > new_end - start;
             let same = news.iter().find(|new| {
                 self.old_of[**new].is_none()
                     && self.new.kind(**new) == self.old.kind(old)
                     && self.new.tree.place(**new) == place
             });
-            if let Some(&new) = same.filter(|_| is_part) {
-                self.pair_best(old, new, true);
+            if let Some(&new) = same.filter(|new| self.is_around_change(old, **new)) {
+                self.pair_best(old, new);
             }
         }
     }
 
+    /// Whether all that changed, be it one change or several, is in both, and they begin and end where
+    /// they did.
+    fn is_around_change(&self, old: usize, new: usize) -> bool {
+        let Change {
+            start,
+            old_end,
+            new_end,
+            ..
+        } = self.change;
+        let (from, to) = self.old.tree.place(old);
+        let is_around = from <= start && to >= old_end && to - from > old_end - start;
+        let place = self.new.tree.place(new);
+        is_around && place == (from, self.change.moved(to)) && place.1 - place.0 > new_end - start
+    }
+
     /// Pairs two nodes that seem to be the same but for a change inside, unless one was put
     /// around the other: then it is a node in one of them that is more alike.
-    fn pair_best(&mut self, old: usize, new: usize, is_placed: bool) {
+    fn pair_best(&mut self, old: usize, new: usize) {
         let kind = self.old.kind(old);
         let inside = |side: &Side, node: usize| -> Vec<usize> {
             (node + 1..side.tree.nodes[node].next as usize)
@@ -609,6 +622,7 @@ impl Pairs<'_> {
             ]
         };
         let given = alike(self, old, new);
+        let is_placed = self.is_around_change(old, new);
         let mut best = (given, Some((old, new)));
         let others = news.into_iter().map(|at| (old, at));
         for (old, new) in others.chain(olds.into_iter().map(|at| (at, new))) {
@@ -637,7 +651,7 @@ impl Pairs<'_> {
                 .collect()
         };
         for (old, new) in only_ones(named(&self.old, olds), named(&self.new, news)) {
-            self.pair_best(old, new, false);
+            self.pair_best(old, new);
         }
     }
 
@@ -697,7 +711,7 @@ impl Pairs<'_> {
                         || (*other_new == new && *other_old != old && !self.taken[*other_old]))
             });
             if !is_tie {
-                self.pair_best(old, new, false);
+                self.pair_best(old, new);
             }
         }
     }

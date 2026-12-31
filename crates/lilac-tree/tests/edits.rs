@@ -274,6 +274,13 @@ struct Count {
     mixed: usize,
 }
 
+/// Whether both are assignments to one name, at one place. They say too little to be known elsewhere.
+fn set_the_same(before: &Written, now: &Written) -> bool {
+    let target = |written: &Written| written.text.split(" = ").next().map(str::to_owned);
+    let is_assign = before.kind == NodeKind::Assign && now.kind == NodeKind::Assign;
+    is_assign && before.start == now.start && target(before) == target(now)
+}
+
 /// Changes programs, `steps` times between two readings, and counts what became of the
 /// statements that were there before and after.
 fn run(steps: usize) -> Count {
@@ -316,6 +323,8 @@ fn run(steps: usize) -> Count {
                     // One went where another came: nobody can tell whether it was changed.
                     Some(other) if !is_old && !after.contains_key(other) => {}
                     Some(other) if !after.contains_key(other) && before[who].text != now.text => {}
+                    // Two that set the same and changed places look as if each had been given the other's value.
+                    Some(other) if set_the_same(&before[other], now) => {}
                     Some(other) => {
                         let what = format!("{:?} is {now:?}", before[other]);
                         assert!(steps > 1, "{}", said(&what));
@@ -498,6 +507,36 @@ fn what_goes_around_a_node_leaves_it() {
         LAMP,
         &LAMP.replace(value, "self.check(self.oil == 0, 3)"),
         &[(value, Some(value))],
+    );
+}
+
+/// What is put inside may begin as what is around it does, and by its words be more like that than that is itself.
+#[test]
+fn what_has_the_same_condition_as_what_is_around_it_is_new() {
+    let program = |body: &str| format!("main: function () nothing {{\n{body}\n}}\n");
+    let before = "    if count == 2 {
+        if wick == 3 {
+            fill(4)
+        }
+        lamp: Int = x + 1
+        rest(5)
+    }";
+    let after = "    if count == 2 {
+        if wick == 3 {
+            fill(4)
+        }
+        if count == 2 {
+            lamp: Int = x + 1
+        }
+        rest(5)
+    }";
+    check(
+        &program(before),
+        &program(after),
+        &[
+            (before.trim(), Some(after.trim())),
+            ("lamp: Int = x + 1", Some("lamp: Int = x + 1")),
+        ],
     );
 }
 

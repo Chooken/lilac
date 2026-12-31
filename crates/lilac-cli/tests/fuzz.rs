@@ -11,6 +11,9 @@
 //! ```text
 //! LILAC_FUZZ_ITERATIONS=20000 cargo test --release -p lilac-cli --test fuzz
 //! ```
+//!
+//! `LILAC_FUZZ_FIRST=20000` begins at that one, for others than before, and `LILAC_FUZZ_THREADS=6` compiles
+//! no more at once: on a computer that is full, a compile may take longer than the limit.
 
 use std::collections::HashMap;
 use std::io;
@@ -429,13 +432,13 @@ fn compile_watched(seed: &'static Seed, text: String, mode: Mode) -> Result<(), 
     }
 }
 
-fn iterations() -> usize {
-    match std::env::var("LILAC_FUZZ_ITERATIONS") {
+fn number_of(name: &str, otherwise: usize) -> usize {
+    match std::env::var(name) {
         Ok(value) => value
             .trim()
             .parse()
-            .unwrap_or_else(|_| panic!("LILAC_FUZZ_ITERATIONS is not a count: {value:?}")),
-        Err(_) => DEFAULT_ITERATIONS,
+            .unwrap_or_else(|_| panic!("{name} is not a count: {value:?}")),
+        Err(_) => otherwise,
     }
 }
 
@@ -444,15 +447,17 @@ fn mutants_compile_without_panics_or_hangs() {
     // Leaked so compile threads a hang leaves behind may outlive the test.
     let corpus: &'static [Seed] = Vec::leak(corpus());
     assert!(!corpus.is_empty(), "the corpus is empty");
-    let count = iterations();
-    let next = AtomicUsize::new(0);
+    let count = number_of("LILAC_FUZZ_ITERATIONS", DEFAULT_ITERATIONS);
+    let first = number_of("LILAC_FUZZ_FIRST", 0);
+    let next = AtomicUsize::new(first);
     let failures: Mutex<HashMap<usize, String>> = Mutex::new(HashMap::new());
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let workers = number_of("LILAC_FUZZ_THREADS", workers).max(1);
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| loop {
                 let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= count {
+                if index >= first + count {
                     break;
                 }
                 let (seed, text) = mutant(corpus, index);

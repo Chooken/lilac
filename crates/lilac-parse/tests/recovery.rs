@@ -229,6 +229,20 @@ fn a_literal_with_a_mistake_keeps_the_rest() {
     );
 }
 
+/// The `=>` of an arm without a pattern doesn't make a closure of what the arm before it ends in.
+#[test]
+fn a_missing_pattern_behind_parentheses() {
+    one_error(
+        "    match a {\n        1 => (b)\n        => w()\n        3 => v()\n    }",
+        "5: expected `.Tag`, `Either.Tag`, or a literal pattern for match arm, found `=>`",
+        &[
+            (NodeKind::Arm, "1 => (b)"),
+            (NodeKind::Arm, "=> w()"),
+            (NodeKind::Arm, "3 => v()"),
+        ],
+    );
+}
+
 /// A `}` too many may stand right behind a `(` that the parser goes back to.
 #[test]
 fn an_extra_brace_behind_a_parenthesis() {

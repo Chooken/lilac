@@ -3486,6 +3486,9 @@ The memory was measured on Windows only. The calls that have Linux and macOS giv
 - **A `}` too many right behind a `(` no longer stops the parser** (found by CI's Mac): `a: Int = (})`. It went back one token for the `(` and stood at the brace that it had
   passed over. Now there is one way to go back, and looking ahead sees missing braces as going there does. The tests with made-up code try the same on every system, and other
   code with `LILAC_SEED`.
+- **What longer runs with other code found.** In `0 => (b)` above an arm without its pattern, `=> w()`, the two were taken for a closure. And an `if` put into another one with the same
+  condition could get the outer one's number: what still begins and ends where it did now counts for more than its words. Over 4,000 made-up programs, eight edits at a time, 805
+  numbers went to another statement and 2,288,492 stayed; it was 812.
 
 ### 32.5 Trying a function (L)
 
