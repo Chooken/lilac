@@ -684,4 +684,4 @@ take them all in, functions and parts in less than 0.1 ms each time after the fi
 **What went wrong on the way.** A thread with ten million parts a second always had full blocks to send, so the blocks that others were still filling never had their turn, and the samples with them: the table stood still. Threads
 without such a backlog go first now, up to half of what one look can send. And `List.add_view` made room for exactly what came each time, so putting a timeline together copied 43 GiB for 66 MB. `lilac profile` said so. It doubles now, as `add_slice` did.
 
-**Not here:** a program of another user, or one with administrator's rights, for a viewer without them. Watching from another computer. A program that never asked for it. On Linux and macOS it only compiles so far: nobody has run it there.
+**Not here:** a program of another user, or one with administrator's rights, for a viewer without them. Watching from another computer. A program that never asked for it. On Linux it was run and tried by hand (Ubuntu 24.04), root's viewer can connect to anybody's program there, and nobody else's. On macOS it only compiles so far: nobody has run it there.

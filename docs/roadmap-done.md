@@ -3755,7 +3755,7 @@ memory. `--live=game` watches one that runs already. For viewers `Profile` has `
 - **A viewer that is slow or dies** keeps nobody waiting. It is told how many records it missed.
 - **Quick with a long recording:** with 2,160,000 parts, less than 0.1 ms for functions and parts, and 1.4 ms for a stretch with a thousand of them.
 
-**What isn't there:** a program of another user, or on another computer. On Linux and macOS it compiles, and nobody has run it there yet.
+**What isn't there:** a program of another user, or on another computer. On macOS it compiles, and nobody has run it there yet. On Linux all of it was run: another user can't even list who may be watched, and what a killed program left behind goes with the next one that lets itself be watched.
 
 ### 33.8 What a window asks of a profile
 

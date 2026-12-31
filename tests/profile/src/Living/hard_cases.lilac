@@ -383,20 +383,22 @@ test "who waits, who allocates and how much each thread worked come too" {
         ref connection,
         ref profile,
         ref all,
-        (seen) Bool => seen.allocations().noted > 10
+        (seen) Bool => seen.allocations().noted > 10 and has_slept(seen)
     )
 
     work: Profiling.WorkReport = profile.work().get_or_panic()
     expect(work.program.worked.get_or(1) > 0)
-    waits: List[Profiling.ThreadWait] = profile.timeline(0, Int.MAX).waits
-    slept: Bool = false
-
-    waits.view().for_each((wait) {
-        slept = slept or wait.kind == .Sleep and wait.length >= 30000000
-    })
-
-    expect(slept)
     expect_equal(kept.get_count(), 200)
+}
+
+/// Whether the sleep of 30 milliseconds came. Two clocks tell when it began and how long it was, and those
+/// go a few millionths apart.
+has_slept: function (profile: readonly LiveProfile) slept: Bool {
+    slept = false
+
+    profile.timeline(0, Int.MAX).waits.view().for_each((wait) {
+        slept = slept or wait.kind == .Sleep and wait.length >= 29990000
+    })
 }
 
 test "bytes that end anywhere, come in pieces or are damaged do no harm" {
@@ -410,7 +412,14 @@ test "bytes that end anywhere, come in pieces or are damaged do no harm" {
     measure_many(200)
     work_for(30)
     outer.end()
-    read_until(ref connection, ref profile, ref all, (seen) Bool => count_of(seen, "outer") == 1)
+
+    read_until(
+        ref connection,
+        ref profile,
+        ref all,
+        (seen) Bool => ended_count_of(seen, "outer") == 1
+    )
+
     connection.end()
 
     // The program ended in the middle of whatever it wrote.
