@@ -105,6 +105,33 @@ test "a file that isn't here is named, with the reason" {
     expect(text.contains("Nobody knows where 13.3%"))
 }
 
+test "a library of macOS' own is no missing file" {
+    List[String] {
+        "/usr/lib/system/libsystem_kernel.dylib",
+        "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit"
+    }.view().for_each((path) {
+        profile: SavedProfile = with_samples(
+            List[Profiling.ThreadSample] { sample(0, 0, 100) },
+            List[Profiling.SampledCall] { call(-1, 16) }
+        )
+        profile.timeline.files = List[Profiling.CodeFile] { file_at(path, "0102") }
+        text: String = $"{FunctionTimes.of(profile)}"
+        expect(text.contains(": macOS keeps its own libraries in one large file"))
+    })
+
+    // Linux has its libraries there too.
+    profile: SavedProfile = with_samples(
+        List[Profiling.ThreadSample] { sample(0, 0, 100) },
+        List[Profiling.SampledCall] { call(-1, 16) }
+    )
+    profile.timeline.files = List[Profiling.CodeFile] { file_at(
+        "/usr/lib/not here/libc.so.6",
+        "0102"
+    ) }
+    text: String = $"{FunctionTimes.of(profile)}"
+    expect(text.contains("it isn't on this computer"))
+}
+
 test "another computer isn't asked for a file" {
     profile: SavedProfile = with_samples(
         List[Profiling.ThreadSample] { sample(0, 0, 100) },

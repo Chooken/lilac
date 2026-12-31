@@ -27,6 +27,9 @@ NameProblem: either {
     /// There is no such file here, or only on another computer.
     NotHere
 
+    /// It is one of macOS' own libraries. Since macOS 11 these are no files, but parts of one large one.
+    InSystem
+
     /// It has no names, or can't be read.
     Unreadable: SymbolError
 
@@ -34,6 +37,11 @@ NameProblem: either {
         match self {
             .OtherBuild => out.write("another build of it is there now")
             .NotHere => out.write("it isn't on this computer")
+            .InSystem => {
+                out.write(
+                    "macOS keeps its own libraries in one large file, and their names aren't read from it"
+                )
+            }
             .Unreadable -> error: readonly SymbolError => out.write($"{error}")
         }
     }
@@ -93,8 +101,12 @@ private {
                     fail
                 }
 
+                // For some a file is there all the same, and it isn't what ran.
+                without_it: NameProblem = if is_of_mac(self.path) then .InSystem else .NotHere
+                other: NameProblem = if is_of_mac(self.path) then .InSystem else .OtherBuild
+
                 info: Io.PathInfo = Io.path_info(self.path) else {
-                    problem = .NotHere
+                    problem = without_it
                     fail
                 }
 
@@ -104,7 +116,7 @@ private {
                 }
 
                 if not self.is_same_build(info) {
-                    problem = .OtherBuild
+                    problem = other
                     fail
                 }
 
@@ -151,6 +163,11 @@ private {
         is_elsewhere = bytes.get_count() < 2
             or is_slash(bytes.get(0)) and is_slash(bytes.get(1))
     }
+
+    /// Whether macOS brings this library along. Linux has none with such a name.
+    is_of_mac: function (path: readonly String) Bool =>
+        path.starts_with("/System/")
+        or path.starts_with("/usr/lib/") and path.ends_with(".dylib")
 
     is_slash: function (byte: Byte) Bool => byte == 0x2F or byte == 0x5C
 }

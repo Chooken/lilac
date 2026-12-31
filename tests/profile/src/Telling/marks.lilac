@@ -71,7 +71,7 @@ test "what is wrong with a file is said with its path as code" {
         "it has no names of its functions, and doesn't say which file has them"
     )
 
-    List[NameProblem] { .OtherBuild, .NotHere }.view().for_each((problem) {
+    List[NameProblem] { .OtherBuild, .NotHere, .InSystem }.view().for_each((problem) {
         first_marked($"{problem}")
     })
 
