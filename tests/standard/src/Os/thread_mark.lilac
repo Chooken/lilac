@@ -1,0 +1,90 @@
+// The numbers by which a sum says whose they are.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Testing
+
+/// Nobody is taken for one of the two or three others whose marks are the sum.
+check_others: function (own: Int, first: Int, second: Int, third: Int) nothing {
+    sum: Int = first.wrapping_add(second)
+    expect(own == first or own == second or not Os.is_mark_alone(sum, own))
+    expect(own == first or own == second or own == third
+            or not Os.is_mark_alone(sum.wrapping_add(third), own))
+}
+
+marks_of: function (first: Int, step: Int) marks: List[Int] {
+    marks = List[Int].new()
+
+    index: Int = 0
+    loop if index < 64 {
+        mark: Int = Os.thread_mark((first + index * step).to_uint64_wrapping())
+        expect(mark != 0 and mark != 1)
+        expect(not marks.contains(mark))
+        marks.add(mark)
+        index += 1
+    }
+}
+
+test "a thread between two others isn't taken for both" {
+    low: Int = Os.thread_mark(1001)
+    own: Int = Os.thread_mark(1002)
+    high: Int = Os.thread_mark(1003)
+    expect(not Os.is_mark_alone(low.wrapping_add(high), own))
+    expect(not Os.is_mark_alone(low.wrapping_add(own).wrapping_add(high), own))
+
+    // And one whose id is twice another's.
+    expect(not Os.is_mark_alone(Os.thread_mark(8000), Os.thread_mark(4000)))
+    expect(not Os.is_mark_alone(Os.thread_mark(4000), Os.thread_mark(8000)))
+}
+
+test "a thread knows its own, up to four" {
+    List[Int] { 1, 1002, 4000, 123456789 }.view().for_each((thread) {
+        mark: Int = Os.thread_mark(thread.to_uint64_wrapping())
+        expect(not Os.is_mark_alone(0, mark))
+        sum: Int = 0
+
+        count: Int = 1
+        loop if count <= 4 {
+            sum = sum.wrapping_add(mark)
+            expect(Os.is_mark_alone(sum, mark))
+            count += 1
+        }
+    })
+}
+
+test "no two or three of 64 threads are taken for another" {
+    // As Linux gives ids, and as Windows does.
+    List[Int] { 1, 4 }.view().for_each((step) {
+        marks: List[Int] = marks_of(1000, step)
+
+        own: Int = 0
+        loop if own < marks.get_count() {
+            first: Int = 0
+            loop if first < marks.get_count() {
+                expect(first == own or not Os.is_mark_alone(marks.read(first), marks.read(own)))
+
+                second: Int = first
+                loop if second < marks.get_count() {
+                    third: Int = second
+                    loop if third < marks.get_count() {
+                        check_others(
+                            marks.read(own),
+                            marks.read(first),
+                            marks.read(second),
+                            marks.read(third)
+                        )
+
+                        third += 1
+                    }
+
+                    second += 1
+                }
+
+                first += 1
+            }
+
+            own += 1
+        }
+    })
+}

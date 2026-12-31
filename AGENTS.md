@@ -2911,7 +2911,10 @@ Where things live:
   `Summary::shared`; a function value may be any function whose address is
   taken (`Facts::by_values`). A reference used after such a change makes its
   access `risky`; the change is one of `Accesses::changes`. Then
-  `insert_accesses` writes the calls into the HIR, last: at the access and
+  `insert_accesses` writes the calls into the HIR, last. An access counts for all that is made from it, a guard
+  too, so a change leaves the function's own out unless it breaks a reference that is **used afterwards** (`Asked::breaks`,
+  filled in by `Walk::used`). Behind a lock `Shared` adds up a number of each thread (`borrow_mark`), since a thread
+  that waits for the lock has a borrow too. `Os.thread_mark` mixes the id, or the sum of two neighbours' would be twice one's own. The calls go at the access and
   the change with `HirExprKind::Then` (a value, then statements the
   expression walks do not see), and at the ends by `liveness::live_at` and
   `Accesses::holders` (`Plan`), over hidden zeroed locals

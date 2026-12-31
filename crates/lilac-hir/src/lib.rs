@@ -879,7 +879,7 @@ pub enum HirPattern {
 /// An expression's number in its function's body ([`HirBlock::number`]).
 /// Two expressions may share a span (a desugaring builds several from one
 /// piece of source), never a number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExprId(u32);
 
 impl ExprId {

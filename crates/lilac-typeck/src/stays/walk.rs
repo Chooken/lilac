@@ -59,8 +59,8 @@ struct Flow {
     pending: BTreeMap<u32, BTreeSet<Overlap>>,
     /// Those that a change through another access breaks when both reach
     /// one value, which only the running program knows: the accesses they
-    /// point into.
-    risks: BTreeMap<u32, BTreeSet<u32>>,
+    /// point into, each with that change if it is one that asks.
+    risks: BTreeMap<u32, BTreeSet<(u32, Option<ExprId>)>>,
 }
 
 type State = Option<Flow>;
@@ -1649,7 +1649,8 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         });
         let accesses = self.accesses.get_mut();
         let through_access = access_of(event.point.root);
-        let mut all_broken = BTreeSet::new();
+        let asks = through_access.map(|_| event.id);
+        let mut broken_now = BTreeSet::new();
         let Some(state) = &mut self.state else { return };
         let broken = |points: &Points, accesses: &Accesses| -> BTreeSet<u32> {
             let of_access = |point: &Point| {
@@ -1662,7 +1663,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         for (index, waiting) in self.waiting.iter().enumerate() {
             if Some(index) != from && waiting.is_checked {
                 let risky = broken(&waiting.points, accesses);
-                all_broken.extend(risky.iter().copied());
+                broken_now.extend(risky.iter().copied());
                 accesses.risky.extend(risky);
             }
         }
@@ -1671,15 +1672,16 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             if !safe.contains(holder) {
                 let risky = broken(points, accesses);
                 if !risky.is_empty() {
-                    all_broken.extend(risky.iter().copied());
-                    state.risks.entry(*holder).or_default().extend(risky);
+                    // It matters once the holder is used again (`used`).
+                    let noted = state.risks.entry(*holder).or_default();
+                    noted.extend(risky.into_iter().map(|access| (access, asks)));
                 }
             }
         }
         if let Some(access) = through_access {
             let asked = accesses.changes.entry(event.id).or_default();
             asked.through.insert(access);
-            asked.breaks.extend(all_broken);
+            asked.breaks.extend(broken_now);
         }
     }
 
@@ -1845,8 +1847,15 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     /// once.
     fn used(&mut self, local: u32, span: Span) {
         let Some(state) = &mut self.state else { return };
-        if let Some(risky) = state.risks.get(&local) {
-            self.accesses.get_mut().risky.extend(risky);
+        if let Some(risks) = state.risks.get(&local) {
+            let accesses = self.accesses.get_mut();
+            for (access, change) in risks {
+                accesses.risky.insert(*access);
+                let asked = change.and_then(|id| accesses.changes.get_mut(&id));
+                if let Some(asked) = asked {
+                    asked.breaks.insert(*access);
+                }
+            }
         }
         if let Some(pairs) = state.pending.get(&local) {
             self.summary.overlaps.extend(pairs.iter().cloned());

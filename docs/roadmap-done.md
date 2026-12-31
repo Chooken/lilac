@@ -1621,6 +1621,11 @@ The Lost Grammar's tests pass unchanged.
 Not covered: a reference that a function hands back from inside a `Shared`
 (Waffle's `Components.get`), whose access ends with the function.
 
+**Two good programs panicked** (mended 2026-12-31, found by eight threads that asked for the names of one profile). A `Shared[Mutex[T]]` whose
+value is replaced through the guard, after a reference into the old value that nobody uses any more, counted that reference, also with
+one thread. Now a change asks only for references that are used after it. And a thread that waits for the lock has the `Mutex` in use, so the one
+that had the lock couldn't change the value. Behind a lock each thread now counts for itself.
+
 ### 9.12 Globals (M) [memory safety 5]
 
 A reference into a global is tracked like one into a local, and the

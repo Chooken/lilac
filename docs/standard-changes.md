@@ -67,6 +67,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Mended.** A file with a very deep way through one library without names took time by the square of its depth.
 - **Tests.** `tests/profile` (`Telling/working.lilac`), `bench/profile-reader`.
 
+## Replacing a value behind a lock in a `Shared` (9.11)
+
+- **Mended.** `Shared[Mutex[T]]` could panic with "a `Shared` value changes while a reference into it is still in use" in a program that is right: when another thread waited for the
+  lock, and when a reference into the old value was still there but not used any more.
+- **What it still finds.** A change by the thread that uses such a reference itself, as with `get_unlocked` through a second handle. Not when another thread waits at that moment.
+- **In `Standard.Os`.** `thread_mark` and `is_mark_alone`: a sum that says whether it is one thread's.
+- **What it costs.** Two locks with a reference into each value and two changes: 27.6 ns before and 28.4 after, about as much as two runs differ.
+- **Tests.** `tests/standard`'s `Sync/shared_lock.lilac`, `Os/thread_mark.lilac` and `Memory/shared_access`.
+
 ## Which thread is the main one (33.8)
 
 - **What.** `TimelineTrack.is_main` and `ThreadWork.is_main` mark the thread that the program began with, also where it only waits. Without a name of its own it is called

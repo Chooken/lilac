@@ -74,8 +74,8 @@ pub(crate) struct Accesses {
 pub(crate) struct Asked {
     /// The accesses it goes through.
     pub(crate) through: BTreeSet<u32>,
-    /// Those of the same function it could break a reference of. Any other
-    /// one does not count when it asks.
+    /// Those of the same function it could break a reference of that is used
+    /// afterwards. Any other one does not count when it asks.
     pub(crate) breaks: BTreeSet<u32>,
 }
 

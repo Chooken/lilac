@@ -1,0 +1,37 @@
+// Who of several threads is among those that a single word counts.
+
+using Standard
+
+/// A number for the thread with this id ([current_thread_id]), to add to a sum that says who uses something. It is
+/// always the same for one id, and never 0 or 1.
+///
+/// Ids lie close together, so the sum of two is often twice a third. These numbers are mixed as SplitMix64 mixes its
+/// own, so sums of them only meet by chance: about once in 2^61.
+thread_mark: function (thread: @bit64) Int =>
+    (@bit_or_64(
+        folded(
+            @i_mul_64(
+                folded(@i_mul_64(folded(thread, 0x1E), 0xBF58476D1CE4E5B9), 0x1B),
+                0x94D049BB133111EB
+            ),
+            0x1F
+        ),
+        0x2
+    ) as Uint64).to_int_wrapping()
+
+/// Whether `sum` is that of `mark` alone, up to four times.
+///
+/// More aren't looked for: nobody has five references into one value in use at once, and each would cost a step.
+/// When other threads are in the sum too, it is no multiple of `mark`, and the answer is no although this one may be
+/// among them. So a yes is right, but for that chance, and a no can miss something.
+is_mark_alone: function (sum: Int, mark: Int) Bool =>
+    sum != 0
+    and (sum == mark
+            or sum == mark.wrapping_multiply(2)
+            or sum == mark.wrapping_multiply(3)
+            or sum == mark.wrapping_multiply(4))
+
+private {
+    folded: function (number: @bit64, shift: @bit64) @bit64 =>
+        @bit_xor_64(number, @bit_shift_right_u_64(number, shift))
+}

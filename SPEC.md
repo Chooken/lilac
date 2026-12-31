@@ -1677,7 +1677,7 @@ cannot decide:
   from it, on every path.
 - `@on_change` before a change that goes through an access and could break a
   reference inside the value. References of the same function that this change
-  cannot break are not counted while it asks.
+  cannot break, or that are not used after it, are not counted while it asks.
 
 An access that nothing could break calls nothing. A hook gets a copy of the
 handle's bits, which may outlive the handle, so `@on_borrow` keeps in place

@@ -1,5 +1,6 @@
 using Standard.Sync as Sync
 using Standard.Heap as Heap
+using Standard.Os as Os
 
 /// One value on the heap with many owners: copying a `Shared` gives another
 /// owner of the same value (nothing is copied but the handle), and the value
@@ -86,19 +87,19 @@ Shared[T]: structure {
     @on_borrow: function (self) nothing {
         if @builtin.Build.runtime_checks {
             self.ptr.weak_references.increment()
-            self.ptr.borrows.increment()
+            self.ptr.borrows.get_then_add(borrow_mark[T]())
         }
     }
 
     @on_borrow_end: function (self) nothing {
         if @builtin.Build.runtime_checks {
-            self.ptr.borrows.decrement()
+            self.ptr.borrows.get_then_subtract(borrow_mark[T]())
             release[T](ref self.ptr)
         }
     }
 
     @on_change: function (self) nothing {
-        if @builtin.Build.runtime_checks and self.ptr.borrows.get() != 0 {
+        if @builtin.Build.runtime_checks and has_own_borrow(self.ptr.borrows.get(), borrow_mark[T]()) {
             @check_failed("a `Shared` value changes while a reference into it is still in use")
         }
     }
@@ -182,11 +183,22 @@ private {
         // The `Weak`s, plus one held by all the `Shared`s together, so the
         // last `Shared` and the last `Weak` never both free the memory.
         weak_references: Sync.AtomicInt
-        // The references in use that a change could break (`@on_borrow`).
+        // The references in use that a change could break (`@on_borrow`): the sum of their marks.
         borrows: Sync.AtomicInt
         allocator: Heap.Allocator
         data: T
     }
+
+    // What a reference counts for: 1, or behind a lock a number that each thread has of its own.
+    borrow_mark[T]: function () Int =>
+        if @has_constant(T, IS_SYNCHRONIZED, Bool) then Os.thread_mark(Os.current_thread_id())
+        else 1
+
+    // Whether this thread has a reference in use itself. Behind a lock those of others are no danger: whoever only
+    // waits for the lock has one too, and must not keep the one that has it from changing the value. So with those of
+    // others among them nothing is said, and up to four of its own are known (`Os.is_mark_alone`).
+    has_own_borrow: function (borrows: Int, mark: Int) Bool =>
+        if mark == 1 then borrows != 0 else Os.is_mark_alone(borrows, mark)
 
     // Gives up one weak count, freeing the memory (the value is already
     // dropped) with the last.

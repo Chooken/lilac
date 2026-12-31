@@ -1,0 +1,143 @@
+// A lock in a `Shared`, which is how several threads change one value.
+
+using Standard
+using Standard.Collections
+using Standard.Sync
+using Standard.Testing
+using Standard.Threads
+
+/// Puts a new list in place of the one in there.
+refill: function (lists: readonly Shared[Mutex[Optional[List[Int]]]], first: Int) nothing {
+    guard: MutexGuard[Optional[List[Int]]] = lists.read().lock()
+    guard.value() = .Some(List[Int] { first, 1, 2 })
+}
+
+/// Puts a new list in place of the old one again and again, and reads it.
+Replacer: structure {
+    lists: Shared[Mutex[Optional[List[Int]]]]
+    /// Another one, which the compiler can't tell from the first.
+    own: Shared[Mutex[Optional[List[Int]]]]
+    seen: Int
+
+    run: function (self) nothing {
+        turn: Int = 0
+        loop if turn < 200 {
+            guard: MutexGuard[Optional[List[Int]]] = self.lists.read().lock()
+
+            if guard.value().is_none() {
+                guard.value() = .Some(List[Int] { turn, 1, 2 })
+            }
+
+            if guard.value().get_ref() -> list: ref List[Int] {
+                refill(self.own, turn)
+                self.seen += list.get_count()
+            }
+
+            guard.value() = .None
+            turn += 1
+        }
+    }
+}
+
+no_list: function () Shared[Mutex[Optional[List[Int]]]] =>
+    Shared[Mutex[Optional[List[Int]]]].new(Mutex[Optional[List[Int]]].new(.None))
+
+test "threads that wait for a lock don't keep the one that has it from changing the value" {
+    lists: Shared[Mutex[Optional[List[Int]]]] = no_list()
+
+    threads: ThreadGroup[Replacer] = ThreadGroup[Replacer].new()
+    loop if threads.get_count() < 8 {
+        threads.start(Replacer { lists = lists, own = no_list(), seen = 0 })
+    }
+
+    threads.join().view().for_each((replacer) {
+        expect_equal(replacer.seen, 600)
+    })
+}
+
+/// A lock that counts who asked for it, and so who has its `Mutex` in use already.
+CountingLock: structure {
+    asked: AtomicInt
+    list: Mutex[Optional[List[Int]]]
+
+    IS_SYNCHRONIZED: Bool => true
+
+    lock: function (self: readonly CountingLock) guard: MutexGuard[Optional[List[Int]]] {
+        self.asked.increment()
+        guard = self.list.lock()
+    }
+}
+
+new_counting: function () Shared[CountingLock] => Shared[CountingLock].new(CountingLock {
+    asked = AtomicInt.new(0)
+    list = Mutex[Optional[List[Int]]].new(.None)
+})
+
+refill_counting: function (lock: readonly Shared[CountingLock], first: Int) nothing {
+    guard: MutexGuard[Optional[List[Int]]] = lock.read().lock()
+    guard.value() = .Some(List[Int] { first, 1, 2 })
+}
+
+/// Waits for the lock, and then has the value as [Replacer] has it.
+Waiter: structure {
+    lock: Shared[CountingLock]
+    own: Shared[CountingLock]
+    seen: Int
+
+    run: function (self) nothing {
+        guard: MutexGuard[Optional[List[Int]]] = self.lock.read().lock()
+
+        if guard.value().get_ref() -> list: ref List[Int] {
+            refill_counting(self.own, 0)
+            self.seen = list.get_count()
+        }
+
+        guard.value() = .Some(List[Int] { 1, 2, 3 })
+    }
+}
+
+test "a value changes while others are certain to wait for its lock" {
+    round: Int = 0
+    loop if round < 20 {
+        lock: Shared[CountingLock] = new_counting()
+        waiters: ThreadGroup[Waiter] = ThreadGroup[Waiter].new()
+        guard: MutexGuard[Optional[List[Int]]] = lock.read().lock()
+
+        loop if waiters.get_count() < 1 + round % 4 {
+            waiters.start(Waiter { lock = lock, own = new_counting(), seen = 0 })
+        }
+
+        // All of them, and this one.
+        loop if lock.read().asked.get() < waiters.get_count() + 1 {
+            sleep(1)
+        }
+
+        guard.value() = .Some(List[Int] { 1, 2 })
+
+        if guard.value().get_ref() -> list: ref List[Int] {
+            refill_counting(new_counting(), 0)
+            expect_equal(list.get_count(), 2)
+        }
+
+        guard.value() = .Some(List[Int] { 1, 2, 3 })
+        @move(guard).unlock()
+
+        waiters.join().view().for_each((waiter) {
+            expect_equal(waiter.seen, 3)
+        })
+
+        round += 1
+    }
+}
+
+test "a thread that has a reference itself can't change the value past the lock" {
+    lists: Shared[Mutex[Optional[List[Int]]]] = no_list()
+    other: Shared[Mutex[Optional[List[Int]]]] = lists
+    refill(lists, 1)
+
+    if lists.value().get_unlocked().get_ref() -> list: ref List[Int] {
+        expect_check_failed("a `Shared` value changes while a reference into it is still in use")
+        other.value().get_unlocked() = .None
+        expect_equal(list.get_count(), 3)
+    }
+}
