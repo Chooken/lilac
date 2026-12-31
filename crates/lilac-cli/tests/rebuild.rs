@@ -540,6 +540,74 @@ fn a_watched_program_that_reads_comments_is_a_fresh_one() {
     assert_eq!(project.run(), "hello 9 2 sides A tile.");
 }
 
+/// The comments may change before anything reads one, or in the same save, and
+/// after the last reader is gone.
+#[test]
+fn a_watched_program_begins_and_ends_to_read_comments() {
+    let Some(project) = Project::new("readers") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let shapes = "src/Shapes/shapes.lilac";
+    let documented = SHAPES
+        .replace("Square: structure", "/// First.\nSquare: structure")
+        .replace("    side: Int", "    /// Long.\n    side: Int");
+    project.write(shapes, &documented);
+    let plain = "$\"{sides.get_count()} sides\"";
+    let of_type = "$\"{@type_doc(Square)}\"";
+    let of_field = "$\"{@field_doc(Square, 0x0)}\"";
+    let watch = Watch::new(&project);
+    watch.until("Finished");
+
+    // The comment changes alone, which another program isn't made for. A later
+    // edit of a body reads it.
+    watch.replace(shapes, "First.", "Second.");
+    watch.until_fresh("a comment alone");
+    watch.replace(shapes, plain, of_type);
+    watch.until_fresh("then a reader");
+    assert_eq!(project.run(), "hello 9 Second.");
+
+    // The last reader goes, and then the comment changes.
+    watch.replace(shapes, of_type, plain);
+    watch.until_fresh("no reader");
+    assert_eq!(project.run(), "hello 9 2 sides");
+    watch.replace(shapes, "Second.", "Third.");
+    watch.until_fresh("a comment that was read once");
+    assert_eq!(project.run(), "hello 9 2 sides");
+
+    // Both in one save, for a type and for a field.
+    let text = project.read(shapes);
+    let both = text.replace("Third.", "Fourth.").replace(plain, of_type);
+    project.write(shapes, &both);
+    watch.until_fresh("a comment and its reader");
+    assert_eq!(project.run(), "hello 9 Fourth.");
+    let both = both.replace("Long.", "Longer.").replace(of_type, of_field);
+    project.write(shapes, &both);
+    watch.until_fresh("a field's comment and its reader");
+    assert_eq!(project.run(), "hello 9 Longer.");
+}
+
+/// The same in one save when no program before it ever read a comment.
+#[test]
+fn a_watched_program_reads_a_comment_of_the_same_save() {
+    let Some(project) = Project::new("one-save") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let shapes = "src/Shapes/shapes.lilac";
+    let documented = SHAPES.replace("Square: structure", "/// First.\nSquare: structure");
+    project.write(shapes, &documented);
+    let watch = Watch::new(&project);
+    watch.until("Finished");
+    let reader = "$\"{@type_doc(Square)}\"";
+    let both = documented
+        .replace("First.", "Second.")
+        .replace("$\"{sides.get_count()} sides\"", reader);
+    project.write(shapes, &both);
+    watch.until_fresh("a comment and its first reader");
+    assert_eq!(project.run(), "hello 9 Second.");
+}
+
 /// A note says its line, so what an edit moves is another program, and one more
 /// type needs one more `@note`.
 #[test]
