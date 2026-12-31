@@ -219,6 +219,17 @@ test "a function that takes half of the work is worth a word, with how sure that
         "`lib.dll+0x30` takes 75.0% of the work by itself, give or take 2.8: 750.00 µs, 100.0% of that for `lib.dll+0x10`. Twice as quick, it would save 37.5%."
     )
 
+    // The threads worked three times as long as the samples say, so nobody knows what most of it was.
+    times: FunctionTimes = FunctionTimes.of(with_samples(samples, calls))
+    times.counted = 3000000
+    list = Advice.about_functions(times)
+    expect_equal(list.get_count(), 1)
+    expect(list.get(0).kind == .FewSamples)
+    expect_equal(
+        list.get(0).text,
+        "The samples say where 1.00 ms of the 3.00 ms went that the threads worked. So a share says little here: record for longer."
+    )
+
     list = Advice.about_functions(FunctionTimes.of(with_samples(few, calls)))
     expect_equal(list.get_count(), 2)
     expect(list.get(1).kind == .FewSamples)

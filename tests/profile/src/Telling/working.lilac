@@ -738,6 +738,8 @@ tell_line: function (profile: readonly SavedProfile) nothing {
     // As if there had been many samples, all in one place.
     largest: Profiling.SampledCall = profile.timeline.calls.read(0)
     other: SavedProfile = profile
+    // What the threads really worked doesn't belong to these.
+    other.work = .None
     other.timeline.calls = List[Profiling.SampledCall] {
         largest, Profiling.SampledCall { caller = -1, file = -1, place = 4096 }
     }

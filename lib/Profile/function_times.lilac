@@ -34,6 +34,9 @@ FunctionTimes: structure {
     cut_short: Int
     /// How many samples there are of threads that worked.
     samples: Int
+    /// How many nanoseconds the threads worked by what the system counted, which is what [FunctionTimes.worked]
+    /// should come to. 0 when nobody knows, as for a stretch of time.
+    counted: Int
 
     private {
         // How many samples say as much as all of these do together.
@@ -54,6 +57,14 @@ FunctionTimes: structure {
     ) times: FunctionTimes {
         names: FunctionNames = FunctionNames.of(profile, folder)
         times = names.work(profile.timeline, WorkFilter.ALL).times
+
+        if profile.work.read() -> work: readonly Profiling.WorkReport {
+            times.counted = work.more.worked.get_or(0)
+
+            work.threads.view().for_each((thread) {
+                times.counted += thread.work.worked.get_or(0)
+            })
+        }
     }
 
     /// How much of the work took `nanos`, such as a function's [FunctionTime.own].

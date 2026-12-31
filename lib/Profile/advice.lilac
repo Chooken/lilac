@@ -202,6 +202,16 @@ private {
             return
         }
 
+        // Then the shares are those of a small part of the work, and nobody knows of which.
+        if times.worked < times.counted / 2 {
+            list.add(Advice.new(
+                .FewSamples,
+                "",
+                $"The samples say where {time_text(times.worked)} of the {time_text(times.counted)} went that the threads worked. So a share says little here: record for longer."
+            ))
+            return
+        }
+
         times.files.view().for_each((file) {
             problem: readonly NameProblem = file.problem.read() else {
                 return

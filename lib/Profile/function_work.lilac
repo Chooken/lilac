@@ -163,6 +163,7 @@ FunctionWork: structure {
                     nowhere = sums.nowhere
                     cut_short = sums.cut_short
                     samples = sums.samples
+                    counted = 0
                     certainty = sums.certainty()
                 }
                 calls = List[WorkCall].new()
