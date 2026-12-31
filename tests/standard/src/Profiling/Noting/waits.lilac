@@ -449,9 +449,11 @@ test "a file that is written and read is said by its path" {
     path: String = "noted-waits.txt"
     text: String = String.repeat("x", 1000000)
 
-    // A quick disk may need less than it takes to be noted each time.
+    // A write is noted when it lies across the end of a stretch, by chance where it is shorter than one. A
+    // Mac wrote this in 0.1 ms, where a stretch is 1.4 ms: of 30 writes none was noted in 35 of 400
+    // tries, and of 300 none is once in a billion.
     index: Int = 0
-    loop if index < 30 {
+    loop if index < 300 {
         Io.write_file(path, $"{text}") else {
             @panic("it can't be written")
         }
@@ -628,6 +630,10 @@ test "short waits are noted by chance, and add up to no more than there was time
     })
 }
 
+/// What is noted is whole stretches, so it may be up to one more than the reads took. They have to take many:
+/// a Mac needed 9 ms for 20,000 of them, and one stretch of 1.4 ms is more than the tenth that is allowed.
+READS: Int => 100000
+
 test "each short one that is noted stands for those that aren't" {
     path: String = "short-waits.txt"
 
@@ -646,7 +652,7 @@ test "each short one that is noted stands for those that aren't" {
         }
 
         index: Int = 0
-        loop if index < 20000 {
+        loop if index < READS {
             _count: Int = file.read(text.get_unsafe_slice()) else {
                 @panic("it can't be read")
             }
@@ -658,7 +664,7 @@ test "each short one that is noted stands for those that aren't" {
     length: Int = Profiling.now() - began
     place: Profiling.WaitPlace = only(recording.waits(), .Reading)
     expect_with(place.total <= length + length / 10, $"{place.total} of {length}")
-    expect_with(place.count > 5000 and place.count < 40000, $"{place.count} times")
+    expect_with(place.count > READS / 4 and place.count < READS * 2, $"{place.count} times")
 
     Io.remove_file(path) else {
         @panic("it can't be removed")
