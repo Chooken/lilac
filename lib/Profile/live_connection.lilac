@@ -14,13 +14,19 @@ using Standard.Profiling as Profiling
 /// began because of it ends then. One viewer can watch a program at a time.
 LiveConnection: structure {
     private {
-        pipe: Os.Pipe
+        /// The number of the program's process.
+        number: @bit32
+        /// `.None` while the program is busy with somebody else, and once this is closed.
+        pipe: Optional[Os.Pipe]
         is_open: Bool
         has_begun: Bool
+        /// Until when it asks again.
+        patient_until: Int
         bytes: List[Byte]
     }
 
-    /// To the program whose process has the number `process`, as the system shows it.
+    /// To the program whose process has the number `process`, as the system shows it. Whether somebody else watches it is
+    /// only known later, from [LiveConnection.read].
     open: function (process: Int) connection: LiveConnection else error: LiveError {
         number: @bit32 = 0x0
 
@@ -31,26 +37,16 @@ LiveConnection: structure {
             fail
         }
 
-        pipe: Os.Pipe = Os.open_served_pipe(
-            Profiling.LIVE_PURPOSE,
-            number
-        ) else -> why: Os.ServedPipeError {
-            error = match why {
-                .NotThere => .NotThere
-                .Busy => .Busy
-                .NotYours => .NotYours
-                .Failed -> problem: Os.Error => .Failed(problem)
-            }
-
-            fail
-        }
-
         connection = LiveConnection {
-            pipe = pipe
+            number = number
+            pipe = .None
             is_open = true
             has_begun = false
+            patient_until = Profiling.now() + PATIENCE
             bytes = List[Byte].new()
         }
+
+        connection.ask() else fail
     }
 
     /// The programs that can be watched now, in the order of their numbers.
@@ -77,13 +73,18 @@ LiveConnection: structure {
     }
 
     /// Waits for `milliseconds`, or less when the program has ended, and gives what came until then: often nothing. Fails
-    /// once the program has ended and all is read. `.Busy` says that somebody else watches it.
+    /// once the program has ended and all is read. `.Busy` says that somebody else watches it: that takes five seconds, since
+    /// a program notices only when it sends something that the one before has gone.
     ///
     /// Call it often enough. What the program can't send it gives up at last, when its own memory for records is full.
     read: function (self, milliseconds: Int) bytes: List[Byte] else error: LiveError {
         began: Int = Profiling.now()
 
         loop if self.is_open {
+            if self.pipe.is_none() {
+                self.ask() else fail
+            }
+
             self.take_all()
             left: Int = milliseconds - (Profiling.now() - began) / 1000000
 
@@ -92,11 +93,13 @@ LiveConnection: structure {
                 break
             }
 
+            // While it is busy there is nothing to wait for, so it is asked again soon.
+            longest: Int = if self.pipe.is_some() then 100 else 10
             Os.wait_for_pipes(
                 .None,
-                .Some(self.pipe),
+                self.pipe,
                 .None,
-                left.min(100).to_uint32_wrapping() as @bit32
+                left.min(longest).to_uint32_wrapping() as @bit32
             )
         }
 
@@ -125,32 +128,74 @@ LiveConnection: structure {
 
         MOST_AT_ONCE: Int => 0x1000000
 
-        close: function (self) nothing {
-            if self.is_open {
+        /// How long it asks a program that is busy, in nanoseconds. A program looks whether its viewer is still there ten
+        /// times a second, and later when other programs keep it from its work.
+        PATIENCE: Int => 5000000000
+
+        /// Asks the program for its pipe. While it is busy there is none.
+        ask: function (self) nothing else error: LiveError {
+            pipe: Os.Pipe = Os.open_served_pipe(
+                Profiling.LIVE_PURPOSE,
+                self.number
+            ) else -> why: Os.ServedPipeError {
+                if why == .Busy and Profiling.now() < self.patient_until {
+                    return
+                }
+
                 self.is_open = false
-                Os.close_pipe(self.pipe)
+
+                error = match why {
+                    .NotThere => .NotThere
+                    .Busy => .Busy
+                    .NotYours => .NotYours
+                    .Failed -> problem: Os.Error => .Failed(problem)
+                }
+
+                fail
             }
+
+            self.pipe = .Some(pipe)
+        }
+
+        close: function (self) nothing {
+            self.is_open = false
+
+            if self.pipe.get() -> pipe: Os.Pipe {
+                Os.close_pipe(pipe)
+            }
+
+            self.pipe = .None
+        }
+
+        /// The program ended the pipe. Before it said anything that is how one on Linux and macOS says that it is busy.
+        lose: function (self) nothing {
+            self.close()
+            self.is_open = not self.has_begun and Profiling.now() < self.patient_until
         }
 
         /// Reads what is there now.
         take_all: function (self) nothing {
+            pipe: Os.Pipe = self.pipe.get() else {
+                return
+            }
+
             buffer: Array[Byte, 65536] = Array[Byte, 65536].filled(0)
 
             loop if self.bytes.get_count() <= MOST_AT_ONCE {
                 count: @bit_native = Os.read_pipe(
-                    self.pipe,
+                    pipe,
                     ref buffer as ref unknown,
                     0x10000
                 ) else -> why: Os.Error {
                     if why != .WouldBlock and why != .Interrupted {
-                        self.close()
+                        self.lose()
                     }
 
                     return
                 }
 
                 if count == 0x0 {
-                    self.close()
+                    self.lose()
                     return
                 }
 

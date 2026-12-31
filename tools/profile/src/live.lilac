@@ -83,7 +83,8 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
 
     rest: List[Byte] = List[Byte].new()
     has_ended: Bool = false
-    began: Int = Profiling.now()
+    // From when the program says something: it may be busy with another viewer first, or slow.
+    began: Optional[Int] = .None
 
     loop if not was_stopped() {
         bytes: List[Byte] = connection.read(READING) else -> error: LiveError {
@@ -107,8 +108,14 @@ watch: function (options: readonly Options, wanted: readonly String) nothing els
             rest.remove_range(Range.of(0, count))
         }
 
-        if options.length > 0 and Profiling.now() - began > options.length * 1000000 {
-            break
+        if kept.size > 0 and began.is_none() {
+            began = .Some(Profiling.now())
+        }
+
+        if began.get() -> first: Int {
+            if options.length > 0 and Profiling.now() - first > options.length * 1000000 {
+                break
+            }
         }
     }
 

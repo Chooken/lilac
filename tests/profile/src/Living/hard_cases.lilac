@@ -119,6 +119,29 @@ test "a second viewer is told that somebody watches" {
     read_until(ref first, ref profile, ref all, (seen) Bool => seen.length() > before)
 }
 
+// The program learns that a viewer has gone when it sends something to it, up to a tenth of a second later.
+test "a viewer can come right after another one has gone" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+
+    turn: Int = 0
+    loop if turn < 5 {
+        connection: LiveConnection = connect()
+
+        profile: LiveProfile = LiveProfile.new()
+        loop if profile.length() == 0 {
+            bytes: List[Byte] = connection.read(20) else -> error: LiveError {
+                @panic($"turn {turn}: {error}")
+            }
+
+            profile.add(bytes.view()) else -> error: ProfileError {
+                @panic($"{error}")
+            }
+        }
+
+        turn += 1
+    }
+}
+
 test "a panel of the program's own sees the same as another program, at the same time" {
     live: Profiling.LiveAccess = Profiling.allow_live()
     connection: LiveConnection = connect()
