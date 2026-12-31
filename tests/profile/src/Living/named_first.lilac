@@ -374,7 +374,10 @@ test "a saved profile that comes in pieces can be asked after each one too" {
     {
         recording: Profiling.Recording = Profiling.start_with(every_allocation())
 
-        round: Int = 0
+        // There may be a sample before anything was done.
+        do_a_bit(0)
+
+        round: Int = 1
         loop if round < 200 and recording.timeline().samples.get_count() == 0 {
             do_a_bit(round)
             round += 1
