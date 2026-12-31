@@ -207,8 +207,8 @@ MemoryView[T]: scoped structure {
     /// count. It is checked now and never again: it dangles once the
     /// container grows, shrinks or frees its memory.
     unsafe_slice: function (self: readonly MemoryView[T]) slice: UnsafeSlice[T] {
-        self.check()
-        slice = self.memory.slice(Range.of(self.front, self.back))
+        first: ref unknown = self.run(0, self.get_count())
+        slice = UnsafeSlice[T] { ptr = first as ref T, count = self.get_count() }
     }
 
     if @has_hook(@format, function (readonly T, ref Formatter) nothing) {

@@ -1073,3 +1073,10 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Changed.** `List.add_view` makes room for twice as many when it has to grow, as `add_slice` does. Many small ones copied everything each time.
 - **Why.** Roadmap 33.7, `docs/profiling-plan.md`.
 - **Tests.** `tests/profile`'s `Living`, `tests/standard`'s `Os/served_pipe` and `Memory/memory_view`, `tests/run/deadlock_while_watchable`, `shared_library.rs`.
+
+## Views are added in one piece
+
+- **What.** `List.add_view` copies elements without a hook as bytes, as `add_slice` and a list's own copy did already. And a list of what needs no drop isn't walked for it any more when it is cleared, shortened or dropped.
+  Bytes that were 4.5 ns each are 0.03 now, 10,000 at once (`bench/list-views`). `String`s have a hook, and take as long as before.
+- **Fixed.** `MemoryView.unsafe_slice` of an array's view took the array for a list, and read from anywhere: most often the program crashed.
+- **Tests.** `tests/standard`'s `Memory/copying_views`.

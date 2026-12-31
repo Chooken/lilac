@@ -1,0 +1,69 @@
+// Speed of `List.add_view`: 3, 64 and 10,000 elements to a list that has room for
+// them. It isn't in `bench/list`, since all of a program is optimized together, and
+// what is measured there changes with what stands beside it. Hand-run, not a gate:
+//
+//     lilac build bench/list-views --release --lib=Standard=lib/Standard
+//
+// Each line is the mean time of one element in picoseconds, the best of five runs.
+
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Os as Os
+
+COUNT: Int => 1000000
+
+sink: Int = 0
+
+/// Two numbers, as many small structures are.
+Place: structure {
+    x: Int
+    y: Int
+}
+
+/// Adds views of `size` elements again and again, a million
+/// elements in all.
+adding_views[T]: function (name: String, value: T, size: Int) nothing {
+    source: List[T] = List[T].new()
+    loop if source.get_count() < size {
+        source.add(value)
+    }
+
+    target: List[T] = List[T].new()
+    target.reserve(MOST)
+    fastest: Int = Int.MAX
+
+    trial: Int = 0
+    loop if trial < 5 {
+        added: Int = 0
+        start: @bit64 = Os.monotonic_nanos()
+
+        loop if added < COUNT {
+            if target.get_count() + size > MOST {
+                target.clear()
+            }
+
+            target.add_view(source.view())
+            added += size
+        }
+
+        took: @bit64 = @i_sub_64(Os.monotonic_nanos(), start)
+        fastest = fastest.min((took as Uint64).to_int_wrapping() * 1000 / added)
+        sink = sink + target.get_count()
+        trial += 1
+    }
+
+    print_line($"add_view of {size} {name}: {fastest} ps")
+}
+
+/// So many fit in a processor's own memory.
+MOST: Int => 10000
+
+main: function () nothing {
+    sizes: List[Int] = List[Int] { 3, 64, 10000 }
+    sizes.view().for_each((size) {
+        adding_views[Uint8]("Uint8", 7, size)
+        adding_views[Place]("Place", Place { x = 1, y = 2 }, size)
+        adding_views[String]("String", "a word", size)
+    })
+}

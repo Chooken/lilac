@@ -1,0 +1,137 @@
+// Adding a view to a list: plain elements go in one piece, and others one by one. Either way the list has a copy of each,
+// also when it is the very list that the view looks at.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+/// Counts how often it is copied.
+CountsCopies: structure {
+    number: Int
+    copies: unsafe ref Int
+
+    @on_copy: function (self) copy: CountsCopies {
+        self.copies += 1
+        copy = CountsCopies { number = self.number, copies = ref self.copies }
+    }
+}
+
+/// No bits at all.
+Nothing: structure {}
+
+/// Fourteen bytes and two that nobody uses.
+Mixed: structure {
+    wide: Int
+    narrow: Int32
+    small: Int16
+}
+
+counting: function (count: Int) list: List[Int] {
+    list = List[Int].new()
+
+    loop if list.get_count() < count {
+        list.add(list.get_count())
+    }
+}
+
+test "a view of the list itself is added, wherever the list goes as it grows" {
+    // Each time with less room than it needs, down to none.
+    room: Int = 0
+    loop if room < 8 {
+        list: List[Int] = counting(8)
+        list.trim()
+        list.reserve(8 + room)
+        list.add_view(list.view())
+        list.add_view(list.view_range(Range.of(6, 10)))
+        expect_text($"{list}", "[0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 6, 7, 0, 1]")
+        room += 1
+    }
+}
+
+test "plain elements of any size arrive as they were" {
+    bytes: List[Byte] = List[Byte].new()
+    mixed: List[Mixed] = List[Mixed].new()
+
+    index: Int = 0
+    loop if index < 300 {
+        bytes.add(index.to_uint8_wrapping())
+        mixed.add(Mixed { wide = index, narrow = 7, small = index.to_int16_wrapping() })
+        index += 1
+    }
+
+    more: List[Byte] = List[Byte] { 255 }
+    more.add_view(bytes.view())
+    more_mixed: List[Mixed] = List[Mixed] { mixed.get(5) }
+    more_mixed.add_view(mixed.view_range(Range.of(1, 300)))
+    expect(more.get_count() == 301 and more_mixed.get_count() == 300)
+
+    index = 1
+
+    loop if index < 300 {
+        expect(more.get(index + 1) == index.to_uint8_wrapping())
+        found: Mixed = more_mixed.get(index)
+        expect(found.wide == index and found.narrow == 7)
+        expect(found.small == index.to_int16_wrapping())
+        index += 1
+    }
+
+    empties: List[Nothing] = List[Nothing] { Nothing {}, Nothing {} }
+    empties.add_view(empties.view())
+    expect_equal(empties.get_count(), 4)
+}
+
+test "an empty view adds nothing" {
+    list: List[Int] = List[Int].new()
+    list.add_view(list.view())
+    expect(list.get_count() == 0 and list.get_capacity() == 0)
+    few: Array[Int, 2] = Array[Int, 2].filled(1)
+    list.add_view(few.view_range(Range.of(2, 2)))
+    expect_equal(list.get_count(), 0)
+}
+
+test "an element with a hook is copied once" {
+    copies: Int = 0
+    source: List[CountsCopies] = List[CountsCopies].new()
+    source.add(CountsCopies { number = 1, copies = ref copies })
+    source.add(CountsCopies { number = 2, copies = ref copies })
+
+    before: Int = copies
+    list: List[CountsCopies] = List[CountsCopies].new()
+    list.add_view(source.view())
+    expect_equal(copies - before, 2)
+    expect(list.get(0).number == 1 and list.get(1).number == 2)
+}
+
+test "texts are copies of their own" {
+    texts: List[String] = List[String] { "short", String.repeat("long ", 20) }
+    texts.add_view(texts.view())
+    texts.get(0).add("er")
+    texts.get(1).clear()
+    expect_equal(texts.get(2), "short")
+    expect_equal(texts.get(3), String.repeat("long ", 20))
+}
+
+test "a view of an array is added, and gives its elements to other code" {
+    squares: Array[Int, 5] = Array[Int, 5].from((index) => index * index)
+    list: List[Int] = List[Int] { 100 }
+    list.add_view(squares.view())
+    list.add_view(squares.view_range(Range.of(3, 5)))
+    expect_text($"{list}", "[100, 0, 1, 4, 9, 16, 9, 16]")
+    expect_text($"{squares.view_range(Range.of(1, 4)).unsafe_slice()}", "[1, 4, 9]")
+    expect_equal(squares.view_range(Range.of(5, 5)).unsafe_slice().get_count(), 0)
+}
+
+test "a view that its list has left behind is no longer added" {
+    if @builtin.Build.runtime_checks == 0x0 {
+        return
+    }
+
+    list: List[Int] = counting(8)
+    other: List[Int] = List[Int].new()
+    view: MemoryView[Int] = list.view()
+    list.remove_range(Range.of(2, 8))
+    expect_panic(
+        "The memory changed while a view read it: the view reaches 8 but only 2 elements are left."
+    )
+    other.add_view(view)
+}

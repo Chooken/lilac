@@ -219,6 +219,14 @@ List[T]: structure {
             self.reserve((self.count + view.get_count()).max(self.get_capacity() * 2))
         }
 
+        if @copies_bits(T) {
+            // Taken after the list has grown: it may be where the elements are.
+            slice: UnsafeSlice[T] = view.unsafe_slice()
+            slice.copy_to(self.data.get_slice(), self.count)
+            self.count += slice.get_count()
+            return
+        }
+
         loop if view.next() -> value: T {
             self.add(value)
         }
@@ -309,15 +317,7 @@ List[T]: structure {
             return
         }
 
-        index: Int = range.min()
-
-        loop if index < range.max() {
-
-            value: ref T = ref self.data.get(index)
-            @drop(ref value)
-            index += 1
-
-        }
+        self.drop_elements(range)
 
         if range.max() != self.count {
             move_slice: UnsafeSlice[T] = self.data.slice(Range.of(range.max(), self.count))
@@ -349,13 +349,7 @@ List[T]: structure {
             self.reserve(total.max(self.get_capacity() * 2))
         }
 
-        index: Int = range.min()
-
-        loop if index < range.max() {
-            value: ref T = ref self.data.get(index)
-            @drop(ref value)
-            index += 1
-        }
+        self.drop_elements(range)
 
         if range.max() != self.count and range.length() != added {
             move_slice: UnsafeSlice[T] = self.data.slice(Range.of(range.max(), self.count))
@@ -424,6 +418,21 @@ List[T]: structure {
 
         /// The order `sort` sorts by.
         is_less: function (a: readonly T, b: readonly T) Bool => a < b
+
+        /// Drops the elements `range` covers, which leaves their places empty.
+        drop_elements: function (self, range: Range) nothing {
+            // Without this a list of numbers would be walked for nothing.
+            if not @needs_drop(T) {
+                return
+            }
+
+            index: Int = range.min()
+
+            loop if index < range.max() {
+                @drop(ref self.data.get(index))
+                index += 1
+            }
+        }
     }
 
     /// Doubles the capacity (to 4 when it is 0).
@@ -471,15 +480,7 @@ List[T]: structure {
 
     @on_drop: function (self) nothing {
 
-        index: Int = 0
-
-        loop if index < self.count {
-
-            value: ref T = ref self.data.get(index)
-            @drop(ref value)
-            index += 1
-
-        }
+        self.drop_elements(Range.of(0, self.count))
     }
 
     /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
