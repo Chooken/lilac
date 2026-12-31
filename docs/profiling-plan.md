@@ -350,7 +350,10 @@ others `<redacted>` (from memory, not looked up). That is about 150 lines by est
   sample has none.
 - *A sample's length and its time were of two moments*, so the samples of the last 10 ms added up to 10.39. Both are now of the moment when the thread stood still, on every system.
 - *Sampling cost 5.0 of 100* (3.9 to 6.0) with 16 busy threads beside it, and 1.3 without: some 94 µs for each stop, of which the thread stood still for less than 30. The rest is most likely the turn that it loses. Nobody says how long that takes, so where less than a tenth
-  of all processors' time is left over, a stop is taken to cost four times as long as the thread stood still. That should make 2 of 100. It hasn't run on a Mac yet.
+  of all processors' time is left over, a stop is taken to cost four times as long as the thread stood still. That was to make 2 of 100, and doesn't.
+  Measured on an M1 on 2026-12-31: 1.2% slower with nothing beside it, and 4 to 6% beside 16 busy threads, with 1, 4, 16, 64 or 256 in place of four. Only looking costs nothing that shows.
+  macOS moves a thread that was stopped to the slow cores (95% of its work there, 42% without a recording). That alone doesn't explain it: a C program that stops a thread as often has the same move and is 0.4% slower. What the rest is isn't known.
+  A signal in place of the stop, as on Linux, keeps the thread on its cores, but was no quicker (1.3%), and its answer takes 3.8 ms on average.
 
 ## Who allocates and who waits: what others do (looked up on 2026-12-30, for step 4)
 

@@ -46,7 +46,8 @@ private {
     /// Where every processor is busy, a thread that was stopped on macOS queues up to go on, and nobody
     /// says for how long. A stop is taken to cost it so many times as long as it stood still. Measured
     /// with 16 busy threads on 8 processors: about 94 microseconds for each stop, of which it stood
-    /// still for less than 30.
+    /// still for less than 30. No number here brings that down to 2 of 100: with 1 to 256 it was 4 to
+    /// 9 (`docs/profiling-plan.md`, "What a Mac showed").
     LOST_TURN: Int => 4
 
     /// How often it looks whether every processor is busy, in nanoseconds.
