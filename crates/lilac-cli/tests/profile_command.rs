@@ -4,10 +4,11 @@
 
 mod support;
 
-use std::io::{BufRead as _, BufReader, Read as _};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::sync::OnceLock;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// `work` takes as long as `ROUNDS` says, and the program ends by itself.
 const PROGRAM: &str = r#"using Standard
@@ -206,8 +207,7 @@ impl Project {
             .args(flags)
             .arg("--")
             .args(arguments)
-            .output()
-            .expect("runs lilac")
+            .limited()
     }
 
     /// `lilac profile`, apart from the terminal and the group of these tests, which
@@ -224,8 +224,7 @@ impl Project {
             std::fs::write(folder.join("lilac.toml"), manifest.expect("a manifest"))
                 .expect("writes the manifest");
             std::fs::write(folder.join("main.lilac"), STARTER).expect("writes the program");
-            let built = self.command().args(["build", "-q", "starter"]).output();
-            let built = built.expect("runs lilac");
+            let built = self.command().args(["build", "-q", "starter"]).limited();
             assert!(built.status.success(), "{}", text(&built));
             let starter = folder.join("build/debug/sample.exe");
             let mut starter = Command::new(starter);
@@ -260,12 +259,144 @@ impl Project {
             }
             command = perl;
         }
-        let out = command.arg("profile").args(args).output();
-        out.expect("runs lilac, by Perl where that is needed")
+        // By Perl where that is needed.
+        command.arg("profile").args(args).limited()
     }
 
     fn has_profile(&self) -> bool {
         self.dir.join("build/profile/sample.profile").is_file()
+    }
+}
+
+/// How long anything here may take at most. Building the tools takes minutes on a full
+/// computer; what is still not over after this never would be.
+const LIMIT: Duration = Duration::from_secs(600);
+
+/// A program that is ended when the test is over, however that ends.
+struct Running {
+    child: Child,
+    /// What was started, to name it.
+    command: String,
+    out: Said,
+    err: Said,
+}
+
+/// What a program has written to one stream until now, and whether that has ended.
+#[derive(Clone, Default)]
+struct Said(Arc<Mutex<(Vec<u8>, bool)>>);
+
+impl Said {
+    /// Reads on a thread of its own: a pipe that nobody empties stops who writes to it.
+    fn of(stream: Option<impl Read + Send + 'static>) -> Said {
+        let said = Said::default();
+        said.0.lock().expect("no reader panics").1 = stream.is_none();
+        let Some(mut stream) = stream else {
+            return said;
+        };
+        let read = said.clone();
+        std::thread::spawn(move || {
+            let mut piece = [0; 4096];
+            loop {
+                let count = stream.read(&mut piece).unwrap_or(0);
+                let mut said = read.0.lock().expect("no reader panics");
+                said.0.extend_from_slice(&piece[..count]);
+                said.1 = count == 0;
+                if count == 0 {
+                    break;
+                }
+            }
+        });
+        said
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        self.0.lock().expect("no reader panics").0.clone()
+    }
+
+    fn has_ended(&self) -> bool {
+        self.0.lock().expect("no reader panics").1
+    }
+}
+
+impl Running {
+    fn start(command: &mut Command) -> Running {
+        let mut child = command.spawn().expect("starts the program");
+        Running {
+            command: format!("{command:?}"),
+            out: Said::of(child.stdout.take()),
+            err: Said::of(child.stderr.take()),
+            child,
+        }
+    }
+
+    fn said(&self) -> String {
+        let all = [self.out.bytes(), self.err.bytes()].concat();
+        String::from_utf8_lossy(&all).replace("\r\n", "\n")
+    }
+
+    /// Waits until `is_so`, and fails with what it waited for once that takes too long.
+    fn wait_until(&mut self, awaited: &str, is_so: impl Fn(&mut Running) -> bool) {
+        let began = Instant::now();
+        while !is_so(self) {
+            assert!(
+                began.elapsed() < LIMIT,
+                "waited {} s for {awaited}: {}\nit said:\n{}",
+                LIMIT.as_secs(),
+                self.command,
+                self.said()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn is_running(&mut self) -> bool {
+        self.child.try_wait().expect("asks for it").is_none()
+    }
+
+    /// Waits until it says `awaited`.
+    fn wait_for(&mut self, awaited: &str) {
+        self.wait_until(&format!("`{awaited}`"), |program| {
+            // Asked before what it said is looked at, or its last words would be missed.
+            let is_over = program.out.has_ended();
+            let has_said = program.said().contains(awaited);
+            assert!(has_said || !is_over, "it ended after\n{}", program.said());
+            has_said
+        });
+    }
+
+    /// All it says, once it and whoever has its pipes have ended.
+    fn finish(mut self) -> Output {
+        self.wait_until("the end of a program", |program| {
+            !program.is_running() && program.out.has_ended() && program.err.has_ended()
+        });
+        Output {
+            status: self.child.wait().expect("it has ended"),
+            stdout: self.out.bytes(),
+            stderr: self.err.bytes(),
+        }
+    }
+
+    fn end(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// `Command::output`, but for at most [`LIMIT`].
+trait Limited {
+    fn limited(&mut self) -> Output;
+}
+
+impl Limited for Command {
+    fn limited(&mut self) -> Output {
+        self.stdin(Stdio::null());
+        Running::start(self.stdout(Stdio::piped()).stderr(Stdio::piped())).finish()
     }
 }
 
@@ -338,15 +469,15 @@ fn ages(project: &Project) -> String {
         let folder = libraries.join(library);
         command.arg(format!("--lib={library}={}", folder.display()));
     }
-    let built = command.output().expect("runs lilac");
+    let built = command.limited();
     if !built.status.success() {
         return text(&built);
     }
     let program = format!("ages/build/debug/ages{}", std::env::consts::EXE_SUFFIX);
     let out = Command::new(project.dir.join(program))
         .current_dir(&project.dir)
-        .output();
-    text(&out.expect("runs the program"))
+        .limited();
+    text(&out)
 }
 
 const AGES: &str = r#"using Standard
@@ -644,8 +775,7 @@ fn an_ordinary_program_records_nothing() {
     let out = project
         .command()
         .args(["build", "-q", "--release"])
-        .output()
-        .expect("runs lilac");
+        .limited();
     assert!(out.status.success(), "{}", text(&out));
     let program = project
         .dir
@@ -654,8 +784,7 @@ fn an_ordinary_program_records_nothing() {
     let place = project.dir.join("recorded");
     let out = Command::new(&program)
         .env("LILAC_PROFILE", &place)
-        .output()
-        .expect("runs the program");
+        .limited();
     assert!(out.status.success(), "{}", text(&out));
     assert!(!place.exists());
     let code = std::fs::read(&program).expect("reads the program");
@@ -808,69 +937,53 @@ fn a_program_that_runs_already_is_shown() {
         "build/release/spinner-profile{}",
         std::env::consts::EXE_SUFFIX
     );
-    let mut program = Command::new(project.dir.join(program))
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("starts the program");
+    let mut program = Running::start(Command::new(project.dir.join(program)).stdout(Stdio::null()));
     // It lets itself be watched right at its beginning, but on a full computer
     // that can be a while away.
-    let began = std::time::Instant::now();
-    let look = format!("--live={}", program.id());
+    let began = Instant::now();
+    let look = format!("--live={}", program.child.id());
     loop {
         let out = project
             .command()
             .args(["profile", &look, "--seconds=0.1"])
-            .output()
-            .expect("runs lilac");
+            .limited();
         if out.status.success() {
             break;
         }
         assert!(began.elapsed().as_secs() < 40, "{}", text(&out));
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
     }
 
-    for name in [program.id().to_string(), "spinner".to_owned()] {
+    for name in [program.child.id().to_string(), "spinner".to_owned()] {
         let watch = format!("--live={name}");
         let out = project
             .command()
             .args(["profile", &watch, "--seconds=1.5"])
-            .output()
-            .expect("runs lilac");
+            .limited();
         let said = text(&out);
         assert!(out.status.success(), "{name}: {said}");
         let (live, after) = said.split_once("spinner ran for").expect("a report");
         expect_all(live, &["spinner has run for ", "spin", "Ctrl+C stops"]);
         expect_all(after, &["spin", "Kept in "]);
-        assert!(program.try_wait().expect("asks for it").is_none(), "{said}");
+        assert!(program.is_running(), "{said}");
     }
 
     // It is gone in the middle of whatever it says, once something is shown.
-    let mut watcher = project
-        .command()
-        .args(["profile", &look])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("runs lilac");
-    let mut lines = BufReader::new(watcher.stdout.take().expect("its output"));
-    let mut said = String::new();
-    while !said.contains("spinner has run for ") {
-        let count = lines.read_line(&mut said).expect("reads what it says");
-        assert!(count > 0, "it ended after\n{said}");
-    }
-    program.kill().expect("ends the program");
-    program.wait().expect("waits for it");
-    lines.read_to_string(&mut said).expect("reads what it says");
-    let out = watcher.wait_with_output().expect("waits for lilac");
-    said.push_str(&text(&out));
+    let mut watcher = Running::start(
+        project
+            .command()
+            .args(["profile", &look])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
+    watcher.wait_for("spinner has run for ");
+    program.end();
+    let out = watcher.finish();
+    let said = text(&out);
     assert!(out.status.success(), "{said}");
     expect_all(&said, &["spinner ran for", "spin", "Kept in "]);
 
-    let out = project
-        .command()
-        .args(["profile", &look])
-        .output()
-        .expect("runs lilac");
+    let out = project.command().args(["profile", &look]).limited();
     let said = text(&out);
     assert_eq!(out.status.code(), Some(1), "{said}");
     expect_all(&said, &["no program called", "lets others watch it"]);
@@ -906,26 +1019,18 @@ fn what_was_recorded_before_somebody_came_is_read_to_the_end() {
     let out = project
         .command()
         .args(["build", "-q", "--mode=release", "-o", "before.exe"])
-        .output()
-        .expect("runs lilac");
+        .limited();
     assert!(out.status.success(), "{}", text(&out));
 
-    let mut program = Command::new(project.dir.join("before.exe"))
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("starts the program");
-    let mut ready = String::new();
-    BufReader::new(program.stdout.take().expect("its output"))
-        .read_line(&mut ready)
-        .expect("reads what it says");
-    let look = format!("--live={}", program.id());
+    let mut program =
+        Running::start(Command::new(project.dir.join("before.exe")).stdout(Stdio::piped()));
+    program.wait_for("ready");
+    let look = format!("--live={}", program.child.id());
     let out = project
         .command()
         .args(["profile", &look, "--seconds=0.001"])
-        .output()
-        .expect("runs lilac");
-    program.kill().expect("ends the program");
-    program.wait().expect("waits for it");
+        .limited();
+    program.end();
 
     let said = text(&out);
     assert!(out.status.success(), "{said}");
@@ -1039,10 +1144,7 @@ fn it_builds_for_somebody_else_to_run() {
     assert!(!project.dir.join("build/profile").exists(), "it ran");
 
     let kept = project.dir.join("kept");
-    let out = Command::new(&program)
-        .env("LILAC_PROFILE", &kept)
-        .output()
-        .expect("starts the program");
+    let out = Command::new(&program).env("LILAC_PROFILE", &kept).limited();
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("worked: true"), "{}", text(&out));
     assert!(kept.join("program.profile").is_file());
@@ -1071,8 +1173,7 @@ fn what_it_cannot_take_is_said_at_once() {
         let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
             .arg("profile")
             .args(flags)
-            .output()
-            .expect("runs lilac");
+            .limited();
         assert_eq!(out.status.code(), Some(2), "{flags:?}: {}", text(&out));
     }
 }

@@ -42,8 +42,10 @@ connect: function () connection: LiveConnection {
     }
 }
 
-/// Takes in what comes until `is_enough` says so, for at most a minute. All bytes are kept in `all` too.
+/// Takes in what comes until `is_enough` says so, for at most a minute: `awaited` is what that is. All bytes are
+/// kept in `all` too.
 read_until: function (
+    awaited: String,
     connection: ref LiveConnection,
     profile: ref LiveProfile,
     all: ref List[Byte],
@@ -53,7 +55,7 @@ read_until: function (
 
     loop if not is_enough(ref profile) {
         if Profiling.now() - began > 60000000000 {
-            @panic("it never came")
+            @panic($"waited for {awaited}")
         }
 
         bytes: List[Byte] = connection.read(20) else {
@@ -201,7 +203,14 @@ test "a window can ask for a stretch of what is watched, and for one thread" {
     connection: LiveConnection = connect()
     profile: LiveProfile = LiveProfile.new()
     all: List[Byte] = List[Byte].new()
-    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+    read_until(
+        "the first look",
+        ref connection,
+        ref profile,
+        ref all,
+        (seen) Bool => seen.length() > 0
+    )
+
     names: FunctionNames = FunctionNames.new(profile.program().written_at, "")
 
     rounds: Int = 0
@@ -213,6 +222,7 @@ test "a window can ask for a stretch of what is watched, and for one thread" {
         rounds += 1
 
         read_until(
+            "the end of the part `round`",
             ref connection,
             ref profile,
             ref all,
@@ -262,7 +272,14 @@ watch_to_the_end: function () is_over: Bool {
     all: List[Byte] = List[Byte].new()
 
     // The recording begins because of the connection.
-    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.length() > 0)
+    read_until(
+        "the first look",
+        ref connection,
+        ref profile,
+        ref all,
+        (seen) Bool => seen.length() > 0
+    )
+
     expect(Profiling.is_recording())
 
     rounds: Int = 0
@@ -276,6 +293,7 @@ watch_to_the_end: function () is_over: Bool {
     }
 
     read_until(
+        "the end of the part `outer`",
         ref connection,
         ref profile,
         ref all,
@@ -289,7 +307,15 @@ watch_to_the_end: function () is_over: Bool {
     // This one has to read meanwhile, or the program's side gives up.
     ending: Threads.Thread[Ending] =
         Threads.Thread[Ending].start(Ending { access = .Some(@move(live)) })
-    read_until(ref connection, ref profile, ref all, (seen) Bool => seen.is_over)
+
+    read_until(
+        "the end of the recording",
+        ref connection,
+        ref profile,
+        ref all,
+        (seen) Bool => seen.is_over
+    )
+
     _done: Ending = ending.join()
     expect(not Profiling.is_recording())
 

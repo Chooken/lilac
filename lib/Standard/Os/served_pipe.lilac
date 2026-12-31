@@ -84,6 +84,9 @@ wait_for_reader: function (served: ref ServedPipe) nothing else why: Error {
 
 /// Sends those away that want to read while somebody does: they find the pipe ended before anything came.
 /// It doesn't wait. Windows does that itself.
+///
+/// Until then they stand in line and know nothing, so whoever writes calls it again and again, also while the
+/// one who reads leaves no room.
 refuse_readers: function (served: ref ServedPipe) nothing {
     match PLATFORM {
         .Windows => {}
@@ -161,7 +164,7 @@ remove_served_name: function (purpose: @byte_buffer) nothing {
 }
 
 /// Opens the pipe that process `number` serves for `purpose`, to read it with [read_pipe]. Whoever has it is
-/// asked for: it has to be that process, and of the same user.
+/// asked for: it has to be that process, and of the same user. It never waits: `.Busy` when too many stand in line.
 open_served_pipe: function (
     purpose: @byte_buffer,
     number: @bit32
@@ -693,6 +696,9 @@ private {
             fail
         }
 
+        // Or it would wait for as long as the line is full, which for a program that stands still is for ever.
+        never_wait(socket)
+
         address: SocketAddress = SocketAddress.of(name)
         failure: Optional[Error] = .None
         is_gone: Bool = false
@@ -715,12 +721,21 @@ private {
                 )
                 is_gone = result != 0x0 and MacOs.errno() == MacOs.ECONNREFUSED
                 failure = darwin_failure(result)
+
+                // A full line gives the same error there as a socket that nobody has open.
+                if is_gone and MacOs.kill(number, 0x0) == 0x0 {
+                    is_gone = false
+                    failure = .Some(.WouldBlock)
+                }
             }
         }
 
         if failure.get() -> error: Error {
             close(socket)
-            why = if is_gone or error == .NotFound then .NotThere else .Failed(error)
+            why =
+                if is_gone or error == .NotFound then .NotThere
+                else if error == .WouldBlock then .Busy
+                else .Failed(error)
             fail
         }
 
@@ -730,7 +745,6 @@ private {
             fail
         }
 
-        never_wait(socket)
         pipe = Pipe { handle = socket, work = 0x0 }
     }
 

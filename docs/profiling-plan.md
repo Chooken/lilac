@@ -703,6 +703,10 @@ may enter. No port, so nothing outside of the computer. **It goes one way**: the
   keeps nobody waiting and takes no memory: the oldest records are used again, and the viewer is told how many it missed.
 - **Names, calls and files** come before the first record that names them, since the viewer can't ask.
 - **At the program's end** the viewer has half a second to take the rest. A viewer that goes away is noticed, and the next one can come. A second one at the same time is told that somebody watches already.
+- **Who waits behind whom.** On Linux and macOS a second viewer stands in a line until the program sends it away. The program once did that only between two looks, so a first viewer that read nothing left the second one there for ever. Now it does
+  so while it waits for room too, at least every 50 ms when it gets its turn. The first one may be as slow as it likes. Connecting never waits either: when the line is full, the program is busy.
+- **A program that says nothing** for 15 seconds after it let a viewer connect is given up (`LiveError.NoAnswer`). It may stand still in a debugger, or have an older `Standard` and a first viewer that reads nothing: from outside both look the same, so
+  the sentence names both. It isn't less than that, since a program on a full computer once needed five seconds for one step.
 - **A name that somebody took before** is refused: the program makes the pipe as its first or not at all, and the viewer checks that the one it reached belongs to the same user and is the process that it asked for.
 - **A socket's file** is removed when the program ends. One that was killed leaves it, and the next program that lets others watch removes those whose process is gone.
 - **The thread counts for nothing else**: not as one that could end a deadlock, not in the count that a library's end looks at, in no recording, and not for the check of globals.

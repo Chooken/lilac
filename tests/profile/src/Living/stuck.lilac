@@ -1,0 +1,223 @@
+// Viewers and programs that stand still: nobody else may wait for them without end.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Profiling as Profiling
+using Standard.Sync
+using Standard.Testing
+using Standard.Threads as Threads
+using Profile
+
+/// How long the answer may take at most that a viewer gets, in nanoseconds: five seconds pass before it is told, and
+/// this leaves the rest to a computer with much to do.
+MOST: Int => 40000000000
+
+/// Reads until the connection fails, and gives why. What came before that isn't looked at.
+refusal_of: function (connection: ref LiveConnection) refusal: String {
+    began: Int = Profiling.now()
+
+    loop {
+        connection.read(100) else -> error: LiveError {
+            refusal = $"{error}"
+            return
+        }
+
+        if Profiling.now() - began > MOST {
+            @panic("waited for a viewer to be told why it gets nothing")
+        }
+    }
+}
+
+/// A first viewer, and more recorded for it than any pipe holds. It reads nothing, so the program soon has
+/// no room to write.
+fill_the_pipe: function () first: LiveConnection {
+    first = connect()
+    wait_until("the recording that the viewer begins", () Bool => Profiling.is_recording())
+
+    // Six mebibytes.
+    measure_many(200000)
+    Threads.sleep(300)
+}
+
+test "a second viewer gets its answer while the first one doesn't read" {
+    _live: Profiling.LiveAccess = Profiling.allow_live()
+    // One that a viewer begins starts twice, and what is noted before the second time isn't in it.
+    _recording: Profiling.Recording = Profiling.start()
+    first: LiveConnection = fill_the_pipe()
+
+    // More than can wait in line: neither may one that comes later stand there without end.
+    others: List[LiveConnection] = List[LiveConnection].new()
+
+    count: Int = 0
+    loop if count < 8 {
+        if LiveConnection.open(own_number()) -> other: LiveConnection {
+            others.add(@move(other))
+        } else -> error: LiveError {
+            expect_text($"{error}", "somebody else watches it already")
+        }
+
+        count += 1
+    }
+
+    others.for_each((other) {
+        expect_text($"{refusal_of(ref other)}", "somebody else watches it already")
+    })
+
+    // The first one was only slow, so all comes that is still kept.
+    last: Profiling.Part = Profiling.measure("last")
+    last.end()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+
+    read_until(
+        "the slow viewer to get the last part",
+        ref first,
+        ref profile,
+        ref all,
+        (seen) Bool => ended_count_of(seen, "last") == 1
+    )
+
+    expect_equal(count_of(profile, "small"), 200000)
+    expect_equal(profile.missed, 0)
+}
+
+test "a program ends its live access while a viewer doesn't read and others wait" {
+    live: Profiling.LiveAccess = Profiling.allow_live()
+    _first: LiveConnection = fill_the_pipe()
+
+    _second: Optional[LiveConnection] = .None
+
+    if LiveConnection.open(own_number()) -> other: LiveConnection {
+        _second = .Some(@move(other))
+    }
+
+    began: Int = Profiling.now()
+    live.end()
+    expect(Profiling.now() - began < MOST)
+    expect(not Profiling.is_recording())
+}
+
+/// Whether the threads that record without a pause are to end.
+is_done: AtomicBool = AtomicBool.new(false)
+
+Recorder: structure {
+    run: function (self) nothing {
+        loop if not is_done.get() {
+            measure_many(1000)
+        }
+    }
+}
+
+test "a program ends its live access though more is recorded than anybody can read" {
+    live: Profiling.LiveAccess = Profiling.allow_live()
+    connection: LiveConnection = connect()
+    profile: LiveProfile = LiveProfile.new()
+    all: List[Byte] = List[Byte].new()
+
+    read_until(
+        "the first look",
+        ref connection,
+        ref profile,
+        ref all,
+        (seen) Bool => seen.length() > 0
+    )
+
+    group: Threads.ThreadGroup[Recorder] = Threads.ThreadGroup[Recorder].new()
+    group.start(Recorder {})
+    group.start(Recorder {})
+    group.start(Recorder {})
+    ending: Threads.Thread[Ending] =
+        Threads.Thread[Ending].start(Ending { access = .Some(@move(live)) })
+    began: Int = Profiling.now()
+
+    // It reads as quickly as it can, and looks at nothing.
+    loop {
+        connection.read(20) else {
+            break
+        }
+
+        if Profiling.now() - began > MOST {
+            @panic("waited for the program to end what it says")
+        }
+    }
+
+    is_done.set(true)
+    group.join()
+    _done: Ending = ending.join()
+}
+
+/// A program that has the pipe and does nothing with it, as one that stands still in a debugger, or one of an
+/// older `Standard` whose first viewer doesn't read.
+serve_silently: function () served: Os.ServedPipe {
+    served = Os.serve_pipe(Profiling.LIVE_PURPOSE) else {
+        @panic("no pipe")
+    }
+}
+
+test "a program that says nothing is given up after a while, and not before" {
+    served: Os.ServedPipe = serve_silently()
+    connection: LiveConnection = connect()
+    opened_at: Int = Profiling.now()
+
+    // More than can stand in line. Nobody may wait to get into it, or take the program for one that is gone.
+    others: List[LiveConnection] = List[LiveConnection].new()
+    loop if others.get_count() < 8 {
+        others.add(connect())
+    }
+
+    expect(Profiling.now() - opened_at < 5000000000)
+    others.clear()
+    expect_text(
+        refusal_of(ref connection),
+        "it doesn't answer: it stands still, or somebody else watches it and reads nothing"
+    )
+    expect(Profiling.now() - opened_at > 14000000000)
+
+    // It stays so.
+    expect_text(
+        refusal_of(ref connection),
+        "it doesn't answer: it stands still, or somebody else watches it and reads nothing"
+    )
+    Os.stop_serving(served, Profiling.LIVE_PURPOSE)
+}
+
+test "a program that answers late isn't taken for one that is busy" {
+    served: Os.ServedPipe = serve_silently()
+    connection: LiveConnection = connect()
+
+    began: Int = Profiling.now()
+    // Longer than a busy one is asked again.
+    loop if Profiling.now() - began < 7000000000 {
+        bytes: List[Byte] = connection.read(100) else -> error: LiveError {
+            @panic($"it was given up: {error}")
+        }
+
+        expect_equal(bytes.get_count(), 0)
+    }
+
+    Os.wait_for_reader(ref served) else {
+        @panic("nobody came")
+    }
+
+    word: Byte = 0x4C
+    Os.write_pipe(served.reader.get_or_panic(), ref word as ref unknown, 0x1) else {
+        @panic("it can't write")
+    }
+
+    // And from now on it may be silent for as long as it wants.
+    came: Int = 0
+    began = Profiling.now()
+
+    loop if came == 0 {
+        bytes: List[Byte] = connection.read(100) else -> error: LiveError {
+            @panic($"it was given up: {error}")
+        }
+
+        came = bytes.get_count()
+        expect_with(Profiling.now() - began < MOST, "waited for the byte that was written")
+    }
+
+    expect_equal(came, 1)
+    Os.stop_serving(served, Profiling.LIVE_PURPOSE)
+}

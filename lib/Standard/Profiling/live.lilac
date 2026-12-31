@@ -268,8 +268,13 @@ private {
         served: ref Os.ServedPipe
     ) nothing {
         sender: LiveSender =
-            LiveSender { pipe = pipe, writer = LiveWriter.new(OUTSIDE, number) }
-        sender.send_all(ref records, ref served) else {
+            LiveSender {
+                pipe = pipe
+                writer = LiveWriter.new(OUTSIDE, number)
+                served = ref served
+            }
+
+        sender.send_all(ref records) else {
             return
         }
     }
@@ -323,15 +328,12 @@ private {
     }
 
     /// How one viewer is told.
-    LiveSender: structure {
+    LiveSender: scoped structure {
         pipe: Os.Pipe
         writer: LiveWriter
+        served: ref Os.ServedPipe
 
-        send_all: function (
-            self,
-            records: ref LiveRecords,
-            served: ref Os.ServedPipe
-        ) nothing else why: Os.Error {
+        send_all: function (self, records: ref LiveRecords) nothing else why: Os.Error {
             _quiet: Quiet = Quiet.begin()
 
             loop {
@@ -346,7 +348,7 @@ private {
                     self.send_sections() else fail
                 }
 
-                Os.refuse_readers(ref served)
+                Os.refuse_readers(ref self.served)
 
                 if state == .HasEnded or is_last and state == .CaughtUp {
                     break
@@ -359,7 +361,7 @@ private {
 
             self.writer.end_section(SECTION_END)
             self.send_sections() else fail
-            self.wait_until_taken(served) else fail
+            self.wait_until_taken() else fail
         }
 
         private {
@@ -368,8 +370,8 @@ private {
                 self.writer.sections.bytes.clear()
             }
 
-            /// Writes all of it, as quickly as they read. Fails when they are gone, or the program's end can't wait
-            /// for them any longer.
+            /// Writes all of it, as quickly as they read, however slow that is. Fails when they are gone, or the
+            /// program's end can't wait for them any longer.
             send: function (self, bytes: UnsafeSlice[Byte]) nothing else why: Os.Error {
                 sent: Int = 0
                 loop if sent < bytes.get_count() {
@@ -387,21 +389,21 @@ private {
                 }
             }
 
+            /// Who reads slowly or not at all may take as long as they like, but others that come meanwhile get their
+            /// answer.
             wait_for_room: function (self, problem: Os.Error) nothing else why: Os.Error {
                 if problem != .WouldBlock and problem != .Interrupted or is_live_late() {
                     why = problem
                     fail
                 }
 
+                Os.refuse_readers(ref self.served)
                 Os.wait_for_pipes(.Some(self.pipe), .None, .None, 0x32)
             }
 
             /// Closing the pipe can lose what they haven't read, so it waits a moment until they have gone
             /// themselves. A program that ends doesn't: its pipe lasts until it is read.
-            wait_until_taken: function (
-                self,
-                served: readonly Os.ServedPipe
-            ) nothing else why: Os.Error {
+            wait_until_taken: function (self) nothing else why: Os.Error {
                 loop {
                     Os.flush_pipe(self.pipe) else -> problem: Os.Error {
                         self.wait_for_room(problem) else fail
@@ -412,7 +414,7 @@ private {
                 }
 
                 waited: Int = 0
-                loop if not is_live_over() and waited < 50 and not Os.has_reader_left(served) {
+                loop if not is_live_over() and waited < 50 and not Os.has_reader_left(self.served) {
                     Os.wait_on_address_timeout(ref live_ends, 0x0, 0x989680)
                     waited += 1
                 }
