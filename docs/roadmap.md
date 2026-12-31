@@ -369,6 +369,25 @@ Then Waffle can begin.
 
 ---
 
+## Stage 35: Libraries people look for first
+
+What keeps people from using Lilac is mostly that it has so few libraries (2026-12-31). None of this waits for
+self-hosting, or holds it up. Each step begins with a look at how others do it, and a plan.
+
+| Step | Where | What |
+|---|---|---|
+| **35.1 Command line options** (M) | `Standard` (decided) | A program says which options it takes, and gets their values, the help text and errors with "did you mean". It is how a program reads its arguments: `Process.arguments()` gives raw text, and whether that stays public is decided with it |
+| **35.2 Packages** (L) | `lilac` | Dependencies with versions in `lilac.toml`, a file that keeps what was picked, and a check that a download is what it was |
+| **35.3 Networking** (M) | `Standard` | TCP, UDP, and looking up an address |
+| **35.4 HTTP** (L) | A library of ours, in `Standard` once its shape has settled | A client first, then a server. Windows and macOS bring encryption. Linux doesn't, and we don't write our own: to decide |
+| **35.5 Dates, times and time zones** (M) | `Standard` | |
+| **35.6 Compression** (M) | A library | Deflate, gzip and zip, which HTTP and packages want too |
+| **35.7 Checking what was downloaded** (M) | A library | SHA-256, signatures, and comparing without telling by the time it takes |
+| **35.8 Regular expressions** (M) | A library | Never slow on a bad text: no way to make one take exponential time |
+| **35.9 SQLite** (S) | A library | Bindings and a safe layer |
+
+Then logging, CSV, pictures and sound files, when a program needs one.
+
 ## Waiting for a reason
 
 Agreed as worth having, or left possible. Each says what would start it.
@@ -388,7 +407,6 @@ Agreed as worth having, or left possible. Each says what would start it.
 | **A list of different closures**, each on the heap behind a common shape (20) | a game keeps such a list |
 | **More of `Standard.Simd`**: other widths, and the `Float64` vectors' `sin` and the rest (16.3, 16.4) | a program needs one |
 | **A queue open at both ends, a priority queue, `binary_search`, times and durations as types, any environment variable, starting another program** | a program needs one |
-| **Networking, JSON, regular expressions, compression** | a program needs one |
 
 ## Ideas nobody has agreed to
 
@@ -397,8 +415,7 @@ before it becomes a step.
 
 - **Tools:** a `lilac doc` site, errors and completion inside `lilac.toml`, and lines for
   `//!` docs of a whole namespace.
-- **Projects:** package dependencies with versions, several projects in one
-  workspace, settings per mode or target, several targets in one build, and
+- **Projects:** several projects in one workspace, settings per mode or target, several targets in one build, and
   static libraries.
 - **The book, from the review:** a walkthrough that makes one program faster and
   shows how to tell, and more examples of Lilac's own in place of the Rust

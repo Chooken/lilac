@@ -11,13 +11,14 @@ Changing the colour of a button in Waffle should cost about as much as checking 
 that draws it, writing that part again and linking. Typing `player.` should cost about as much as finding
 the type of `player`.
 
-What it is for, in order:
+What it is for, in order (the first decided 2026-12-31):
 
-1. **Edits that cost what they touch**, in Waffle, in `lilac build --watch` and in an editor.
-2. **A better shape**, now that we know what Lilac needs.
-3. **A compiler that is a library**, so that Waffle can hold one, as `lilac` and the
+1. **Lilac shown in a large program.** It is the largest test Lilac has: it finds mistakes in the language,
+   and what is slow in it gets quicker for everyone.
+2. **Edits that cost what they touch**, in Waffle, in `lilac build --watch` and in an editor.
+3. **A better shape**, now that we know what Lilac needs.
+4. **A compiler that is a library**, so that Waffle can hold one, as `lilac` and the
    language server do.
-4. **A compiler written in Lilac**, which is also the largest test Lilac has.
 
 ## The rules
 
@@ -290,6 +291,20 @@ one, and the compiler's own gate uses it.
 
 **Unsafe code** is allowed in the namespaces that wrap LLVM and the C door, as it is in one module today.
 `lilac report unsafe` is part of the gate.
+
+### Libraries
+
+What the compiler needs and other programs want too is a library of its own, with its own tests and docs,
+never a folder inside the compiler (2026-12-31).
+
+| Library | Where | What for | From stage |
+|---|---|---|---|
+| Command line options (roadmap 35.1) | `Standard` | `lilac`'s commands and flags, help, "did you mean" | 4 |
+| TOML, read and written | `libraries/Toml` | `lilac.toml`. Each key keeps its place in the text, for messages | 4 |
+| LLVM: bindings and a thin safe layer | `libraries/Llvm` | The backend | 8 |
+| The language server protocol: its messages, and the loop that reads and answers them | `libraries/LanguageServer` | `lilac-lsp`, and a server for any other language | 9 |
+
+`lilac-bindgen` stays in Rust, so libclang needs none.
 
 ## Two compilers side by side
 
