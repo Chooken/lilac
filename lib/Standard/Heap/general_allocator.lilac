@@ -1156,22 +1156,45 @@ private {
     }
 
     /// Panics unless the freed slot `memory`, of `shard` (locked), still holds `POISON` past its
-    /// link: anything else was written after it was freed.
+    /// link: anything else was written after it was freed. Every other thread may be waiting, so it goes by
+    /// words: the first one is compared with `POISON`, and all others with that.
     check_poison: function (shard: ref Shard, memory: ref unknown, slot_size: Int) nothing {
         bytes: ref @bit8 = memory as ref @bit8
-        index: Int = @size_of(FreeSlot)
+        word_size: Int = @size_of(@bit_native)
+        start: Int = @size_of(FreeSlot)
 
-        loop {
-            if index == slot_size {
-                break
-            }
+        // The smallest slots have room for the link alone.
+        if start >= slot_size {
+            return
+        }
 
+        is_whole: @bit8 = 0x1
+
+        index: Int = start
+        loop if index < start + word_size {
             if @load_u8(ref bytes, index as @bit_native) != POISON {
-                shard.mutex.unlock()
-                @panic("Memory was written after it was freed.")
+                is_whole = 0x0
             }
 
-            index = index + 1
+            index += 1
+        }
+
+        // A slot is aligned to 16 bytes and as long as some number of those, so words fit.
+        first: ref unknown = @ptr_add(memory, start as @bit_native)
+
+        loop if index < slot_size and is_whole != 0x0 {
+            word: ref unknown = @ptr_add(memory, index as @bit_native)
+
+            if @read(word as ref @bit_native) != @read(first as ref @bit_native) {
+                is_whole = 0x0
+            }
+
+            index += word_size
+        }
+
+        if is_whole == 0x0 {
+            shard.mutex.unlock()
+            @panic("Memory was written after it was freed.")
         }
     }
 
