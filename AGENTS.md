@@ -489,7 +489,8 @@
   believed**: numbers go through `Cursor`, lists that entries share through an `Allowance`, and what was found damaged stays so (`check`). A unit or module is read at
   its first address. Its `demangle` is `demangle_text` of `mangle.rs` again: change both. A record or section added in `Standard.Profiling` has to be read in
   `profile_sections.lilac` or `timeline_maker.lilac`. `FunctionTimes` names samples: it goes over the tree of calls once, never over each sample's way, which a
-  file could make as long as it likes, and opens only a file of the same identity (`named_file.lilac`, `Formats/identity.lilac`, which has to say what `Os.find_code` says). Whatever may be a Mach-O file is opened by `read_program`, since it can be universal. `FunctionNames.work` answers every question about functions, for
+  file could make as long as it likes, and opens only a file of the same identity (`named_file.lilac`, `Formats/identity.lilac`, which has to say what `Os.find_code` says). Whatever may be a Mach-O file is opened by `read_program`, since it can be universal. `ReadNames` shares opened files between all who ask
+  for names of one profile: whoever makes an `OpenFile` gives it those of the profile, and a Windows library is never read whole. `FunctionNames.work` answers every question about functions, for
   `FunctionTimes` too, by one walk over the calls: **nothing there may take longer than there are calls, times what is open**, so no loop from each call outwards. `FunctionTree` makes nodes when they are asked for.
   `Telling/working.lilac` compares each number with adding up samples one by one: add new ones there. `crates/lilac-cli/tests/profile.rs` compares it with LLVM's tools on `tests/standard` for each
   format (for a PDB's lines with its raw records, since LLVM's reader has two mistakes there), and `tests/profile` has the small tests.

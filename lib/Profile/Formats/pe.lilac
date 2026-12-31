@@ -15,14 +15,13 @@ PdbName: structure {
     path: String
 }
 
-/// Reads which `.pdb` the program in `file` was linked with. None when it has none.
-read_pdb_name: function (
-    file: readonly List[Byte]
-) found: Optional[PdbName] else damage: Damage {
-    found = .None
-    cursor: Cursor = Cursor.at(file.view(), .Header, 0x3C) else fail
-    head: Int = cursor.uint32() else fail
-    cursor.go_to(head) else fail
+/// Finds where the program that begins with `head` keeps its list of what helps to debug it: an empty range when
+/// it has none.
+find_debug_list: function (head: readonly List[Byte]) list: Range else damage: Damage {
+    list = Range.of(0, 0)
+    cursor: Cursor = Cursor.at(head.view(), .Header, 0x3C) else fail
+    start: Int = cursor.uint32() else fail
+    cursor.go_to(start) else fail
     signature: Int = cursor.uint32() else fail
 
     if signature != 0x4550 {
@@ -53,44 +52,54 @@ read_pdb_name: function (
         index += 1
 
         if address >= section and address < section + section_size {
-            cursor.go_to(place + (address - section)) else fail
-            found = read_entries_of(file, ref cursor, size / 28) else fail
+            from: Int = place + (address - section)
+            list = Range.of(from, from + size.min(MOST_ENTRIES * ENTRY_SIZE))
             break
         }
     }
 }
 
-private {
-    read_entries_of: function (
-        file: readonly List[Byte],
-        cursor: ref Cursor,
-        count: Int
-    ) found: Optional[PdbName] else damage: Damage {
-        found = .None
+/// Finds the entry of that list which names a `.pdb`. None when there is none.
+find_pdb_entry: function (list: readonly List[Byte]) entry: Optional[Range] else damage: Damage {
+    entry = .None
 
-        left: Int = count
-        loop if left > 0 {
-            cursor.skip(12) else fail
-            kind: Int = cursor.uint32() else fail
-            cursor.skip(8) else fail
-            place: Int = cursor.uint32() else fail
-            left -= 1
+    cursor: Cursor = Cursor.at(list.view(), .Header, 0) else fail
+    loop if cursor.get_left() >= ENTRY_SIZE {
+        cursor.skip(12) else fail
+        kind: Int = cursor.uint32() else fail
+        cursor.skip(8) else fail
+        place: Int = cursor.uint32() else fail
 
-            if kind == 2 {
-                cursor.go_to(place) else fail
-                signature: Int = cursor.uint32() else fail
-
-                // "RSDS": the only way of today.
-                if signature == 0x53445352 {
-                    build: BuildNumber = cursor.build_number() else fail
-                    cursor.skip(4) else fail
-                    range: Range = cursor.text() else fail
-                    path: String = name_of(file.view(), range)
-                    found = .Some(PdbName { build = build, path = path })
-                }
-
-                break
-            }
+        if kind == 2 {
+            entry = .Some(Range.of(place, place + PDB_ENTRY_SIZE))
+            break
         }
     }
+}
+
+/// Reads such an entry. None for one from before 2002, which nothing writes any more.
+read_pdb_name: function (
+    entry: readonly List[Byte]
+) found: Optional[PdbName] else damage: Damage {
+    found = .None
+    cursor: Cursor = Cursor.at(entry.view(), .Header, 0) else fail
+    signature: Int = cursor.uint32() else fail
+
+    // "RSDS".
+    if signature == 0x53445352 {
+        build: BuildNumber = cursor.build_number() else fail
+        cursor.skip(4) else fail
+        range: Range = cursor.text() else fail
+        found = .Some(PdbName { build = build, path = name_of(entry.view(), range) })
+    }
+}
+
+private {
+    ENTRY_SIZE: Int => 28
+
+    /// A program has some five.
+    MOST_ENTRIES: Int => 1000
+
+    /// What stands before the path, and the longest path.
+    PDB_ENTRY_SIZE: Int => 24 + LONGEST_NAME + 1
 }

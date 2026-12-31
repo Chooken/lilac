@@ -41,6 +41,7 @@ with_samples: function (
         allocations = Profiling.AllocationReport.NONE
         work = .None
         is_whole = true
+        names = ReadNames.new()
     }
 }
 

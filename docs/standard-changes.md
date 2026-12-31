@@ -76,6 +76,13 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What it costs.** Two locks with a reference into each value and two changes: 27.6 ns before and 28.4 after, about as much as two runs differ.
 - **Tests.** `tests/standard`'s `Sync/shared_lock.lilac`, `Os/thread_mark.lilac` and `Memory/shared_access`.
 
+## Names of a profile are read once (33.5)
+
+- **What.** `FunctionTimes`, `FunctionNames`, `AllocationPlaces` and `WaitPlaces` of one `SavedProfile` read its programs once, together, also from several threads. Nobody has to do anything for it.
+- **Changed.** `SavedProfile` has a field more, `names`, for whoever writes all of them out: `ReadNames.new()`. What was read stays in memory as long as the profile or a copy of it does.
+- **Less is read.** Of a Windows library only what leads to its `.pdb`.
+- **Tests.** `tests/profile`'s `Reading/opened.lilac`.
+
 ## Which thread is the main one (33.8)
 
 - **What.** `TimelineTrack.is_main` and `ThreadWork.is_main` mark the thread that the program began with, also where it only waits. Without a name of its own it is called

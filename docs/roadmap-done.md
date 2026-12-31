@@ -3696,6 +3696,10 @@ its parts up by where they ran, and `Advice` says in sentences what is worth a l
   too little. A profile of 12,000 samples took about 0.1 s with its names.
 - **No wrong names.** A program or library of another build is said to be one, and its functions are named by file and place, like those of a library without names. Nothing is
   asked of another computer that a profile names. A native Linux program has no build number, so there only the time says it: a file changed after the profile was written.
+- **It reads what it needs, once.** Of a Windows program or library only the head, the list of what helps to debug it and the entry with the `.pdb`'s name are read, since
+  graphics drivers have over 100 MB and nothing else of use. `FunctionTimes`, `AllocationPlaces` and `WaitPlaces` share the files that one of them opened (`SavedProfile.names`). Waffle's window had found both.
+  Two of its profiles, asked for all three, before and after (the middle of 9 runs): 643 and 246 ms, 47,644 and 483 reads, 373 and 22 MiB read, at most 141 and 47 MiB
+  of memory; and one whose own program is gone: 384 and 95 ms, 38,025 and 219 reads, 298 and 5 MiB, at most 113 and 11 MiB. The names now stay in memory as long as the profile does: there 46 MiB in place of 9. Programs for Linux and macOS are still read whole, but once.
 - **What isn't there:** Comparing two profiles comes with `lilac profile` (33.6). A share says how sure it is for this run, not whether the next one is the same. Where Windows'
   libraries have no names here, a function of theirs is one row for each place in it. Debug information in
   files of its own (`-gsplit-dwarf`) isn't read, and `scripts/package.sh` doesn't copy the library yet.

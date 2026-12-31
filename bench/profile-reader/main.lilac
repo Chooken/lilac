@@ -80,6 +80,7 @@ make_profile: function (
         allocations = Profiling.AllocationReport.NONE
         work = .None
         is_whole = true
+        names = ReadNames.new()
     }
 }
 
@@ -143,7 +144,8 @@ try_with: function (
         print_line("no call")
     }
 
-    names = FunctionNames.of(profile, "")
+    // Those of the profile were read above.
+    names = FunctionNames.new(profile.program.written_at, "")
     began = Profiling.now()
     work: FunctionWork = names.work(profile.timeline, WorkFilter.ALL)
     print_line($"  the first question, with the names: {millis(Profiling.now() - began)}")

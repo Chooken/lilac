@@ -40,12 +40,19 @@ Symbols: structure {
         identity: readonly String
     ) symbols: Symbols else error: SymbolError {
         place: String = String.new(path)
-        bytes: List[Byte] = read_build(place, identity) else fail
+        head: List[Byte] = read_file_beginning(place) else -> why: Io.Error {
+            error = .CannotRead(UnreadFile { path = place, error = why })
+            fail
+        }
 
-        if is_windows_program(bytes) {
-            symbols = load_pdb_of(place, bytes) else fail
+        // The names are in another file, so this one needn't be read whole. A driver has 100 MB.
+        if is_windows_program(head) {
+            check_build(place, head, identity) else fail
+            symbols = load_pdb_of(place, head) else fail
             return
         }
+
+        bytes: List[Byte] = read_build(place, identity) else fail
 
         if is_mac_program(bytes) {
             bundle: String = names_beside(place)
@@ -163,15 +170,12 @@ Symbols: structure {
         of: function (source: SymbolSource, size: Int, start: Int) Symbols =>
             Symbols { source = source, names = NameTable.for_size(size), start = start }
 
-        /// Those of the Windows program in `bytes`, whose names are in a file of their own.
+        /// Those of the Windows program that begins with `head`, whose names are in a file of their own.
         load_pdb_of: function (
             path: readonly String,
-            bytes: readonly List[Byte]
+            head: readonly List[Byte]
         ) symbols: Symbols else error: SymbolError {
-            named: Optional[PdbName] = read_pdb_name(bytes) else -> damage: Damage {
-                error = .Damaged(damage)
-                fail
-            }
+            named: Optional[PdbName] = find_pdb_name(path, head) else fail
 
             wanted: PdbName = named.get() else {
                 error = .NoNames("")
@@ -311,6 +315,65 @@ private {
         }
     }
 
+    /// Which `.pdb` has the names of the Windows program at `path`, which begins with `head`. Only the places that
+    /// lead to it are read.
+    find_pdb_name: function (
+        path: readonly String,
+        head: readonly List[Byte]
+    ) named: Optional[PdbName] else error: SymbolError {
+        named = .None
+        list: Range = find_debug_list(head) else -> damage: Damage {
+            error = .Damaged(damage)
+            fail
+        }
+
+        if list.length() == 0 {
+            return
+        }
+
+        file: Io.File = Io.File.open(path) else -> why: Io.Error {
+            error = .CannotRead(UnreadFile { path = path, error = why })
+            fail
+        }
+
+        entries: List[Byte] = read_part_of(path, ref file, list) else fail
+
+        if entries.get_count() < list.length() {
+            error = .Damaged(Damage { part = .Header, at = list.min() + entries.get_count() })
+            fail
+        }
+
+        entry: Optional[Range] = find_pdb_entry(entries) else -> damage: Damage {
+            error = .Damaged(damage_in(list, damage))
+            fail
+        }
+
+        place: Range = entry.get() else {
+            return
+        }
+
+        bytes: List[Byte] = read_part_of(path, ref file, place) else fail
+        named = read_pdb_name(bytes) else -> damage: Damage {
+            error = .Damaged(damage_in(place, damage))
+            fail
+        }
+    }
+
+    read_part_of: function (
+        path: readonly String,
+        file: ref Io.File,
+        part: Range
+    ) bytes: List[Byte] else error: SymbolError {
+        bytes = read_file_part(ref file, part) else -> why: Io.Error {
+            error = .CannotRead(UnreadFile { path = path, error = why })
+            fail
+        }
+    }
+
+    /// Where the damage is in the file, of which only `part` was read.
+    damage_in: function (part: Range, damage: Damage) Damage =>
+        Damage { part = damage.part, at = part.min() + damage.at }
+
     /// The bytes of the build with this identity, or of any for "". A file without one is taken as it is.
     read_build: function (
         path: readonly String,
@@ -322,6 +385,15 @@ private {
             fail
         }
 
+        check_build(path, bytes, identity) else fail
+    }
+
+    /// That what begins with `bytes` is the build with this identity.
+    check_build: function (
+        path: readonly String,
+        bytes: readonly List[Byte],
+        identity: readonly String
+    ) nothing else error: SymbolError {
         found: String = identity_of(bytes)
 
         if not identity.is_empty()

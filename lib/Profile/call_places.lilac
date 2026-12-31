@@ -52,7 +52,7 @@ private {
             }
 
             profile.timeline.files.view().for_each((file) {
-                places.files.add(OpenFile.of(file, profile.program.written_at))
+                places.files.add(OpenFile.of(file, profile.program.written_at, profile.names))
             })
         }
 
@@ -101,8 +101,7 @@ private {
                 loop if inlined < code.get_count() {
                     found: CodePlace = code.read(inlined)
                     inlined += 1
-                    symbols: ref Symbols = ref file.symbols.get_ref_unchecked()
-                    name: String = symbols.name(found.name)
+                    name: String = file.name(found.name)
 
                     // What the compiler writes itself, such as what copies a value, belongs to who uses it.
                     if name.starts_with(".") {
@@ -112,12 +111,12 @@ private {
                     if name.starts_with("Standard.") {
                         through = name
                         place.name = name
-                        place.source = symbols.file_path(found)
+                        place.source = file.file_path(found)
                         place.line = found.line
                     } else if found.name != NameTable.UNKNOWN {
                         place = CallPlace {
                             name = name
-                            source = symbols.file_path(found)
+                            source = file.file_path(found)
                             line = found.line
                             through = through
                         }

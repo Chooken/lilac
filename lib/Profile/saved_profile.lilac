@@ -32,6 +32,10 @@ SavedProfile: structure {
     work: Optional[Profiling.WorkReport]
     /// Whether the file has its end.
     is_whole: Bool
+    /// The names of its functions that were read so far. The first of [FunctionTimes], [AllocationPlaces] and
+    /// [WaitPlaces] that is asked for reads them out of the program, and the others have them then. They stay in
+    /// memory for as long as the profile does.
+    names: ReadNames
 
     /// The one in the file at `path`, which `Recording.save` wrote.
     load: function (path: Format) profile: SavedProfile else error: ProfileError {
@@ -72,6 +76,7 @@ SavedProfile: structure {
             allocations = @move(allocations)
             work = @move(work)
             is_whole = sections.is_whole
+            names = ReadNames.new()
         }
     }
 }

@@ -30,7 +30,7 @@ read_program: function (
         head: List[Byte] = read_beginning(ref file, part) else fail
 
         if fits(head) {
-            bytes = read_part(ref file, part) else fail
+            bytes = read_file_part(ref file, part) else fail
             return
         }
 
@@ -61,9 +61,6 @@ read_identities: function (
 }
 
 private {
-    /// Where all of these files say who they are: 64 KiB.
-    BEGINNING: Int => 65536
-
     /// The list in front: with 8 bytes before it, and at most 32 for each part.
     LIST_SIZE: Int => 8 + MOST_PARTS * 32
 
@@ -82,7 +79,7 @@ private {
     parts_of: function (file: ref Io.File) parts: List[Range] else error: Io.Error {
         whole: Range = whole_of(ref file) else fail
         size: Int = whole.max()
-        head: List[Byte] = read_part(ref file, Range.of(0, LIST_SIZE.min(size))) else fail
+        head: List[Byte] = read_file_part(ref file, Range.of(0, LIST_SIZE.min(size))) else fail
         parts = List[Range].new()
 
         if head.get_count() < 8 {
@@ -109,7 +106,7 @@ private {
 
             if place > 0 and place <= size and length <= size - place and length >= 64 {
                 part: Range = Range.of(place, place + length)
-                mark: List[Byte] = read_part(ref file, Range.of(place, place + 4)) else fail
+                mark: List[Byte] = read_file_part(ref file, Range.of(place, place + 4)) else fail
 
                 if mark.get_count() == 4 and high_first(mark, 0, 4) == 0xCFFAEDFE {
                     parts.add(part)
@@ -136,35 +133,9 @@ private {
         file: ref Io.File,
         part: Range
     ) bytes: List[Byte] else error: Io.Error {
-        bytes = read_part(
+        bytes = read_file_part(
             ref file,
             Range.of(part.min(), part.max().min(part.min() + BEGINNING))
         ) else fail
-    }
-
-    /// Those bytes of the file, or fewer when it ends before.
-    read_part: function (
-        file: ref Io.File,
-        part: Range
-    ) bytes: List[Byte] else error: Io.Error {
-        _place: Uint64 = file.seek(part.min() as Int64, .Start) else fail
-        bytes = List[Byte].new()
-        bytes.reserve(part.length())
-
-        piece: List[Byte] = List[Byte].new()
-        loop if piece.get_count() < part.length().min(BEGINNING) {
-            piece.add(0)
-        }
-
-        loop if bytes.get_count() < part.length() {
-            wanted: Int = piece.get_count().min(part.length() - bytes.get_count())
-            count: Int = file.read(piece.view_range(Range.of(0, wanted)).unsafe_slice()) else fail
-
-            if count == 0 {
-                return
-            }
-
-            bytes.add_view(piece.view_range(Range.of(0, count)))
-        }
     }
 }

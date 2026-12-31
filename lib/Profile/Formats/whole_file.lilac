@@ -14,5 +14,57 @@ read_whole_file: function (path: Format) bytes: List[Byte] else error: Io.Error 
         }
     }
 
-    file.reader().read_all(ref bytes) else fail
+    piece: List[Byte] = empty_piece()
+
+    loop {
+        count: Int = file.read(piece.view().unsafe_slice()) else fail
+
+        if count == 0 {
+            break
+        }
+
+        bytes.add_view(piece.view_range(Range.of(0, count)))
+    }
+}
+
+/// The first 64 KiB of the file at `path`: all of these files say there who they are, and where the rest is.
+read_file_beginning: function (path: readonly String) bytes: List[Byte] else error: Io.Error {
+    file: Io.File = Io.File.open(path) else fail
+    bytes = read_file_part(ref file, Range.of(0, BEGINNING)) else fail
+}
+
+/// Those bytes of the file, or fewer when it ends before.
+read_file_part: function (
+    file: ref Io.File,
+    part: Range
+) bytes: List[Byte] else error: Io.Error {
+    _place: Uint64 = file.seek(part.min() as Int64, .Start) else fail
+    bytes = List[Byte].new()
+    piece: List[Byte] = empty_piece()
+
+    loop if bytes.get_count() < part.length() {
+        wanted: Int = piece.get_count().min(part.length() - bytes.get_count())
+        count: Int = file.read(piece.view_range(Range.of(0, wanted)).unsafe_slice()) else fail
+
+        if count == 0 {
+            return
+        }
+
+        bytes.add_view(piece.view_range(Range.of(0, count)))
+    }
+}
+
+private {
+    /// How much is looked at of a file before anything is known of it: 64 KiB.
+    BEGINNING: Int => 65536
+
+    /// Room for what the system gives at once. A file of many megabytes is thousands of calls with less.
+    empty_piece: function () piece: List[Byte] {
+        piece = List[Byte].new()
+        piece.reserve(BEGINNING)
+
+        loop if piece.get_count() < BEGINNING {
+            piece.add(0)
+        }
+    }
 }

@@ -1,0 +1,187 @@
+// What is read of a program, and that it is read once.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads
+using Profile
+using Profile.Formats
+using Telling
+
+/// Where the made-up program below has its list of what helps to debug it, and the entry behind it: far from its
+/// beginning, as in a large library.
+LIST_PLACE: Int => 200000
+
+ENTRY_PLACE: Int => 200100
+
+/// A library for Windows that says it was linked with `pdb`, and is nothing else.
+windows_library: function (pdb: String) bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    // The mark, and where the head is.
+    out.uint32(0x5A4D)
+    fill_to(ref out, 0x3C)
+    out.uint32(0x40)
+    out.uint32(0x4550)
+
+    // For x86-64, one section, and when it was linked.
+    out.uint16(0x8664)
+    out.uint16(1)
+    out.uint32(0x12345678)
+    out.uint64(0)
+    out.uint16(240)
+    out.uint16(0)
+
+    // From here on places count from 0x58.
+    out.uint16(0x20B)
+    fill_to(ref out, 0x58 + 56)
+    out.uint32(0x100000)
+    fill_to(ref out, 0x58 + 112 + 48)
+
+    // The list lies 16 bytes into the section.
+    out.uint32(0x2010)
+    out.uint32(2 * 28)
+    fill_to(ref out, 0x58 + 240)
+    out.uint64(0)
+    out.uint32(0x1000)
+    out.uint32(0x2000)
+    out.uint32(0x1000)
+    out.uint32((LIST_PLACE - 16).to_uint32_wrapping())
+    fill_to(ref out, LIST_PLACE)
+
+    // One entry of another kind, then the one with the name.
+    add_entry(ref out, 13, 0)
+    add_entry(ref out, 2, ENTRY_PLACE)
+    fill_to(ref out, ENTRY_PLACE)
+    out.uint32(0x53445352)
+    out.uint64(1)
+    out.uint64(2)
+    out.uint32(1)
+    out.bytes.add_slice(pdb.bytes().unsafe_slice())
+    out.byte(0)
+    bytes = out.bytes
+}
+
+add_entry: function (out: ref ByteWriter, kind: Uint32, place: Int) nothing {
+    out.uint64(0)
+    out.uint32(0)
+    out.uint32(kind)
+    out.uint64(0)
+    out.uint32(place.to_uint32_wrapping())
+}
+
+fill_to: function (out: ref ByteWriter, place: Int) nothing {
+    loop if out.bytes.get_count() < place {
+        out.byte(0)
+    }
+}
+
+test "a Windows program's names are found from the places that lead to them" {
+    path: String = temporary_path("library")
+    whole: List[Byte] = windows_library("nowhere/library.pdb")
+    write(path, whole)
+    expect(problem_of(path, "").contains("nowhere/library.pdb"))
+    expect(problem_of(path, "33333333333333333333333333333333").ends_with(
+        "has the names of another build"
+    ))
+
+    // Cut inside the list, and inside the name.
+    List[Int] { LIST_PLACE + 30, ENTRY_PLACE + 30 }.view().for_each((size) {
+        bytes: List[Byte] = List[Byte].new()
+        bytes.add_view(whole.view_range(Range.of(0, size)))
+        write(path, bytes)
+        expect(problem_of(path, "").contains("damaged"))
+    })
+
+    // Its entry isn't one that names a `.pdb`.
+    whole.get(LIST_PLACE + 28 + 12) = 4
+    write(path, whole)
+    expect(not problem_of(path, "").is_empty())
+    expect(not problem_of(path, "").contains("library.pdb`"))
+    remove(path)
+}
+
+test "nothing in the head of a Windows program is believed" {
+    path: String = temporary_path("head")
+    whole: List[Byte] = windows_library("nowhere/library.pdb")
+
+    index: Int = 0
+    loop if index < 0x58 + 280 {
+        List[Byte] { 0, 1, 127, 255 }.view().for_each((byte) {
+            bytes: List[Byte] = whole
+            bytes.get(index) = byte
+            write(path, bytes)
+            expect(not problem_of(path, "").is_empty())
+        })
+
+        // All of the numbers before the tables, and then those of the list and of the section.
+        index += if index < 0x70 or index >= 0x58 + 160 then 1 else 7
+    }
+
+    remove(path)
+}
+
+/// Why the file at `path` has no names in a profile, as somebody who asks for them hears it.
+problem_in: function (profile: readonly SavedProfile) problem: String {
+    times: FunctionTimes = FunctionTimes.of(profile)
+    problem = ""
+
+    if times.files.get(0).problem.read() -> why: readonly NameProblem {
+        problem = $"{why}"
+    }
+}
+
+/// A profile of a program at `path` that worked for a millisecond.
+profile_of_program: function (path: String) profile: SavedProfile {
+    profile = with_samples(
+        List[Profiling.ThreadSample] { sample(0, 0, 1000000) },
+        List[Profiling.SampledCall] { call(-1, 16) }
+    )
+    profile.timeline.files.get(0).path = path
+}
+
+test "a program is read once for a profile and its copies" {
+    path: String = temporary_path("once")
+    profile: SavedProfile = profile_of_program(path)
+    copy: SavedProfile = profile
+    // One that isn't there is looked for again.
+    expect_equal(problem_in(profile), "it isn't on this computer")
+
+    write(path, two_parts(4))
+    expect_equal(problem_in(profile), "")
+
+    // From here on nobody could read it.
+    remove(path)
+    expect_equal(problem_in(profile), "")
+    expect_equal(problem_in(copy), "")
+    expect_equal(problem_in(profile_of_program(path)), "it isn't on this computer")
+}
+
+/// Asks for the names of a profile, and keeps what it heard.
+Asker: structure {
+    profile: SavedProfile
+    heard: String
+
+    run: function (self) nothing {
+        self.heard = problem_in(self.profile)
+    }
+}
+
+test "several threads ask for the names of one profile" {
+    path: String = temporary_path("threads")
+    profile: SavedProfile = profile_of_program(path)
+    write(path, two_parts(4))
+
+    threads: ThreadGroup[Asker] = ThreadGroup[Asker].new()
+    loop if threads.get_count() < 8 {
+        threads.start(Asker { profile = profile, heard = "nothing" })
+    }
+
+    threads.join().view().for_each((asker) {
+        expect_equal(asker.heard, "")
+    })
+
+    remove(path)
+}

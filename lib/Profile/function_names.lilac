@@ -24,6 +24,8 @@ FunctionNames: structure {
         // Whether each stands for a whole file without names.
         are_whole_files: List[Bool]
         files: List[OpenFile]
+        // What was read of them, which others of the same profile read too.
+        read_names: ReadNames
         // How long each of these was worked in.
         worked: List[Int]
         // For each file of the timeline which of these it is. One that was unloaded and loaded
@@ -52,27 +54,37 @@ FunctionNames: structure {
     /// Those of a profile. `folder` is where your own functions are from, as in [FunctionTimes.of_folder],
     /// or "".
     of: function (profile: readonly SavedProfile, folder: readonly String) FunctionNames =>
-        FunctionNames.new(profile.program.written_at, folder)
+        FunctionNames.with(profile.program.written_at, folder, profile.names)
 
     /// Those of a recording that is no [SavedProfile]. `written_at` is a moment at which the program already
     /// ran, in nanoseconds since 1970 began, or 0: a file without an identity that is newer isn't believed.
-    new: function (written_at: Int64, folder: readonly String) FunctionNames => FunctionNames {
-        functions = List[FunctionTime].new()
-        are_whole_files = List[Bool].new()
-        files = List[OpenFile].new()
-        worked = List[Int].new()
-        file_places = List[Int].new()
-        known_files = Map[String, Int].new()
-        frames = List[CallFrame].new()
-        lines = List[KnownLine].new()
-        known_lines = Map[KnownLine, Int].new()
-        sources = List[String] { "" }
-        known_sources = Map[Int, Int].new()
-        known = Map[String, FramesAt].new()
-        call_places = List[FramesAt].new()
-        nameless = Map[String, Int].new()
-        folder = as_folder(folder)
-        written_at = written_at
+    new: function (written_at: Int64, folder: readonly String) FunctionNames =>
+        FunctionNames.with(written_at, folder, ReadNames.new())
+
+    private {
+        with: function (
+            written_at: Int64,
+            folder: readonly String,
+            names: readonly ReadNames
+        ) FunctionNames => FunctionNames {
+            functions = List[FunctionTime].new()
+            are_whole_files = List[Bool].new()
+            files = List[OpenFile].new()
+            read_names = names
+            worked = List[Int].new()
+            file_places = List[Int].new()
+            known_files = Map[String, Int].new()
+            frames = List[CallFrame].new()
+            lines = List[KnownLine].new()
+            known_lines = Map[KnownLine, Int].new()
+            sources = List[String] { "" }
+            known_sources = Map[Int, Int].new()
+            known = Map[String, FramesAt].new()
+            call_places = List[FramesAt].new()
+            nameless = Map[String, Int].new()
+            folder = as_folder(folder)
+            written_at = written_at
+        }
     }
 
     /// The work in those samples of `timeline` that `filter` lets through.
@@ -182,7 +194,7 @@ FunctionNames: structure {
                     place = known
                 } else {
                     self.known_files.add(key, place)
-                    self.files.add(OpenFile.of(file, self.written_at))
+                    self.files.add(OpenFile.of(file, self.written_at, self.read_names))
                     self.worked.add(0)
                 }
 
@@ -294,7 +306,7 @@ FunctionNames: structure {
 
             number = self.sources.get_count()
             self.known_sources.add(key, number)
-            self.sources.add(self.files.get(file).symbols.get_ref_unchecked().file_path(place))
+            self.sources.add(self.files.read(file).file_path(place))
         }
 
         named: function (self, file: Int, place: CodePlace) number: Int {
@@ -307,9 +319,8 @@ FunctionNames: structure {
 
             number = self.functions.get_count()
             opened.functions.add(place.name, number)
-            symbols: ref Symbols = ref opened.symbols.get_ref_unchecked()
-            source: String = symbols.file_path(place)
-            name: String = symbols.name(place.name)
+            source: String = opened.file_path(place)
+            name: String = opened.name(place.name)
             self.add_function(name, opened.path, source, is_in(source, self.folder))
         }
 

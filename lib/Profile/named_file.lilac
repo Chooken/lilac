@@ -4,6 +4,7 @@ using Standard
 using Standard.Collections
 using Standard.Io as Io
 using Standard.Profiling as Profiling
+using Standard.Sync
 using Profile.Formats
 
 /// A program or library that threads worked in, and whether its functions have names.
@@ -47,23 +48,65 @@ NameProblem: either {
     }
 }
 
+/// The programs and libraries that names were already read from. A copy has the same ones, so whoever asks for
+/// names after another one doesn't read them again. Several threads can ask at once.
+///
+/// They stay in memory as long as a copy is there. [SavedProfile.names] is one, and nobody else needs any.
+ReadNames: structure {
+    private {
+        /// By their identity and path.
+        files: Shared[NamesOfAll]
+
+        /// The names of this file, which are there once somebody looked for one.
+        of_file: function (
+            self: readonly ReadNames,
+            file: readonly Profiling.CodeFile
+        ) names: NamesOfFile {
+            key: String = $"{file.identity} {file.path}"
+            files: MutexGuard[Map[String, NamesOfFile]] = self.files.read().lock()
+
+            if files.value().read(key) -> known: readonly NamesOfFile {
+                names = known
+                return
+            }
+
+            names = NamesOfFile.new(Mutex[Optional[Symbols]].new(.None))
+            files.value().add(key, names)
+        }
+    }
+
+    /// None yet.
+    new: function () ReadNames =>
+        ReadNames { files = Shared[NamesOfAll].new(NamesOfAll.new(Map[String, NamesOfFile].new())) }
+}
+
 private {
+    /// None before the file was read, and after it couldn't be.
+    NamesOfFile: alias Shared[Mutex[Optional[Symbols]]]
+
+    NamesOfAll: alias Mutex[Map[String, NamesOfFile]]
+
     /// A file while names are looked for in it.
     OpenFile: structure {
         path: String
         identity: String
         /// When the profile was written, in nanoseconds since 1970 began.
         written_at: Int64
-        symbols: Optional[Symbols]
+        symbols: NamesOfFile
         problem: Optional[NameProblem]
         /// The functions that were found, by the number of their name.
         functions: Map[Int, Int]
 
-        of: function (file: readonly Profiling.CodeFile, written_at: Int64) OpenFile => OpenFile {
+        /// The file, with its names from `names` when they are there.
+        of: function (
+            file: readonly Profiling.CodeFile,
+            written_at: Int64,
+            names: readonly ReadNames
+        ) OpenFile => OpenFile {
             path = file.path
             identity = file.identity
             written_at = written_at
-            symbols = .None
+            symbols = names.of_file(file)
             problem = .None
             functions = Map[Int, Int].new()
         }
@@ -77,14 +120,19 @@ private {
                 return
             }
 
-            if self.symbols.is_none() {
-                self.open() else -> problem: NameProblem {
+            // Whoever else wants names of this file waits, and has them then.
+            opened: MutexGuard[Optional[Symbols]] = self.symbols.read().lock()
+
+            if opened.value().is_none() {
+                symbols: Symbols = self.open() else -> problem: NameProblem {
                     self.problem = .Some(problem)
                     return
                 }
+
+                opened.value() = .Some(@move(symbols))
             }
 
-            if self.symbols.get_ref() -> symbols: ref Symbols {
+            if opened.value().get_ref() -> symbols: ref Symbols {
                 places = symbols.find(place) else -> error: SymbolError {
                     self.problem = .Some(.Unreadable(error))
                     return
@@ -92,8 +140,21 @@ private {
             }
         }
 
+        /// The name with this number, and the path of a place's source file. "" before anything was found.
+        name: function (self: readonly OpenFile, number: Int) name: String {
+            name = ""
+            opened: MutexGuard[Optional[Symbols]] = self.symbols.read().lock()
+
+            if opened.value().read() -> symbols: readonly Symbols {
+                name = symbols.name(number)
+            }
+        }
+
+        file_path: function (self: readonly OpenFile, place: readonly CodePlace) String =>
+            self.name(place.file)
+
         private {
-            open: function (self) nothing else problem: NameProblem {
+            open: function (self: readonly OpenFile) symbols: Symbols else problem: NameProblem {
                 // Whoever made the profile chose this path. To ask another computer for a file would tell
                 // it who asks, and to open a device can wait forever.
                 if is_elsewhere(self.path) {
@@ -116,15 +177,13 @@ private {
                     fail
                 }
 
-                symbols: Symbols = Symbols.load_build(
+                symbols = Symbols.load_build(
                     self.path,
                     self.identity
                 ) else -> error: SymbolError {
                     problem = .Unreadable(error)
                     fail
                 }
-
-                self.symbols = .Some(@move(symbols))
             }
 
             /// By the identity, or by the time where a program has none: a file that was changed after
