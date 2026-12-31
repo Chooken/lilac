@@ -89,6 +89,7 @@ ReadProfile: structure {
     names: List[String]
     kinds: List[String]
     threads: List[String]
+    main_thread: Uint32
     nanos_per_tick: Float
 
     /// How many records of each kind, by its number.
@@ -137,6 +138,7 @@ ReadProfile: structure {
             names = List[String].new()
             kinds = List[String].new()
             threads = List[String].new()
+            main_thread = 0
             nanos_per_tick = 0.0
             records = List[Int].new()
             began = List[String].new()
@@ -201,6 +203,7 @@ ReadProfile: structure {
                 }
                 4 => {
                     profile.read_threads(ref input) else fail
+                    profile.main_thread = input.uint32() else fail
                 }
                 5 => {
                     profile.read_records(ref input) else fail
@@ -427,6 +430,7 @@ test "a profile is read again as its format says" {
     expect_equal(profile.enemies.get_count(), 3)
     expect_equal(profile.enemies.get(2), 2.0)
     expect_text($"{profile.threads.get(0)}", "the \"main\" one")
+    expect_equal(profile.main_thread, 1)
 }
 
 test "a profile says where the threads were" {
