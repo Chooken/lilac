@@ -209,9 +209,6 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             LirTy::Ref(pointee) => {
                 let bits = if self.target.arch.is_64_bit() { 64 } else { 32 };
                 let target = match pointee.as_ref() {
-                    LirTy::Named(name) if self.building.borrow().contains(name) => {
-                        self.opaque(&self.shown(name))
-                    }
                     LirTy::Named(name) if name == "unknown" => self.opaque("unknown"),
                     other => self.ty(other),
                 };
@@ -244,6 +241,10 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
     /// a union of its payloads) or a union.
     fn layout(&self, name: &str) -> DIType<'ctx> {
         let shown = &self.shown(name);
+        // Reached again through a `ref`, maybe one to an array of it.
+        if self.building.borrow().contains(name) {
+            return self.opaque(shown);
+        }
         let Some(layout) = lilac_ir::layout_of(
             &self.lir.layouts,
             &LirTy::Named(name.to_owned()),

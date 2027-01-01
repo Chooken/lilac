@@ -114,9 +114,9 @@ pub(crate) struct TypeLayouts {
     pub type_recursion_limited: HashSet<DefId>,
     /// Where the program names the outermost type being laid out.
     pub named_at: Option<Span>,
-    /// Referents of `ref`s met while a type is laid out, laid out once it
+    /// Referents of `ref`s and what the hooks of its parts name, laid out once it
     /// is (`Checker::ensure_type`).
-    pub deferred_refs: Vec<(TypeRef, Span)>,
+    pub deferred_refs: Vec<DeferredType>,
     /// Concrete `tagless either` types laid out so far, with their
     /// definitions, for the payload hook check.
     pub unions: Vec<(TypeId, DefId)>,
@@ -195,4 +195,23 @@ pub(crate) struct Assumed {
     /// The functions a condition is being read through
     /// (`Checker::read_through`), so that one calling itself ends.
     pub reading: Vec<FuncKey>,
+}
+
+/// A type that waits for the one being laid out, and where it is named.
+#[derive(Clone, Debug)]
+pub(crate) struct DeferredType {
+    pub ty: TypeRef,
+    pub span: Span,
+    /// What is written there, for an array: each length has a place of its own.
+    pub syntax: Option<lilac_ast::Type>,
+}
+
+impl DeferredType {
+    pub fn new(ty: TypeRef, span: Span) -> Self {
+        Self {
+            ty,
+            span,
+            syntax: None,
+        }
+    }
 }

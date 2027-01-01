@@ -983,13 +983,10 @@ impl Checker<'_> {
             self.work.recursion_error.get_or_insert(error);
             return Err(error);
         }
-        // Every type the signature mentions must exist before the body runs.
-        for ty in sig.params.iter().chain(sig.returns.iter()) {
-            if let Err(error) = self.ensure_type(*ty, use_span) {
-                instance.state = State::Unusable(error);
-                self.work.instances.insert(key, instance);
-                return Err(error);
-            }
+        if let Err(error) = self.ensure_slots(&sig, use_span) {
+            instance.state = State::Unusable(error);
+            self.work.instances.insert(key, instance);
+            return Err(error);
         }
         if park {
             instance.state = State::Parked;
@@ -999,6 +996,20 @@ impl Checker<'_> {
         self.work.instances.insert(key.clone(), instance);
         self.enqueue(key, count);
         Ok(sig)
+    }
+
+    /// Every type a signature mentions has to exist before the body is checked.
+    fn ensure_slots(&mut self, sig: &FuncSig, use_span: Span) -> Result<(), ErrorGuaranteed> {
+        for ty in sig.params.iter().chain(sig.returns.iter()) {
+            // A hook of a type inside one that isn't laid out yet may name that one.
+            if self.layouts.type_stack.is_empty() {
+                self.ensure_type(*ty, use_span)?;
+            } else {
+                let waiting = state::DeferredType::new(*ty, use_span);
+                self.layouts.deferred_refs.push(waiting);
+            }
+        }
+        Ok(())
     }
 
     /// What [`Self::instantiate`] gives for an instance already built

@@ -1,0 +1,18 @@
+# The hooks of a generic type are there once the whole around it is known.
+
+#### test.lilac
+Box[T]: structure {
+    value: T
+
+    @add: function (left: Box[T], right: Whole) Whole {
+        @trap()
+    }
+}
+
+Whole: structure {
+    box: Box[@bit8]
+}
+
+main: function () nothing { }
+
+#### passes: check test.lilac

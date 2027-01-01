@@ -1,0 +1,48 @@
+// A structure that holds a function which takes and gives that structure, and one that points at an
+// array of itself.
+
+using Standard
+using Standard.Testing
+
+private {
+    Counter: structure {
+        count: Int
+        step: ref function (counter: Counter) Counter
+
+        next: function (self: Counter) next: Counter {
+            next = self.step(self)
+        }
+    }
+
+    add_one: function (counter: Counter) more: Counter {
+        more = counter
+        more.count += 1
+    }
+
+    add_ten: function (counter: Counter) more: Counter {
+        more = counter
+        more.count += 10
+        more.step = ref add_one
+    }
+
+    Node: structure {
+        number: Int
+        others: unsafe ref @array(Node, 2)
+    }
+}
+
+test "a structure holds a function that takes it" {
+    counter: Counter = Counter { count = 1, step = ref add_ten }
+    counter = counter.next().next().next()
+    expect_equal(counter.count, 13)
+}
+
+test "a structure points at an array of itself" {
+    nodes: @array(Node, 2) = @array(Node, 2) {}
+    first: Node = Node { number = 3, others = ref nodes }
+    @write(ref @array_at(ref nodes, 0), Node { number = 4, others = ref nodes })
+    @write(ref @array_at(ref nodes, 1), Node { number = 5, others = ref nodes })
+    second: Node = @array_at(ref first.others, 1)
+    expect_equal(second.number, 5)
+    expect_equal(@array_at(ref second.others, 0).number, 4)
+}

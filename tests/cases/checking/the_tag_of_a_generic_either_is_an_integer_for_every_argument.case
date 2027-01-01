@@ -1,0 +1,21 @@
+# `T` is one here, but not everywhere.
+
+#### test.lilac
+Code[T]: either(T) {
+    One
+}
+
+code: Code[@bit8]
+
+main: function () nothing { }
+
+#### fails: check test.lilac
+error[E091]: `T` cannot be a tag type
+ --> test.lilac:1:17
+  |
+1 | Code[T]: either(T) {
+  |                 ^ not one integer
+  |
+  = help: a tag type is a bit type, or a structure holding only one, with no hooks
+
+error: aborting due to 1 previous error

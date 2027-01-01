@@ -16,6 +16,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 use crate::generics::Failure;
 use crate::hooks::is_raii_hook;
 use crate::paths::path_tail;
+use crate::state::DeferredType;
 use crate::stored::Holder;
 use crate::{Checker, TypeState, MAX_RECURSION, MAX_TYPE_NESTING};
 
@@ -80,13 +81,30 @@ impl Checker<'_> {
     /// written in it is laid out at its own length, so an array too large
     /// for the target (`E067`) is reported at the length that made it so.
     fn ensure_syntax(&mut self, ty: TypeRef, syntax: &AstType) -> Result<(), ErrorGuaranteed> {
-        if let (TypeShape::Array { element, len }, TypeKind::Array { elem, .. }) =
+        self.ensure_written(ty, syntax, true)
+    }
+
+    fn ensure_written(
+        &mut self,
+        ty: TypeRef,
+        syntax: &AstType,
+        defer: bool,
+    ) -> Result<(), ErrorGuaranteed> {
+        let (TypeShape::Array { element, len }, TypeKind::Array { elem, .. }) =
             (&syntax.shape, self.types.kind(ty.id).clone())
-        {
-            self.ensure_syntax(TypeRef::value(elem), element)?;
-            return self.lay_out_array(ty.id, len.span());
+        else {
+            return self.ensure(ty, syntax.span, defer);
+        };
+        if defer && ty.is_ref && !self.layouts.type_stack.is_empty() {
+            self.layouts.deferred_refs.push(DeferredType {
+                ty,
+                span: syntax.span,
+                syntax: Some(syntax.clone()),
+            });
+            return Ok(());
         }
-        self.ensure_type(ty, syntax.span)
+        self.ensure_written(TypeRef::value(elem), element, defer)?;
+        self.lay_out_array(ty.id, len.span())
     }
 
     /// Resolves type syntax to a template (parameters stay `Param`).
@@ -458,10 +476,22 @@ impl Checker<'_> {
         self.ensure(ty, span, true)
     }
 
-    /// [`Checker::ensure_type`]; with `defer`, a `ref` met while a type is
-    /// laid out waits for that type ([`TypeLayouts::deferred_refs`]).
+    /// [`Checker::ensure_type`]; with `defer`, what is no part of a type being
+    /// laid out (what a `ref` in it points at, a function takes or a format is
+    /// written with) waits for that type ([`TypeLayouts::deferred_refs`]).
     fn ensure(&mut self, ty: TypeRef, span: Span, defer: bool) -> Result<(), ErrorGuaranteed> {
-        match self.types.kind(ty.id).clone() {
+        let waits = defer && !self.layouts.type_stack.is_empty();
+        let kind = self.types.kind(ty.id).clone();
+        let is_apart = match kind {
+            TypeKind::Func { .. } | TypeKind::FormatArgs { .. } => true,
+            TypeKind::Array { .. } => ty.is_ref,
+            _ => false,
+        };
+        if waits && is_apart {
+            self.layouts.deferred_refs.push(DeferredType::new(ty, span));
+            return Ok(());
+        }
+        match kind {
             TypeKind::Func {
                 params,
                 returns,
@@ -476,31 +506,43 @@ impl Checker<'_> {
                     .chain(returns.iter())
                     .chain(failures.iter().flatten())
                 {
-                    self.ensure_type(*slot, span)?;
+                    self.ensure(*slot, span, defer)?;
                 }
                 self.layouts.ensured.insert(ty.id);
-                return Ok(());
+                Ok(())
             }
             TypeKind::Array { elem, .. } => {
                 if self.layouts.ensured.contains(&ty.id) {
                     return Ok(());
                 }
-                self.ensure_type(TypeRef::value(elem), span)?;
+                self.ensure(TypeRef::value(elem), span, defer)?;
                 // Not remembered when too large: each place that names it
                 // is an error (`lay_out_array`).
                 self.lay_out_array(ty.id, span)?;
                 self.layouts.ensured.insert(ty.id);
-                return Ok(());
+                Ok(())
             }
-            TypeKind::Vector { .. } => return self.check_vector_type(ty.id, span),
-            TypeKind::FormatArgs { writer } => {
-                return self.ensure_type(TypeRef::value(writer), span);
+            TypeKind::Vector { .. } => self.check_vector_type(ty.id, span),
+            TypeKind::FormatArgs { writer } => self.ensure(TypeRef::value(writer), span, defer),
+            TypeKind::Object(_) | TypeKind::Instance { .. } => {
+                self.ensure_declared(ty, span, defer)
             }
-            TypeKind::Object(_) | TypeKind::Instance { .. } => {}
-            _ => return Ok(()),
+            _ => Ok(()),
         }
+    }
+
+    /// [`Self::ensure`] for a structure or an either.
+    fn ensure_declared(
+        &mut self,
+        ty: TypeRef,
+        span: Span,
+        defer: bool,
+    ) -> Result<(), ErrorGuaranteed> {
+        let waits = defer && !self.layouts.type_stack.is_empty();
         match self.layouts.type_states.get(&ty.id) {
             Some(TypeState::Done) => return Ok(()),
+            // Its own error, whichever of the two was looked at first.
+            Some(TypeState::Failed) if waits && ty.is_ref => return Ok(()),
             // Reported when its layout first failed, maybe held by a failed
             // instance until the end of the check.
             Some(TypeState::Failed) => {
@@ -513,8 +555,8 @@ impl Checker<'_> {
             }
             Some(TypeState::Active) if ty.is_ref => return Ok(()),
             // Laid out once the type being laid out is.
-            None if defer && ty.is_ref && !self.layouts.type_stack.is_empty() => {
-                self.layouts.deferred_refs.push((ty, span));
+            None if waits && ty.is_ref => {
+                self.layouts.deferred_refs.push(DeferredType::new(ty, span));
                 return Ok(());
             }
             Some(TypeState::Active) => {
@@ -563,10 +605,11 @@ impl Checker<'_> {
         // layout stands.
         if nest_root {
             let deferred = self.layouts.deferred_refs.split_off(mark);
-            if laid_out.is_ok() {
-                for (referent, at) in deferred {
-                    let _ = self.ensure(referent, at, false);
-                }
+            for DeferredType { ty, span, syntax } in deferred {
+                let _ = match syntax {
+                    Some(syntax) => self.ensure_written(ty, &syntax, false),
+                    None => self.ensure(ty, span, false),
+                };
             }
         }
         self.layouts.named_at = named_at;

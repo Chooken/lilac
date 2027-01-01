@@ -1,0 +1,34 @@
+# Whether `Wrong` is looked at before `Holder` or after it: `Holder` is the tag's type, and is no
+# integer.
+
+#### test.lilac
+Wrong: structure {
+    a: Nowhere
+}
+
+Holder: scoped structure {
+    a: ref Wrong
+}
+
+Tag: either(Holder) {
+    One
+}
+
+main: function () nothing { }
+
+#### fails: check test.lilac
+error[E023]: unknown type `Nowhere`
+ --> test.lilac:2:8
+  |
+2 |     a: Nowhere
+  |        ^^^^^^^ no such type in scope
+
+error[E091]: `Holder` cannot be a tag type
+ --> test.lilac:9:13
+  |
+9 | Tag: either(Holder) {
+  |             ^^^^^^ not one integer
+  |
+  = help: a tag type is a bit type, or a structure holding only one, with no hooks
+
+error: aborting due to 2 previous errors

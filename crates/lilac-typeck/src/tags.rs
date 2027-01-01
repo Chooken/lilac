@@ -44,16 +44,26 @@ impl Checker<'_> {
     fn read_tags(&mut self, def: DefId, count: usize) -> Option<Tags> {
         let declared = match self.res.def(def).tag_type().cloned() {
             Some(syntax) => {
-                let ty = self.resolve_type(&syntax);
-                if ty.is_error() {
+                // As it is written: it has to be an integer whatever the
+                // arguments are.
+                let args = self.template_args(def);
+                let env = self.env_of(def, args, None);
+                let written = self.with_env(env, |c| c.resolve_type(&syntax));
+                if written.is_error() {
                     // `resolve_type` reported it.
                     return None;
                 }
-                let Some(container) = (!ty.is_ref).then(|| self.tag_container(ty.id)).flatten()
-                else {
-                    self.report_no_tag_type(ty, syntax.span);
+                let container = (!written.is_ref)
+                    .then(|| self.tag_container(written.id))
+                    .flatten();
+                let Some(container) = container else {
+                    self.report_no_tag_type(written, syntax.span);
                     return None;
                 };
+                let ty = self.resolve_type(&syntax);
+                if ty.is_error() {
+                    return None;
+                }
                 self.layouts.tagged.push((def, ty, syntax.span));
                 Some((ty, container))
             }

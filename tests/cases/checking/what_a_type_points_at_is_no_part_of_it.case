@@ -1,0 +1,16 @@
+# A function that takes the type, an array of it behind a `ref` and a format written with it have
+# only an address in the value.
+
+#### test.lilac
+Counter: structure {
+    step: ref function (counter: Counter) Counter
+    row: unsafe ref @array(Counter, 2)
+}
+
+Words: scoped structure {
+    text: @format_args(Words)
+}
+
+main: function () nothing { }
+
+#### passes: check test.lilac
