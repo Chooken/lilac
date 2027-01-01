@@ -1,5 +1,6 @@
 //! `@note` (SPEC, "Notes"): what a build calls in the files its `build.notes`
-//! names, as each function and statement begins and with what a statement made.
+//! names, as each function and statement begins, with what the function was given and what a
+//! statement made.
 //!
 //! Each call is a statement of its own ([`HirStmt::Note`]), made here while the
 //! body is checked, and says nothing to the editor. The ownership pass passes it
@@ -10,7 +11,7 @@ use std::sync::Arc;
 
 use lilac_ast::Stmt;
 use lilac_error::{codes, Diagnostic};
-use lilac_hir::{FuncKey, HirCallee, HirExpr, HirExprKind, HirStmt, Intrinsic, NOTE_HOOK};
+use lilac_hir::{FuncKey, HirCallee, HirExpr, HirExprKind, HirStmt, Intrinsic, LocalId, NOTE_HOOK};
 use lilac_resolve::{DefId, DefKind};
 use lilac_span::{SourceFile, Span};
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
@@ -133,6 +134,22 @@ impl Checker<'_> {
             return;
         };
         self.push_note(FuncKey::plain(hook), at, None, out);
+    }
+
+    /// Notes what the function that begins at `at` was given: each parameter with a name, `self`
+    /// too, at its name.
+    ///
+    /// One that is a reference says what it points at. That is a value already, unlike what a new
+    /// `ref` variable may point at, or nobody could have called the function with it.
+    pub(crate) fn note_given(&mut self, fcx: &FnCx, params: &[LocalId], out: &mut Vec<HirStmt>) {
+        for param in params {
+            if fcx.local_name(*param).is_empty() || fcx.stated.contains_key(param) {
+                continue;
+            }
+            let at = fcx.decl_span(*param);
+            let place = self.auto_deref(fcx.named(*param, at));
+            self.note_value(place, at, out);
+        }
     }
 
     /// [`Self::note_begins`] for `stmt`. A `{ }` by itself does nothing.

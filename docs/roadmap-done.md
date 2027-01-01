@@ -3525,6 +3525,8 @@ statement made last, how often each went by, and where it stopped. It is for an 
 - **Off, it is no code.** Six whole programs, the two test projects among them, are byte for byte what the compiler before this
   made of them, in Debug and in Release.
 - **It never notes itself:** nothing is noted on a thread while that runs `@note`.
+- **What a function was given** is noted too since 2027-01-02, for Waffle's debugger: each parameter at its name, `self` among them,
+  with what is behind a reference.
 - **What it costs.** A loop of a million rounds with three statements, 5 million calls, in Release: 0.16 ms without notes, 0.3 ms
   with a `@note` that does nothing, 34 ms with one that counts and keeps the bits, 101 ms with one that writes each value as text. In
   Debug 1.6, 23, 505 and 1,707 ms. How much is kept is up to `@note`: those kept one entry for each line.

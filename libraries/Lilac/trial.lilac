@@ -47,13 +47,13 @@ TrialValue: structure {
     is_failure: Bool
 }
 
-/// What a tried function did at one place in its file: where a function, a statement or a new
-/// variable begins.
+/// What a tried function did at one place in its file: where a function, a parameter, a statement
+/// or a new variable begins.
 TrialNote: structure {
     place: CodePlace
     /// How often it came by. A place where it never was has no note.
     rounds: Int
-    /// What was made here the last time, as a text. `None` when nothing was, when nobody knows, or
+    /// What was made here the last time, or given to the function, as a text. `None` when nothing was, when nobody knows, or
     /// nothing says what such a value is.
     made: Optional[String]
     /// The whole name of that value's type. Empty when nothing was made.

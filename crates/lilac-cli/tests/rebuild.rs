@@ -633,21 +633,21 @@ using Standard.Io
     project.write("src/notes.lilac", hooks);
     let watch = Watch::new(&project);
     watch.until("Finished");
-    assert_eq!(project.run(), "8 11 14 hello 9 2 sides");
+    assert_eq!(project.run(), "8 10 11 14 hello 9 2 sides");
 
     let main = "src/main.lilac";
     let shapes = "src/Shapes/shapes.lilac";
     watch.replace(shapes, "Square: structure", "// a line\nSquare: structure");
     watch.until_fresh("lines that moved");
-    assert_eq!(project.run(), "8 12 15 hello 9 2 sides");
+    assert_eq!(project.run(), "8 11 12 15 hello 9 2 sides");
     watch.replace(main, "side = 3 }\n", "side = 3 }\n    big: Bool = true\n");
     watch.until_fresh("another type");
-    assert_eq!(project.run(), "8 9 12 15 hello 9 2 sides");
+    assert_eq!(project.run(), "8 9 11 12 15 hello 9 2 sides");
     watch.replace(main, "    big: Bool = true\n", "");
     watch.until_fresh("a type gone");
     watch.replace("src/notes.lilac", "{line} ", "{line}; ");
     watch.until_fresh("the hook");
-    assert_eq!(project.run(), "8; 12; 15; hello 9 2 sides");
+    assert_eq!(project.run(), "8; 11; 12; 15; hello 9 2 sides");
 }
 
 /// A mistake, in a source or in the manifest, does not end the watch.

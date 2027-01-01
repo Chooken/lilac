@@ -704,7 +704,7 @@
 - Notes (`build.notes`, `--notes=`; SPEC "Notes"; `lilac-driver/src/notes.rs`,
   `lilac-typeck/src/notes.rs`, `lilac-lower/src/notes.rs`): in the files of `Options::notes`,
   `check_stmts` puts a `HirStmt::Note` (a call of the program's `@note`) before each statement and after
-  one that made something; an editor's compile has none. **The ownership pass and `last_uses` pass it by**, so it
+  one that made something, and after a function's beginning one for each parameter (`note_given`); an editor's compile has none. **The ownership pass and `last_uses` pass it by**, so it
   moves and keeps nothing; `stays.rs`, `races` and `live_at` take it as the call it is. A new pass must pick
   one of the two. It reads only what was just set, never through a call. `@note[T]` is the one top-level hook with
   parameters of its own (`Declarations::notes`, outside the hook table). Lowering calls it only while the thread-local

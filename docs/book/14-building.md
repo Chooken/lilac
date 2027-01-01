@@ -631,7 +631,7 @@ says, so run one of them before you share a library you've changed.
 
 An editor can show beside your code what each line did, if the program tells it. Name the files
 to watch, and the compiler calls your `@note` each time a function or a statement in them begins, and
-once more with what the statement made:
+once more with each thing that the function was given or the statement made:
 
 ```lilac,ignore
 @note: function (file: @byte_buffer, line: @bit_native, column: @bit_native) nothing {

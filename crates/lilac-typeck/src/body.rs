@@ -166,6 +166,11 @@ impl FnCx {
         }
     }
 
+    /// The local's name. Empty for a hidden one.
+    pub(crate) fn local_name(&self, id: LocalId) -> &str {
+        &self.locals[id.0 as usize].name
+    }
+
     /// The name token of `id`'s declaration (slots begin at their name).
     pub(crate) fn decl_span(&self, id: LocalId) -> Span {
         let local = &self.locals[id.0 as usize];
@@ -408,6 +413,7 @@ impl Checker<'_> {
                     stmts.push(set_flag(failure.flag, true, block.span));
                 }
                 self.note_begins(span, &mut stmts);
+                self.note_given(&fcx, &params, &mut stmts);
                 self.check_stmts(&mut fcx, &block.stmts, &mut stmts);
                 Some(HirBlock::new(stmts, block.span))
             }

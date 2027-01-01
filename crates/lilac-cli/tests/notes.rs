@@ -171,6 +171,7 @@ Game/game.lilac:29:5
 29:5 = 8
 Game/game.lilac:30:5
 Game/game.lilac:10:1
+10:17 = 8
 Game/game.lilac:11:5
 Game/game.lilac:12:5
 12:5 = 4
@@ -193,12 +194,14 @@ Game/game.lilac:36:14
 36:14 = 7
 Game/game.lilac:38:5
 Game/game.lilac:38:19
+38:20 = 7
 Game/game.lilac:38:28
 38:28 = 8
 Game/game.lilac:39:5
 39:5 is a Game.Mute
 Game/game.lilac:40:5
 Game/game.lilac:10:1
+10:17 = 3
 Game/game.lilac:11:5
 Game/game.lilac:11:25
 Game/game.lilac:40:29
@@ -210,6 +213,129 @@ Game/game.lilac:40:29
     assert_eq!(project.run(&["--notes="]), "");
     let only = project.run(&["--notes=main.lilac"]);
     assert_eq!(only, "main.lilac:1:1\nmain.lilac:2:5\n");
+}
+
+/// Functions that are given something of every kind, each with a statement that says nothing.
+const GIVEN: &str = "Lamp: structure {
+    oil: Int
+
+    @format: function (self: readonly Lamp, out: ref Formatter) nothing {
+        out.write($\"a lamp with {self.oil}\")
+    }
+
+    burn: function (self, hours: Int) nothing {
+        self.oil -= hours
+    }
+
+    is_lit: function (self: readonly Lamp) lit: Bool {
+        lit = self.oil > 0
+    }
+
+    used_up: function (self: Lamp) nothing {
+        gone: Lamp = self
+    }
+}
+
+Look: scoped structure {
+    lamp: readonly Lamp
+
+    oil_of: function (self, more: Int) oil: Int {
+        oil = self.lamp.oil + more
+    }
+}
+
+fill: function (lamp: ref Lamp, from: readonly List[Int], _unused: Int) nothing {
+    lamp.oil = from.read(0)
+}
+
+first_of[T]: function (list: readonly List[T], name: Format) first: T {
+    first = list.read(0)
+}
+
+each: function (numbers: readonly List[Int], act: function (number: Int) nothing) nothing {
+    act(numbers.read(0))
+}
+
+opaque: function (
+    address: ref unknown,
+    act: ref function (Int) Int
+) result: Int {
+    result = act(1)
+}
+
+next: function (number: Int) Int => number + 1
+
+run: function () nothing {
+    lamp: Lamp = Lamp { oil = 1 }
+    lamp.burn(2)
+    lit: Bool = lamp.is_lit()
+    fill(ref lamp, List[Int] { 7, 8 }, 9)
+    word: String = first_of(List[String] { \"a\" }, \"b\")
+    look: Look = Look { lamp = ref lamp }
+    oil: Int = look.oil_of(3)
+    each(List[Int] { 4 }, (number) { oil += number })
+    oil = opaque(ref lamp as ref unknown, ref next)
+    lamp.used_up()
+}
+";
+
+/// As a function begins it says what it was given, at each parameter's name, with what is
+/// behind a reference. What can't be given to `@note[T]` isn't there: a scoped value, a
+/// function, and a reference to nobody knows what.
+#[test]
+fn a_function_says_what_it_was_given() {
+    if sysroot().is_none() {
+        return;
+    }
+    let main = "main: function () nothing {\n    Given.run()\n}\n";
+    let project = Project::new(
+        "given",
+        "notes = [\"Given/given.lilac\"]",
+        &[
+            ("main.lilac", main),
+            ("Given/given.lilac", GIVEN),
+            ("notes.lilac", PRINTING),
+        ],
+    );
+    let line_of = |code: &str| GIVEN[..GIVEN.find(code).expect(code)].matches('\n').count() + 1;
+    let given = |line: usize, said: &str| -> Vec<String> {
+        said.lines()
+            .filter_map(|said| {
+                let (place, what) = said.split_once(' ')?;
+                let (at, _) = place.split_once(':')?;
+                (at == line.to_string()).then(|| format!("{place} {what}"))
+            })
+            .collect()
+    };
+    for mode in ["--mode=debug", "--mode=release"] {
+        let said = project.run(&[mode]);
+        let wanted: [(&str, &[&str]); 9] = [
+            ("burn:", &["21 = a lamp with 1", "27 = 2"]),
+            ("is_lit:", &["23 = a lamp with -1"]),
+            ("used_up:", &["24 = a lamp with 7"]),
+            ("oil_of:", &["29 = 3"]),
+            ("fill:", &["17 = a lamp with -1", "33 = [7, 8]", "59 = 9"]),
+            ("first_of[T]:", &["24 = [a]"]),
+            ("each:", &["17 = [4]"]),
+            ("address:", &[]),
+            ("act: ref function", &[]),
+        ];
+        for (code, values) in wanted {
+            let line = line_of(code);
+            let values: Vec<String> = values
+                .iter()
+                .map(|value| format!("{line}:{value}"))
+                .collect();
+            assert_eq!(given(line, &said), values, "{mode}: {code}\n{said}");
+        }
+        // The closure's own.
+        let closure = given(line_of("(number) {"), &said);
+        assert_eq!(
+            closure[0].split_once(" = ").map(|(_, value)| value),
+            Some("4"),
+            "{said}"
+        );
+    }
 }
 
 /// Values that say when they are copied, moved over, dropped and borrowed, used in

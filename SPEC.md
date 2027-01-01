@@ -2872,7 +2872,7 @@ compiler calls the program's `@note`:
 // A function or a statement begins, here.
 @note: function (file: @byte_buffer, line: @bit_native, column: @bit_native) nothing { /* ... */ }
 
-// The statement here made this.
+// The statement here made this, or the function was given it.
 @note[T]: function (
     file: @byte_buffer,
     line: @bit_native,
@@ -2890,11 +2890,15 @@ compiler calls the program's `@note`:
 - **What begins:** each function and closure with a block, at its name or its first word, and each
   statement, before it does anything. So the last one that was said to begin is where a program stopped.
   A `=>` function has no statements.
+- **What a function was given:** right after it began, each parameter with a name, at that name, `self` among
+  them. A reference says what it points at. (So a `ref` parameter to a place that was never
+  written, which only `@uninitialized()` makes, is read too early in a noted file.)
 - **What was made:** each new variable, at its name, and the place that an assignment (`=`, `+=`, or
   one with an `else`) set, at the start of the statement. A reference is only another
-  name, so making or pointing one says nothing; assigning through it does. Nothing is said for a
-  scoped value, which cannot be a generic argument, for `@uninitialized()`, or for a place reached
+  name, so making or pointing one says nothing; assigning through it does. Nothing is said for `@uninitialized()`, or for a place reached
   through a call (`list.get(0) = 1`), which would have to be called again.
+- **What can't be said**, made or given: a scoped value, which cannot be a generic argument, a
+  function, and what a `ref unknown` points at.
 - **It changes nothing the program does.** `made` is lent where it lies: nothing is copied or moved,
   and what drops does so when it did. The rest is what `@note` does itself: a `@format` that prints, or
   panics, does so when `@note` writes the value.

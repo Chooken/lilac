@@ -585,7 +585,7 @@ impl Checker<'_> {
         for (param, ty) in closure.decl.params.iter().zip(params) {
             locals.push(self.closure_slot(&mut inner, param, ty, true));
         }
-        let body = self.closure_body(&mut inner, closure, wanted);
+        let body = self.closure_body(&mut inner, closure, &locals[1..], wanted);
         self.env.key = outer_key;
         let Some((mut body, returns)) = body else {
             return HirExpr::poison(span);
@@ -687,6 +687,7 @@ impl Checker<'_> {
         &mut self,
         inner: &mut FnCx,
         closure: &Closure,
+        params: &[LocalId],
         wanted: &Wanted,
     ) -> Option<(HirBlock, Vec<LocalId>)> {
         let decl = &closure.decl;
@@ -706,6 +707,7 @@ impl Checker<'_> {
                 }
                 let mut stmts = Vec::new();
                 self.note_begins(closure.keyword, &mut stmts);
+                self.note_given(inner, params, &mut stmts);
                 self.check_stmts(inner, &block.stmts, &mut stmts);
                 let span = block.span;
                 return Some((HirBlock { stmts, span }, returns));
