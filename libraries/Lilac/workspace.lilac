@@ -67,9 +67,12 @@ Workspace: structure {
     folder: function (self: readonly Workspace) String => self.state.read().folder
 
     /// What is new, the oldest first. Fails when nothing is.
+    ///
+    /// It takes about a millisecond at most, so it can be called in every frame. What the
+    /// compiler says of many files at once is read over several calls.
     next_news: function (self) news: News else nothing {
         state: ref WorkspaceState = ref self.state.value()
-        state.listen(0)
+        state.listen_briefly()
         news = state.take_news() else fail
     }
 
@@ -233,6 +236,7 @@ Workspace: structure {
             options: JsonObject = JsonObject.new()
             options.set("reportChecks", .Bool(true))
             options.set("keepMeaning", .Bool(true))
+            options.set("hints", .Bool(false))
             options.set("bundledLibraries", .Text(whole_path(place.bundled_libraries)))
 
             if planted != "" {

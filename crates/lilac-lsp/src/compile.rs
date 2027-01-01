@@ -33,6 +33,7 @@ use crate::roots::canonical_file_uri;
 
 /// One compile's inputs, snapshotted when it starts so edits that arrive
 /// meanwhile do not affect it.
+#[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
 pub struct Job {
     /// The edit generation the snapshot was taken at.
     pub generation: u64,
@@ -64,6 +65,8 @@ pub struct Job {
     pub parsed: ParsedFiles,
     /// Whether to find what is copied where, which an editor may show.
     pub copy_hints: bool,
+    /// Whether the faded hints ([`hints`]) go with the problems.
+    pub sends_hints: bool,
     /// For tests ([`lilac_driver::Config::planted`]).
     pub planted: Option<(Planted, String)>,
 }
@@ -217,7 +220,7 @@ impl Job {
                 Some(retain(
                     session,
                     capture.finish(result),
-                    self.copy_hints,
+                    self,
                     anchor.as_ref(),
                     &mut covered,
                     &mut by_uri,
@@ -364,7 +367,7 @@ impl Job {
             let retained = Arc::new(retain(
                 session,
                 stages,
-                self.copy_hints,
+                self,
                 Some(&file.uri),
                 covered,
                 by_uri,
@@ -448,28 +451,14 @@ impl Job {
             }
             let stages = capture.finish(result);
             let retained = Arc::new(match &unit {
-                Unit::Namespace(_) => retain(
-                    session,
-                    stages,
-                    self.copy_hints,
-                    uris.iter().min(),
-                    covered,
-                    by_uri,
-                ),
+                Unit::Namespace(_) => {
+                    retain(session, stages, self, uris.iter().min(), covered, by_uri)
+                }
                 Unit::Folder(dir) => {
                     let anchor = self.unit_anchor(dir, &uris.iter().collect::<Vec<_>>());
-                    retain(
-                        session,
-                        stages,
-                        self.copy_hints,
-                        anchor.as_ref(),
-                        covered,
-                        by_uri,
-                    )
+                    retain(session, stages, self, anchor.as_ref(), covered, by_uri)
                 }
-                Unit::File(_) => {
-                    retain_single(session, stages, self.copy_hints, &uris[0], covered, by_uri)
-                }
+                Unit::File(_) => retain_single(session, stages, self, &uris[0], covered, by_uri),
             });
             for uri in retained.uri_files.keys().chain(&uris) {
                 new_per_file
@@ -684,7 +673,7 @@ fn root_names(text: &str, roots: &mut Vec<String>) {
 fn retain(
     session: Session,
     stages: LirStages,
-    copy_hints: bool,
+    job: &Job,
     anchor: Option<&Url>,
     covered: &mut HashSet<Url>,
     by_uri: &mut HashMap<Url, Vec<LspDiagnostic>>,
@@ -725,8 +714,10 @@ fn retain(
         .iter()
         .map(|(id, uri)| (uri.clone(), *id))
         .collect();
-    let retained = Retained::build_with(session, file_uris, uri_files, stages, copy_hints);
-    publish_hints(&retained, &fresh, by_uri);
+    let retained = Retained::build_with(session, file_uris, uri_files, stages, job.copy_hints);
+    if job.sends_hints {
+        publish_hints(&retained, &fresh, by_uri);
+    }
     retained
 }
 
@@ -755,7 +746,7 @@ fn publish_hints(
 fn retain_single(
     session: Session,
     stages: LirStages,
-    copy_hints: bool,
+    job: &Job,
     uri: &Url,
     covered: &mut HashSet<Url>,
     by_uri: &mut HashMap<Url, Vec<LspDiagnostic>>,
@@ -772,8 +763,10 @@ fn retain_single(
     }
     let file_uris = HashMap::from_iter([(FileId(0), uri.clone())]);
     let uri_files = HashMap::from_iter([(uri.clone(), FileId(0))]);
-    let retained = Retained::build_with(session, file_uris, uri_files, stages, copy_hints);
-    publish_hints(&retained, &HashSet::from_iter([uri.clone()]), by_uri);
+    let retained = Retained::build_with(session, file_uris, uri_files, stages, job.copy_hints);
+    if job.sends_hints {
+        publish_hints(&retained, &HashSet::from_iter([uri.clone()]), by_uri);
+    }
     retained
 }
 

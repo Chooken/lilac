@@ -33,6 +33,12 @@
  *     "keepMeaning": true                 every check keeps what the questions about
  *                                         meaning below are answered from. It takes
  *                                         about a tenth longer
+ *     "hints": false                      none of an editor's faded hints, such as a name
+ *                                         that isn't used, among the problems. Libraries
+ *                                         have many of them
+ *
+ * The problems of a file come when they aren't those that came last, and with each new text
+ * of an open file.
  *
  * These requests are Lilac's own:
  *

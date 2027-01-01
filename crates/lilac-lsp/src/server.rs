@@ -126,7 +126,7 @@ pub struct Server {
     /// by the next compile that finishes, so a run of failing compiles says
     /// it once.
     reported_panic: Option<u64>,
-    published: HashSet<Url>,
+    published: HashMap<Url, Published>,
     shutdown: bool,
     /// Retained project compile (project mode).
     project: Option<Retained>,
@@ -156,6 +156,7 @@ pub struct Server {
 /// What a client asks for when it starts the server (`initializationOptions`),
 /// beside the settings that can change later.
 #[derive(Clone, Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
 pub struct Options {
     /// Where `{ bundled = true }` libraries are.
     pub bundled: Option<PathBuf>,
@@ -163,6 +164,8 @@ pub struct Options {
     pub report_checks: bool,
     /// Whether checks keep what `lilac/meaning` and its questions are answered from.
     pub keep_meaning: bool,
+    /// Whether to publish the faded hints of an editor ([`crate::hints`]) too.
+    pub sends_hints: bool,
     /// Whether the client asks for the edits of a code action once somebody picked it.
     pub resolves_actions: bool,
     /// For tests ([`lilac_driver::Config::planted`]).
@@ -175,6 +178,7 @@ impl Default for Options {
             bundled: manifest::bundled_dir(),
             report_checks: false,
             keep_meaning: false,
+            sends_hints: true,
             resolves_actions: false,
             planted: None,
         }
@@ -193,6 +197,9 @@ enum IrView {
     /// The compile held kept its stages.
     Held,
 }
+
+/// What was said of a file, and of which version of its text.
+type Published = (Vec<LspDiagnostic>, Option<i32>);
 
 /// The questions of [`crate::meaning`].
 const MEANING: [&str; 7] = [
@@ -260,7 +267,7 @@ impl Server {
             closing: Arc::new(AtomicBool::new(false)),
             tidy: || {},
             reported_panic: None,
-            published: HashSet::default(),
+            published: HashMap::default(),
             shutdown: false,
             project: None,
             per_file: HashMap::default(),
@@ -1441,6 +1448,7 @@ impl Server {
             capture_lir: self.ir_view != IrView::Unused,
             bundled: self.options.bundled.clone(),
             keep_meaning: self.options.keep_meaning,
+            sends_hints: self.options.sends_hints,
             parsed: self.parsed.clone(),
             copy_hints: self.editor.copy_hints,
             planted: self.options.planted.clone(),
@@ -1500,14 +1508,7 @@ impl Server {
             };
         }
         if generation == self.generation {
-            let current: HashSet<Url> = compiled.diagnostics.keys().cloned().collect();
-            for (uri, (diagnostics, version)) in compiled.diagnostics {
-                self.send_diagnostics(&uri, diagnostics, version);
-            }
-            for uri in self.published.difference(&current) {
-                self.send_diagnostics(uri, Vec::new(), None);
-            }
-            self.published = current;
+            self.publish(compiled.diagnostics);
         }
         self.settle_parked();
 
@@ -1592,12 +1593,31 @@ impl Server {
         }
     }
 
+    /// Publishes what a compile said of each file, where that isn't what the client has: a library
+    /// has hundreds of files that no edit of a project changes anything about.
+    fn publish(&mut self, current: HashMap<Url, Published>) {
+        let nothing = (Vec::new(), None);
+
+        for (uri, published) in &current {
+            if self.published.get(uri).unwrap_or(&nothing) != published {
+                self.send_diagnostics(uri, &published.0, published.1);
+            }
+        }
+
+        for uri in self.published.keys() {
+            if !current.contains_key(uri) {
+                self.send_diagnostics(uri, &[], None);
+            }
+        }
+        self.published = current;
+    }
+
     /// Publishes `diagnostics` for `uri`, computed from the open
     /// document's `version` (`None` for a file that is not open).
-    fn send_diagnostics(&self, uri: &Url, diagnostics: Vec<LspDiagnostic>, version: Option<i32>) {
+    fn send_diagnostics(&self, uri: &Url, diagnostics: &[LspDiagnostic], version: Option<i32>) {
         let params = PublishDiagnosticsParams {
             uri: uri.clone(),
-            diagnostics,
+            diagnostics: diagnostics.to_vec(),
             version,
         };
         if let Ok(params) = serde_json::to_value(params) {
@@ -1639,7 +1659,7 @@ mod tests {
         Job {
             generation: server.generation,
             documents: server.documents.clone(),
-            root: None,
+            root: server.root.clone(),
             settings: Settings::default(),
             setting_libraries: Vec::new(),
             manifest: None,
@@ -1647,6 +1667,7 @@ mod tests {
             capture_lir: server.ir_view != IrView::Unused,
             bundled: None,
             keep_meaning: false,
+            sends_hints: server.options.sends_hints,
             parsed: ParsedFiles::default(),
             copy_hints: server.editor.copy_hints,
             planted: None,
@@ -2060,6 +2081,66 @@ mod tests {
         while Arc::strong_count(&main) > 1 {
             std::thread::yield_now();
         }
+    }
+
+    /// A library's file is published once and not after each compile, and again when its
+    /// problems change. Without hints, one with nothing else to say never is.
+    #[test]
+    fn a_file_is_published_when_its_problems_change() {
+        let dir = std::env::temp_dir().join("lilac-lsp-changed-problems");
+        std::fs::create_dir_all(&dir).expect("creates the folder");
+        let main = Url::from_file_path(dir.join("main.lilac")).expect("uri");
+        let code = "main: function () nothing {\n    helper()\n}\n";
+        let unused = "helper: function () nothing {\n    unused: @bit8 = 1\n}\n";
+        let wrong = "helper: function () nothing {\n    unused: @bit8 = what\n}\n";
+        let files = |client: &Connection| -> Vec<String> {
+            let notifications = client
+                .receiver
+                .try_iter()
+                .filter_map(|message| match message {
+                    Message::Notification(notification) => Some(notification),
+                    _ => None,
+                });
+            let published = notifications
+                .filter(|notification| notification.method == "textDocument/publishDiagnostics");
+            let mut names: Vec<String> = published
+                .filter_map(|notification| {
+                    let uri = notification.params["uri"].as_str()?;
+                    Some(uri.rsplit('/').next()?.to_owned())
+                })
+                // The open one, each of whose texts has its own.
+                .filter(|name| name != "main.lilac")
+                .collect();
+            names.sort();
+            names
+        };
+
+        for sends_hints in [true, false] {
+            std::fs::write(dir.join("helper.lilac"), unused).expect("writes a file");
+            let (connection, client) = Connection::memory();
+            let mut server = Server::new(connection, Some(dir.clone()), Vec::new(), false);
+            server.options.sends_hints = sends_hints;
+            open(&mut server, &main, code);
+            let mut check = |version: i32| {
+                change(&mut server, &main, version, code);
+                let compiled = job(&server).run().expect("not cancelled");
+                server.finish_compile(compiled.generation, Outcome::Compiled(Box::new(compiled)));
+                files(&client)
+            };
+            let hinted = if sends_hints {
+                vec!["helper.lilac"]
+            } else {
+                vec![]
+            };
+            assert_eq!(check(2), hinted);
+            assert_eq!(check(3), Vec::<String>::new());
+            std::fs::write(dir.join("helper.lilac"), wrong).expect("writes a file");
+            assert_eq!(check(4), ["helper.lilac"]);
+            assert_eq!(check(5), Vec::<String>::new());
+            std::fs::write(dir.join("helper.lilac"), unused).expect("writes a file");
+            assert_eq!(check(6), ["helper.lilac"]);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A cancelled compile installs and publishes nothing: the previous

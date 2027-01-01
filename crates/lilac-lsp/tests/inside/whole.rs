@@ -46,6 +46,7 @@ pub fn check(folder: &Path) -> (Retained, Settings) {
         keep_meaning: std::env::var_os("LILAC_MEANING_OFF").is_none(),
         parsed: ParsedFiles::default(),
         copy_hints: false,
+        sends_hints: true,
         planted: None,
     };
     let start = Instant::now();

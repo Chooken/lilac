@@ -219,10 +219,7 @@ fn saving_lilac_toml_recompiles() {
     let manifest = dir.join("lilac.toml");
     std::fs::write(&manifest, "[libraries]\nLib = \"lib\"\n").expect("write");
     changed_on_disk(&client, &manifest);
-    let fixed = publishes(&client, |found| {
-        has(found, "main.lilac", &[]) && has(found, "lilac.toml", &[])
-    });
-    assert!(has(&fixed, "main.lilac", &[]), "{fixed:?}");
+    publishes(&client, |found| has(found, "main.lilac", &[]));
 
     shutdown(&client, handle);
     let _ = std::fs::remove_dir_all(&dir);
@@ -313,7 +310,8 @@ fn a_syntax_error_keeps_the_last_libraries() {
     std::fs::write(&manifest, "[libraries\nLib = \"lib\"\n").expect("write");
     changed_on_disk(&client, &manifest);
     let published = publishes(&client, |found| has(found, "lilac.toml", &["E075"]));
-    assert!(has(&published, "main.lilac", &[]), "{published:?}");
+    // Nothing is wrong there still, so nothing is said of it again.
+    assert!(!published.contains_key("main.lilac"), "{published:?}");
 
     shutdown(&client, handle);
     let _ = std::fs::remove_dir_all(&dir);

@@ -160,14 +160,30 @@ private {
             has_heard = false
 
             wait: Int = milliseconds
-            loop if self.compiler.receive(self.number, wait) -> text: String {
+            loop if self.listen_once(wait) {
                 has_heard = true
                 wait = 0
-
-                if JsonValue.parse(text) -> message: JsonValue {
-                    self.take(message)
-                }
             }
+        }
+
+        // Takes messages for about a millisecond, and leaves the others for the next time.
+        listen_briefly: function (self) nothing {
+            until: Uint64 = time_after(1)
+            loop if self.listen_once(0) and (Os.monotonic_nanos() as Uint64) < until {}
+        }
+
+        // Takes the next message, waited for at most so long. Whether there was one.
+        listen_once: function (self, milliseconds: Int) has_heard: Bool {
+            text: String = self.compiler.receive(self.number, milliseconds) else {
+                has_heard = false
+                return
+            }
+
+            if JsonValue.parse(text) -> message: JsonValue {
+                self.take(message)
+            }
+
+            has_heard = true
         }
 
         // Waits for the next message. Fails when there is none until then, or none ever.

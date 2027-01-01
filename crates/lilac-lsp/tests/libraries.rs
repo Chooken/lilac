@@ -521,6 +521,7 @@ fn standard_items_hover_with_their_docs() {
         &client,
         &serde_json::json!({ "libraries": { "Standard": lib.to_string_lossy() } }),
     );
+    let mut last = "";
     for (name, key, declaration, doc) in [
         (
             "format.lilac",
@@ -544,8 +545,11 @@ fn standard_items_hover_with_their_docs() {
         let path = lib.join(name);
         let text = std::fs::read_to_string(&path).expect("read");
         let uri = Url::from_file_path(&path).expect("uri");
-        did_open(&client, &uri, &text);
-        let _ = publish_for(&client, &uri);
+        if name != last {
+            did_open(&client, &uri, &text);
+            let _ = publish_for(&client, &uri);
+            last = name;
+        }
         let hover = hover_value(&client, &uri, position(&text, text.find(key).expect("key")));
         assert!(hover.contains(declaration), "{name}: {hover}");
         assert!(hover.contains(doc), "{name}: {hover}");
