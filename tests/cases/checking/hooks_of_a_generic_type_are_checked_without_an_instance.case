@@ -1,0 +1,43 @@
+# What is wrong with a hook of a generic type is said though nobody uses the type.
+
+#### test.lilac
+Box[T]: structure {
+    value: T
+
+    @on_drop: function (self, more: @bit8) nothing {}
+    @add: function (left: Box[T], right: @bit8) Box[T] => left
+    @add: function (left: Box[T], right: ref @bit8) Box[T] => left
+    @conversion: function (from: Box[T]) @bit8 => 0x0
+    @cast: function (from: Box[T]) @bit8 => 0x0
+}
+
+main: function () nothing {}
+
+#### fails: check test.lilac
+error[E022]: `@on_drop` needs exactly one `ref Self` parameter and no returns
+ --> test.lilac:4:5
+  |
+4 |     @on_drop: function (self, more: @bit8) nothing {}
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ bad `@on_drop` shape
+
+error[E020]: duplicate definition of `@add`
+ --> test.lilac:6:5
+  |
+5 |     @add: function (left: Box[T], right: @bit8) Box[T] => left
+  |     ---------------------------------------------------------- first defined here
+6 |     @add: function (left: Box[T], right: ref @bit8) Box[T] => left
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ redefined here
+  |
+  = note: an operator's overloads differ in their operand types; taking one by `ref` or returning another type does not count
+
+error[E020]: `Box[T]` converts to `@bit8` with a `@conversion` and a `@cast`
+ --> test.lilac:8:5
+  |
+7 |     @conversion: function (from: Box[T]) @bit8 => 0x0
+  |     ------------------------------------------------- the `@conversion` is here
+8 |     @cast: function (from: Box[T]) @bit8 => 0x0
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ defined again here
+  |
+  = note: `as` runs either, so one is enough: `@conversion` also runs without `as`
+
+error: aborting due to 3 previous errors

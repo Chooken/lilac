@@ -2645,17 +2645,17 @@ impl Checker<'_> {
         };
         let ty = ty.clone();
         let env = self.const_env(def);
-        let mut resolved = self.with_env(env, |c| c.resolve_type(&ty));
+        let (mut resolved, written) = self.with_env(env, |c| c.resolve_written(&ty));
         if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
             let name = self.res.def(def).name.clone();
-            self.stored_ref(resolved, &ty, Holder::Global { name: &name });
+            self.stored_ref(written, &ty, Holder::Global { name: &name });
         }
         let what = if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
             "a global"
         } else {
             "a constant"
         };
-        if self.scoped_place(resolved, ty.span, what).is_err() {
+        if self.scoped_place(written, ty.span, what).is_err() {
             resolved = TypeRef::ERROR;
         }
         self.decls.const_types.insert(def, resolved);

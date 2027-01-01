@@ -1,0 +1,35 @@
+# A generic parameter's type may not need that parameter: it is said once for a whole circle.
+
+#### test.lilac
+A[N: A[1]]: structure {
+    a: @bit8
+}
+
+B[N: C[1]]: structure {
+    a: @bit8
+}
+
+C[N: B[1]]: structure {
+    a: @bit8
+}
+
+main: function () nothing {}
+
+#### fails: check test.lilac
+error[E023]: the type of the generic parameter `N` needs itself to be known
+ --> test.lilac:1:6
+  |
+1 | A[N: A[1]]: structure {
+  |      ^^^^ this type takes a value whose type needs `N`
+  |
+  = help: give the parameter a type without such an argument, such as `Int`
+
+error[E023]: the type of the generic parameter `N` needs itself to be known
+ --> test.lilac:5:6
+  |
+5 | B[N: C[1]]: structure {
+  |      ^^^^ this type takes a value whose type needs `N`
+  |
+  = help: give the parameter a type without such an argument, such as `Int`
+
+error: aborting due to 2 previous errors

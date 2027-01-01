@@ -36,6 +36,11 @@ pub(crate) struct Declarations {
     /// The type of the value each generic parameter takes that takes one, by
     /// its declaration and its place there (`value_args.rs`).
     pub value_types: HashMap<(DefId, usize), TypeRef>,
+    /// Those being worked out, each because the one before needs it.
+    pub open_value_types: Vec<(DefId, usize)>,
+    /// The hooks nobody can call, which was reported: once, whatever instances
+    /// their type has.
+    pub misshapen: HashSet<DefId>,
     /// Each type alias met so far (`aliases::AliasState`).
     pub aliases: HashMap<DefId, aliases::AliasState>,
     /// The type conditions have (`condition_type.rs`), once
@@ -126,6 +131,13 @@ pub(crate) struct TypeLayouts {
     /// The declarations already reported for storing a `ref` (`E072`,
     /// `stored.rs`), by the type's span.
     pub stored_refs: HashSet<lilac_span::Span>,
+    /// The variants already reported for having no payload (`E088`).
+    pub failed_variants: HashSet<DefId>,
+    /// The eithers already reported for their tag numbers (`E091`, `E020`).
+    pub failed_tags: HashSet<DefId>,
+    /// The eithers that say their tag's type, whose hooks are looked at once
+    /// all are known.
+    pub tagged: Vec<(DefId, TypeRef, Span)>,
 }
 
 /// What computed array lengths need (`lengths.rs`).

@@ -56,6 +56,44 @@ fn same_operands(a: &FuncSig, b: &FuncSig) -> bool {
     a.params.len() == b.params.len() && a.params.iter().zip(&b.params).all(|(a, b)| a.id == b.id)
 }
 
+/// Whether two hooks named `name` are for the same.
+fn same_overload(name: &str, a: &FuncSig, b: &FuncSig) -> bool {
+    if is_operator_hook(name) {
+        same_operands(a, b)
+    } else {
+        a.params == b.params && a.returns == b.returns
+    }
+}
+
+/// The hook that converts as `name` does, in the other way.
+fn other_conversion(name: &str) -> Option<&'static str> {
+    match name {
+        CONVERSION_HOOK => Some(CAST_HOOK),
+        CAST_HOOK => Some(CONVERSION_HOOK),
+        _ => None,
+    }
+}
+
+/// Whether two conversions are from one type to one other.
+fn converts_alike(a: &FuncSig, b: &FuncSig) -> bool {
+    a.params[0].id == b.params[0].id && a.returns[0].id == b.returns[0].id
+}
+
+/// `E020` for a second hook that is for the same as `previous`.
+fn duplicate_hook(name: &str, span: Span, previous: Span) -> Diagnostic {
+    let diagnostic = Diagnostic::error(codes::E020, format!("duplicate definition of `{name}`"))
+        .label(span, true, "redefined here")
+        .label(previous, false, "first defined here");
+    if is_operator_hook(name) {
+        diagnostic.note(
+            "an operator's overloads differ in their operand types; \
+             taking one by `ref` or returning another type does not count",
+        )
+    } else {
+        diagnostic
+    }
+}
+
 impl Checker<'_> {
     /// Resolves the declared signature of a function or hook: a template whose
     /// generic parameters (the owning type's, then its own) are `Param`.
@@ -194,10 +232,10 @@ impl Checker<'_> {
                 .parent
                 .is_some_and(|parent| !self.res.def(parent).generic_params.is_empty());
             if generic_owner {
-                // Validated per instance; a generic own parameter list is still
-                // rejected up front.
-                if !d.generic_params.is_empty() {
-                    let _ = self.sig_of(def);
+                // Each instance has its own; what is wrong with all of them is
+                // reported here, and a generic own parameter list too.
+                if !self.waits_for_use(def) {
+                    self.check_template_hook(def);
                 }
                 continue;
             }
@@ -212,9 +250,64 @@ impl Checker<'_> {
             } else {
                 self.request(key.clone(), span)
             };
-            if let Ok(sig) = registered {
+            // One that takes what has a mistake of its own is there all the same,
+            // or whoever uses it would hear that there is none.
+            if let Ok(sig) = registered.or_else(|_| self.sig_of(def)) {
                 self.add_hook(&key, sig);
             }
+        }
+    }
+
+    /// Checks the shape of a generic type's hook `def` (`E022`), and that the
+    /// type has no other for the same (`E020`).
+    fn check_template_hook(&mut self, def: DefId) {
+        let Ok(sig) = self.sig_of(def) else {
+            return;
+        };
+        let hook = self.res.def(def);
+        let (name, span) = (hook.name.clone(), hook.span);
+        if is_read_hook(&name) {
+            return;
+        }
+        let key = FuncKey {
+            def,
+            args: self.template_args(def),
+        };
+        if !self.hook_shape_ok(&name, &key, &sig) {
+            self.decls.misshapen.insert(def);
+            return;
+        }
+
+        // One with a condition may be there where the other isn't.
+        let Some(owner) = hook.parent.filter(|_| hook.condition.is_none()) else {
+            return;
+        };
+        let before = self.res.def(owner).hooks().iter().copied();
+        let before = before.take_while(|other| *other != def).find(|other| {
+            let data = self.res.def(*other);
+            let is_other = data.condition.is_none() && !self.decls.misshapen.contains(other);
+            let of_other = self.decls.sigs.get(other).filter(|_| is_other);
+            data.name == name && of_other.is_some_and(|other| same_overload(&name, other, &sig))
+        });
+        if let Some(before) = before {
+            let previous = self.res.def(before).span;
+            self.diags.emit(duplicate_hook(&name, span, previous));
+            self.decls.misshapen.insert(def);
+            return;
+        }
+
+        let other = other_conversion(&name);
+        let before = self.res.def(owner).hooks().iter().copied();
+        let before = before.take_while(|other| *other != def).find(|hook| {
+            let data = self.res.def(*hook);
+            let is_other = data.condition.is_none() && !self.decls.misshapen.contains(hook);
+            let of_other = self.decls.sigs.get(hook).filter(|_| is_other);
+            Some(data.name.as_str()) == other && of_other.is_some_and(|of| converts_alike(of, &sig))
+        });
+        if let Some(before) = before {
+            let previous = self.res.def(before).span;
+            self.report_two_conversions(&name, &sig, span, previous);
+            self.decls.misshapen.insert(def);
         }
     }
 
@@ -228,21 +321,27 @@ impl Checker<'_> {
         if is_read_hook(&name) {
             return;
         }
+        if self.decls.misshapen.contains(&key.def) {
+            return;
+        }
         if !self.hook_shape_ok(&name, key, &sig) {
+            self.decls.misshapen.insert(key.def);
             return;
         }
         // A platform hook has one definition, whatever its signature.
         let platform = is_platform_hook(&name);
-        let operator = is_operator_hook(&name);
-        if let Some(previous) = self.overloads(&name).iter().find(|hook| {
-            platform
-                || if operator {
-                    same_operands(&hook.sig, &sig)
-                } else {
-                    hook.sig.params == sig.params && hook.sig.returns == sig.returns
-                }
-        }) {
-            let previous = previous.span;
+        let previous = self.overloads(&name).iter();
+        if let Some(previous) = previous
+            .filter(|hook| platform || same_overload(&name, &hook.sig, &sig))
+            .map(|hook| (hook.key.def, hook.span))
+            .next()
+        {
+            // A hook that needs an array's length is looked at after the others,
+            // wherever it is.
+            let (span, previous) = match previous {
+                (def, previous) if def > key.def => (previous, span),
+                (_, previous) => (span, previous),
+            };
             let diagnostic = if platform {
                 Diagnostic::error(
                     codes::E034,
@@ -252,23 +351,12 @@ impl Checker<'_> {
                 .label(previous, false, "first defined here")
                 .note("a program has one of each platform hook; mount at most one runtime library")
             } else {
-                let diagnostic =
-                    Diagnostic::error(codes::E020, format!("duplicate definition of `{name}`"))
-                        .label(span, true, "redefined here")
-                        .label(previous, false, "first defined here");
-                if operator {
-                    diagnostic.note(
-                        "an operator's overloads differ in their operand types; \
-                         taking one by `ref` or returning another type does not count",
-                    )
-                } else {
-                    diagnostic
-                }
+                duplicate_hook(&name, span, previous)
             };
             self.diags.emit(diagnostic);
             return;
         }
-        self.check_one_conversion(&name, &sig, span);
+        self.check_one_conversion(&name, &sig, key.def);
         let hook = Hook {
             key: key.clone(),
             sig,
@@ -279,23 +367,36 @@ impl Checker<'_> {
 
     /// `E020` when one pair of types has both a `@conversion` and a `@cast`:
     /// `as` would never run the second.
-    fn check_one_conversion(&mut self, name: &str, sig: &FuncSig, span: Span) {
-        let other = match name {
-            CONVERSION_HOOK => CAST_HOOK,
-            CAST_HOOK => CONVERSION_HOOK,
-            _ => return,
+    fn check_one_conversion(&mut self, name: &str, sig: &FuncSig, def: DefId) {
+        let Some(other) = other_conversion(name) else {
+            return;
         };
         let (from, to) = (sig.params[0].id, sig.returns[0].id);
-        let Some(previous) = self
+        let Some((first, previous)) = self
             .decls
             .hooks
             .taking(other, 0, from)
             .find(|hook| hook.sig.returns[0].id == to)
-            .map(|hook| hook.span)
+            .map(|hook| (hook.key.def, hook.span))
         else {
             return;
         };
-        let (from, to) = (self.show_id(from), self.show_id(to));
+
+        let span = self.res.def(def).span;
+        if first > def {
+            // As in `add_hook`, this one is looked at late.
+            self.report_two_conversions(other, sig, previous, span);
+        } else {
+            self.report_two_conversions(name, sig, span, previous);
+        }
+    }
+
+    /// `E020` for the conversion `name` with the signature `sig`, at `span`, and the
+    /// one of the other kind at `previous`.
+    fn report_two_conversions(&mut self, name: &str, sig: &FuncSig, span: Span, previous: Span) {
+        let other = other_conversion(name).unwrap_or(name);
+        let from = self.show_id(sig.params[0].id);
+        let to = self.show_id(sig.returns[0].id);
 
         self.diags.emit(
             Diagnostic::error(

@@ -42,6 +42,12 @@ impl Checker<'_> {
         }
         let def = self.res.def(owner);
         let syntax = def.generic_types[position].clone()?;
+        // Meeting it again before it is known is a circle.
+        if self.decls.open_value_types.contains(&(owner, position)) {
+            self.value_type_circle(owner, position, syntax.span);
+            return Some(TypeRef::ERROR);
+        }
+        self.decls.open_value_types.push((owner, position));
         let scope = self.scope_of(owner);
         // It is the same for every instance, so it names no parameter.
         let env = Env {
@@ -65,15 +71,58 @@ impl Checker<'_> {
                     return TypeRef::ERROR;
                 }
             }
-            let resolved = c.resolve_type(&syntax);
-            let resolved = c.refuse_reference_argument(resolved, &syntax);
-            match c.scoped_place(resolved, syntax.span, "a generic argument") {
-                Ok(()) => resolved,
-                Err(_) => TypeRef::ERROR,
-            }
+            let written = c.resolve_syntax(&syntax);
+            let written = c.refuse_reference_argument(written, &syntax);
+            let placed = c.scoped_place(written, syntax.span, "a generic argument");
+            placed.map_or(TypeRef::ERROR, |()| written)
         });
-        self.decls.value_types.insert((owner, position), resolved);
-        Some(resolved)
+        self.decls.open_value_types.pop();
+        // A circle through it already failed it.
+        let known = self.decls.value_types.entry((owner, position));
+        Some(*known.or_insert(resolved))
+    }
+
+    /// Lays out the types of the values that `owner` takes.
+    pub(crate) fn lay_out_value_types(&mut self, owner: DefId) {
+        for position in 0..self.res.def(owner).generic_types.len() {
+            self.laid_out_value_type(owner, position);
+        }
+    }
+
+    /// [`Checker::value_type`], laid out, for whoever looks into it: what it
+    /// holds may name `owner`, so that is not done for who only names it.
+    fn laid_out_value_type(&mut self, owner: DefId, position: usize) -> Option<TypeRef> {
+        let known = self.value_type(owner, position)?;
+        let def = self.res.def(owner);
+        let syntax = def.generic_types[position].clone()?;
+        let env = Env {
+            file: Some(def.file),
+            ..Env::default()
+        };
+        Some(self.with_env(env, |c| c.instantiate_syntax(known, &syntax)))
+    }
+
+    /// `E023`: the type of the value that the generic parameter of `owner` at `position` takes is
+    /// needed to know that type. All in the circle fail with it, so it is reported once.
+    fn value_type_circle(&mut self, owner: DefId, position: usize, span: Span) {
+        let open = &self.decls.open_value_types;
+        let start = open.iter().position(|one| *one == (owner, position));
+        for one in open[start.unwrap_or(0)..].iter().copied() {
+            self.decls.value_types.insert(one, TypeRef::ERROR);
+        }
+        let name = &self.res.def(owner).generic_params[position];
+        self.diags.emit(
+            Diagnostic::error(
+                codes::E023,
+                format!("the type of the generic parameter `{name}` needs itself to be known"),
+            )
+            .label(
+                span,
+                true,
+                format!("this type takes a value whose type needs `{name}`"),
+            )
+            .help("give the parameter a type without such an argument, such as `Int`"),
+        );
     }
 
     /// [`Checker::value_type`] of the parameter at `index` of those in scope.
@@ -81,6 +130,14 @@ impl Checker<'_> {
         let param = self.env.params.get(index)?;
         let (owner, position) = (param.owner, param.position);
         self.value_type(owner, position)
+    }
+
+    /// [`Checker::laid_out_value_type`] of the parameter at `index` of those in
+    /// scope.
+    pub(crate) fn scope_laid_out_value_type(&mut self, index: usize) -> Option<TypeRef> {
+        let param = self.env.params.get(index)?;
+        let (owner, position) = (param.owner, param.position);
+        self.laid_out_value_type(owner, position)
     }
 
     /// The parameter in scope that `name` names, when it takes a value.
@@ -220,7 +277,8 @@ impl Checker<'_> {
     /// `span`.
     pub(crate) fn read_value_param(&mut self, index: usize, span: Span) -> HirExpr {
         self.record_semantic(span, SemanticKind::Constant);
-        let Some(ty) = self.scope_value_type(index).filter(|ty| !ty.is_error()) else {
+        let known = self.scope_laid_out_value_type(index);
+        let Some(ty) = known.filter(|ty| !ty.is_error()) else {
             // Reported at the declaration.
             return HirExpr::poison(span);
         };

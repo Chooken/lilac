@@ -1,0 +1,44 @@
+# So are the numbers of a generic either, and a variant without a payload of a tagless one.
+
+#### test.lilac
+Maybe[T]: either(@bit8) {
+    None = 1
+    Some: T = 1
+}
+
+Large[T]: either {
+    One: T = 0x1_0000_0000_0000_0000
+}
+
+Raw[T]: tagless either {
+    One: T
+    Two
+}
+
+main: function () nothing {}
+
+#### fails: check test.lilac
+error[E020]: variants `None` and `Some` have the same tag number, 1
+ --> test.lilac:3:5
+  |
+2 |     None = 1
+  |     ---- first given it here
+3 |     Some: T = 1
+  |     ^^^^ tag number 1
+
+error[E091]: tag number 0x1_0000_0000_0000_0000 does not fit in 64 bits
+ --> test.lilac:7:14
+  |
+7 |     One: T = 0x1_0000_0000_0000_0000
+  |              ^^^^^^^^^^^^^^^^^^^^^^^ tag number out of range
+
+error[E088]: variant `Two` of the `tagless either` `Raw` has no payload
+  --> test.lilac:12:5
+   |
+12 |     Two
+   |     ^^^ no payload
+   |
+   = note: a tagless either has no tag, so a variant is only its payload's bytes
+   = help: give it a type: `Two: Type`
+
+error: aborting due to 3 previous errors

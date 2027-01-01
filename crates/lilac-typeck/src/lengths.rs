@@ -28,7 +28,7 @@ impl Checker<'_> {
         if let Expr::Ident(name, span) = len {
             let index = self.value_param(name).filter(|_| !self.is_local(name));
             if let Some(index) = index {
-                let ty = self.scope_value_type(index)?;
+                let ty = self.scope_laid_out_value_type(index)?;
                 self.record_semantic(*span, SemanticKind::Constant);
                 if !ty.is_error() && !self.is_integer(ty) {
                     self.not_an_integer(ty, *span);

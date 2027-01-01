@@ -1,0 +1,39 @@
+# A wrong type of one field doesn't hide that the next one may hold no reference.
+
+#### test.lilac
+Pair: structure {
+    first: Nope
+    second: ref @bit8
+}
+
+G: ref Pair
+
+main: function () nothing {}
+
+#### fails: check test.lilac
+error[E023]: unknown type `Nope`
+ --> test.lilac:2:12
+  |
+2 |     first: Nope
+  |            ^^^^ no such type in scope
+
+error[E072]: an ordinary structure cannot hold a `ref`
+ --> test.lilac:3:13
+  |
+3 |     second: ref @bit8
+  |             ^^^^^^^^^ a `ref` here could outlive the `@bit8`
+  |
+  = help: if a `Pair` only lives while its `@bit8` does, write `Pair: scoped structure` (it then lives in locals and parameters)
+  = help: to own the value, hold it: `second: @bit8`, or share it: `second: Shared[@bit8]`
+  = help: code that manages memory itself writes `unsafe ref @bit8`, which the compiler does not check
+
+error[E072]: a global cannot hold a `ref`
+ --> test.lilac:6:4
+  |
+6 | G: ref Pair
+  |    ^^^^^^^^ a `ref` here could outlive the `Pair`
+  |
+  = help: to own the value, hold it: `G: Pair`, or share it: `G: Shared[Pair]`
+  = help: code that manages memory itself writes `unsafe ref Pair`, which the compiler does not check
+
+error: aborting due to 3 previous errors

@@ -60,7 +60,7 @@ impl Checker<'_> {
 
     /// The resolved `template` of `ty` at the environment's arguments,
     /// laid out.
-    fn instantiate_syntax(&mut self, template: TypeRef, ty: &AstType) -> TypeRef {
+    pub(crate) fn instantiate_syntax(&mut self, template: TypeRef, ty: &AstType) -> TypeRef {
         if template.is_error() {
             return template;
         }
@@ -707,9 +707,9 @@ impl Checker<'_> {
                         payload: Some(ty), ..
                     } => {
                         let ty = ty.clone();
-                        let resolved = self.slot_type(&ty, failed);
+                        let (resolved, written) = self.slot_type(&ty, failed);
                         failed |= resolved.is_error();
-                        self.stored_ref(resolved, &ty, Holder::Payload { name: &name });
+                        self.stored_ref(written, &ty, Holder::Payload { name: &name });
                         spans.push(span);
                         Some(resolved)
                     }
@@ -745,18 +745,18 @@ impl Checker<'_> {
                 continue;
             };
             let ty = ty.clone();
-            let resolved = match (scoped, failed) {
-                (true, false) => self.resolve_slot_type(&ty),
-                (true, true) => {
-                    let _ = self.resolve_slot_syntax(&ty);
-                    TypeRef::ERROR
+            let (resolved, written) = match (scoped, failed) {
+                (true, false) => {
+                    let resolved = self.resolve_slot_type(&ty);
+                    (resolved, resolved)
                 }
+                (true, true) => (TypeRef::ERROR, self.resolve_slot_syntax(&ty)),
                 (false, _) => self.slot_type(&ty, failed),
             };
             failed |= resolved.is_error();
             if !scoped {
                 self.stored_ref(
-                    resolved,
+                    written,
                     &ty,
                     Holder::Field {
                         owner: def,
@@ -789,29 +789,18 @@ impl Checker<'_> {
         for &slot in slots {
             let variant = self.res.def(slot);
             let name = variant.name.clone();
-            let (span, name_span) = (variant.span, variant.name_span);
+            let span = variant.span;
             let DefKind::Variant { payload, .. } = &variant.kind else {
                 continue;
             };
             let Some(ty) = payload.clone() else {
-                let either = self.res.def(def).name.clone();
-                self.diags.emit(
-                    Diagnostic::error(
-                        codes::E088,
-                        format!(
-                            "variant `{name}` of the `tagless either` `{either}` has no payload"
-                        ),
-                    )
-                    .label(name_span, true, "no payload")
-                    .help(format!("give it a type: `{name}: Type`"))
-                    .note("a tagless either has no tag, so a variant is only its payload's bytes"),
-                );
+                self.missing_payload(def, slot);
                 failed = true;
                 continue;
             };
-            let resolved = self.slot_type(&ty, failed);
+            let (resolved, written) = self.slot_type(&ty, failed);
             failed |= resolved.is_error();
-            self.stored_ref(resolved, &ty, Holder::Payload { name: &name });
+            self.stored_ref(written, &ty, Holder::Payload { name: &name });
             variants.push((name, resolved));
             spans.push(span);
         }
@@ -824,18 +813,42 @@ impl Checker<'_> {
         }
     }
 
+    /// `E088` for the variant `slot` of the `tagless either` `def`, which has
+    /// no payload. Reported once, whatever instances there are.
+    fn missing_payload(&mut self, def: DefId, slot: DefId) {
+        if !self.layouts.failed_variants.insert(slot) {
+            return;
+        }
+        let (either, variant) = (self.res.def(def), self.res.def(slot));
+        let (either, name) = (either.name.clone(), variant.name.clone());
+        let message = format!("variant `{name}` of the `tagless either` `{either}` has no payload");
+        self.diags.report_now(
+            Diagnostic::error(codes::E088, message)
+                .label(variant.name_span, true, "no payload")
+                .help(format!("give it a type: `{name}: Type`"))
+                .note("a tagless either has no tag, so a variant is only its payload's bytes"),
+        );
+    }
+
     /// A field or payload type of a layout being computed. Once a slot
     /// failed, the layout fails, so the later slots are only resolved
     /// (their names checked and reported), not laid out: laying them out
     /// could only add errors that follow from the first, such as a growing
     /// type meeting itself again at every level (`W[T]` holding a
-    /// `W[W[T]]` that holds a `W[T]`).
-    fn slot_type(&mut self, ty: &AstType, failed: bool) -> TypeRef {
+    /// `W[W[T]]` that holds a `W[T]`). Returns the slot's type, and what is
+    /// written there, which is the same for every instance.
+    fn slot_type(&mut self, ty: &AstType, failed: bool) -> (TypeRef, TypeRef) {
         if failed {
-            let _ = self.resolve_syntax(ty);
-            return TypeRef::ERROR;
+            return (TypeRef::ERROR, self.resolve_syntax(ty));
         }
-        self.resolve_type(ty)
+        self.resolve_written(ty)
+    }
+
+    /// [`Self::resolve_type`], and what is written at `ty`: that is known where
+    /// it cannot be laid out, and may be wrong on its own.
+    pub(crate) fn resolve_written(&mut self, ty: &AstType) -> (TypeRef, TypeRef) {
+        let written = self.resolve_syntax(ty);
+        (self.instantiate_syntax(written, ty), written)
     }
 
     /// The smallest bit container holding the tag number `largest`.
@@ -881,9 +894,7 @@ impl Checker<'_> {
     pub(crate) fn check_types(&mut self) {
         for id in self.checked_ids() {
             let def = self.res.def(id);
-            for position in 0..def.generic_types.len() {
-                let _ = self.value_type(id, position);
-            }
+            self.lay_out_value_types(id);
             match &def.kind {
                 DefKind::Variant { .. } => {
                     let span = def.name_span;
@@ -940,8 +951,14 @@ impl Checker<'_> {
                                     let resolved = c.resolve_syntax(&ty);
                                     c.stored_ref(resolved, &ty, Holder::Payload { name: &name });
                                 }
+                                DefKind::Variant { .. } if def.is_tagless() => {
+                                    c.missing_payload(id, slot);
+                                }
                                 _ => {}
                             }
+                        }
+                        if matches!(def.kind, DefKind::Enum { .. }) && !def.is_tagless() {
+                            let _ = c.either_tags(id, def.slots().len());
                         }
                     });
                 }

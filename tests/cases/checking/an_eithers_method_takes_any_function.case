@@ -1,0 +1,17 @@
+# A method of an either may take a closure, as one of a structure may.
+
+#### test.lilac
+Shape: either {
+    Round
+
+    each: function (self, body: function (side: @bit8) nothing) nothing {
+        body(0x1)
+    }
+}
+
+main: function () nothing {
+    shape: Shape = .Round
+    shape.each((_side) { })
+}
+
+#### passes: check test.lilac

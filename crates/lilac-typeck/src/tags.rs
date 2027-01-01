@@ -8,6 +8,7 @@ use lilac_ast::Expr;
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::{HirExpr, HirExprKind, Intrinsic, Layout};
 use lilac_resolve::DefId;
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -27,8 +28,20 @@ pub(crate) struct Tags {
 
 impl Checker<'_> {
     /// The tag of the either `def`, whose `count` variants are resolved.
-    /// `None` after an error.
+    /// `None` after an error, which is reported once, whatever instances there
+    /// are.
     pub(crate) fn either_tags(&mut self, def: DefId, count: usize) -> Option<Tags> {
+        if self.layouts.failed_tags.contains(&def) {
+            return None;
+        }
+        let tags = self.read_tags(def, count);
+        if tags.is_none() {
+            self.layouts.failed_tags.insert(def);
+        }
+        tags
+    }
+
+    fn read_tags(&mut self, def: DefId, count: usize) -> Option<Tags> {
         let declared = match self.res.def(def).tag_type().cloned() {
             Some(syntax) => {
                 let ty = self.resolve_type(&syntax);
@@ -38,19 +51,10 @@ impl Checker<'_> {
                 }
                 let Some(container) = (!ty.is_ref).then(|| self.tag_container(ty.id)).flatten()
                 else {
-                    let shown = self.show(ty);
-                    self.diags.emit(
-                        Diagnostic::error(
-                            codes::E091,
-                            format!("`{shown}` cannot be a tag type"),
-                        )
-                        .label(syntax.span, true, "not one integer")
-                        .help(
-                            "a tag type is a bit type, or a structure holding only one, with no hooks",
-                        ),
-                    );
+                    self.report_no_tag_type(ty, syntax.span);
                     return None;
                 };
+                self.layouts.tagged.push((def, ty, syntax.span));
                 Some((ty, container))
             }
             None => None,
@@ -81,14 +85,23 @@ impl Checker<'_> {
                 numbers.push(bits);
                 continue;
             }
+            // As it is written: one may be larger than any number here.
+            let written = match &tag.as_deref() {
+                Some(Expr::Number(text, _)) => text.clone(),
+                Some(Expr::Call { args, .. }) => match args.as_slice() {
+                    [Expr::Number(text, _)] => format!("-{text}"),
+                    _ => value.to_string(),
+                },
+                _ => value.to_string(),
+            };
             let holds = match declared {
                 Some((ty, _)) => format!("`{}`", self.show(ty)),
                 None => "64 bits".to_owned(),
             };
-            self.diags.emit(
+            self.diags.report_now(
                 Diagnostic::error(
                     codes::E091,
-                    format!("tag number {value} does not fit in {holds}"),
+                    format!("tag number {written} does not fit in {holds}"),
                 )
                 .label(span, true, "tag number out of range"),
             );
@@ -113,8 +126,8 @@ impl Checker<'_> {
 
     /// The bit container a tag type is: a bit type itself (`@bit_native`
     /// its fixed width, which lowering bitcasts), or the one a
-    /// structure of a single field holds (through nested ones), with no
-    /// RAII hook on any of them.
+    /// structure of a single field holds (through nested ones). That none of
+    /// them has an RAII hook is known later ([`Checker::check_tag_hooks`]).
     pub(crate) fn tag_container(&mut self, ty: TypeId) -> Option<TypeId> {
         if self.is_bit(ty) {
             return Some(match self.types.kind(ty) {
@@ -122,11 +135,8 @@ impl Checker<'_> {
                 _ => ty,
             });
         }
-        let hooked = ["@on_drop", "@on_copy", "@on_override"]
-            .iter()
-            .any(|hook| self.raii_hook(hook, ty).is_some());
         match self.out.layouts.get(&ty)? {
-            Layout::Object { fields } if !hooked => match fields.as_slice() {
+            Layout::Object { fields } => match fields.as_slice() {
                 [(_, field)] if !field.is_ref => {
                     let field = field.id;
                     self.tag_container(field)
@@ -134,6 +144,26 @@ impl Checker<'_> {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    fn report_no_tag_type(&mut self, ty: TypeRef, span: Span) {
+        let shown = self.show(ty);
+        self.diags.report_now(
+            Diagnostic::error(codes::E091, format!("`{shown}` cannot be a tag type"))
+                .label(span, true, "not one integer")
+                .help("a tag type is a bit type, or a structure holding only one, with no hooks"),
+        );
+    }
+
+    /// `E091` for each tag type that has an RAII hook, once every hook is
+    /// known: a type may be laid out before its hooks were met.
+    pub(crate) fn check_tag_hooks(&mut self) {
+        for (def, ty, span) in std::mem::take(&mut self.layouts.tagged) {
+            let hooked = self.has_hooks(ty.id, &mut HashMap::default());
+            if hooked && self.layouts.failed_tags.insert(def) {
+                self.report_no_tag_type(ty, span);
+            }
         }
     }
 
@@ -153,7 +183,7 @@ impl Checker<'_> {
                 (text.as_str(), true, expr.span())
             }
             _ => {
-                self.diags.emit(
+                self.diags.report_now(
                     Diagnostic::error(codes::E091, "a tag number is an integer literal")
                         .label(expr.span(), true, "not an integer literal")
                         .help("write the number: `QUIT = 0x100`"),
@@ -165,7 +195,7 @@ impl Checker<'_> {
             .then(|| integer_magnitude(text))
             .flatten();
         let Some(magnitude) = magnitude else {
-            self.diags.emit(
+            self.diags.report_now(
                 Diagnostic::error(codes::E091, "a tag number is an integer literal").label(
                     span,
                     true,
@@ -177,7 +207,7 @@ impl Checker<'_> {
         // Past 64 bits, every width check fails.
         let magnitude = i128::try_from(magnitude.min(1 << 65)).unwrap_or(i128::MAX);
         if negative && !signed {
-            self.diags.emit(
+            self.diags.report_now(
                 Diagnostic::error(codes::E091, "a negative tag number needs a tag type")
                     .label(span, true, "negative tag number")
                     .help("declare a signed tag type: `either(Int32) { … }`"),
@@ -209,7 +239,7 @@ impl Checker<'_> {
                 let first = self.res.def(first);
                 let (first_name, first_span) = (first.name.clone(), first.name_span);
                 let variant = self.res.def(slot);
-                self.diags.emit(
+                self.diags.report_now(
                     Diagnostic::error(
                         codes::E020,
                         format!(

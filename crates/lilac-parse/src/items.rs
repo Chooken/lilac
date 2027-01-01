@@ -1136,7 +1136,8 @@ impl Parser {
             let around = std::mem::replace(&mut self.header_is_wrong, false);
             let decl = self.parse_func_rest(diags, Form::Code, Vec::new());
             let is_wrong = std::mem::replace(&mut self.header_is_wrong, around);
-            let decl = decl?;
+            let mut decl = decl?;
+            decl.add_implicit();
             self.done(NodeKind::Function, start);
             if is_wrong {
                 self.failed_header = Some((ident.text, true));
