@@ -1,0 +1,11 @@
+# A length never exists while the program runs, so no hook of its type matters. `4` was a length
+# here and `2 + 2` was none.
+
+#### test.lilac
+@on_drop: function (_value: ref @bit8) nothing {}
+
+Row: structure {
+    cells: @array(@bit32, 2 + 2)
+}
+
+#### passes: check test.lilac

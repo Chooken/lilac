@@ -18,7 +18,8 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, Length, TypeRef};
 
 use crate::body::FnCx;
-use crate::literals::integer_magnitude;
+use crate::literals::{integer_magnitude, is_foldable_literal};
+use crate::sigs::NEGATE_HOOK;
 use crate::{Checker, State};
 
 impl Checker<'_> {
@@ -206,6 +207,13 @@ impl Checker<'_> {
             return Constant::Open;
         }
 
+        // A sum of literals is a number already, even when values of its type run a hook: this one
+        // never exists while the program runs.
+        if let (HirExprKind::Int(bits), true) = (&hir.kind, self.is_bit(hir.ty.id)) {
+            let width = self.bit_width(hir.ty.id);
+            return Constant::Known(Value::Int(*bits, width), hir.ty);
+        }
+
         match Evaluator::new(&*self).constant_or_panic(&hir) {
             Ok(value) => Constant::Known(value, hir.ty),
             Err(panic) => {
@@ -371,7 +379,7 @@ fn signature_needs(decl: &FuncDecl, late: &HashSet<String>) -> bool {
 pub(crate) fn needs_length(ty: &AstType, late: &HashSet<String>) -> bool {
     match &ty.shape {
         TypeShape::Array { element, len } | TypeShape::Vector { element, len } => {
-            !matches!(**len, Expr::Number(..)) || needs_length(element, late)
+            !is_written_number(len) || needs_length(element, late)
         }
         TypeShape::Named { name, args } => {
             let last = name.rsplit('.').next().unwrap_or(name);
@@ -386,6 +394,18 @@ pub(crate) fn needs_length(ty: &AstType, late: &HashSet<String>) -> bool {
         TypeShape::FormatArgs { writer } => needs_length(writer, late),
         TypeShape::Value(_) => true,
         TypeShape::SelfType | TypeShape::Omitted | TypeShape::Error => false,
+    }
+}
+
+/// Whether `len` is known from itself alone: literals, and what is calculated with them.
+fn is_written_number(len: &Expr) -> bool {
+    match len {
+        // `-5`.
+        Expr::Call { callee, args, .. } => {
+            matches!(&**callee, Expr::Ident(name, _) if name == NEGATE_HOOK)
+                && matches!(args.as_slice(), [Expr::Number(..)])
+        }
+        _ => is_foldable_literal(len),
     }
 }
 
