@@ -1,0 +1,149 @@
+using Standard
+using Standard.Collections
+using Standard.Json
+
+/// What is known of what stands at a place in the code ([CodeFile.ask_description]).
+Description: structure {
+    /// What it is, as Lilac writes it: a declaration without its code, or the type of a value.
+    head: String
+    /// What it belongs to, when `head` doesn't say so: the type of a field or a variant, the
+    /// namespace of anything else. Empty for what is in no namespace.
+    owner: String
+    /// Its documentation, in Markdown, and what the compiler worked out of it, such as that a
+    /// function may replace what it is given. Empty without any.
+    documentation: String
+    /// Where the words that it is about begin.
+    start: CodePlace
+    /// The place behind their last letter.
+    end: CodePlace
+
+    private {
+        // The server's Markdown begins with a block of code, which is the head.
+        from_json: function (json: readonly JsonValue) description: Description else nothing {
+            contents: readonly JsonValue = json.find("contents") else fail
+            rest: String = text_in(contents, "value")
+            range: readonly JsonValue = json.find("range") else fail
+            start: readonly JsonValue = range.find("start") else fail
+            end: readonly JsonValue = range.find("end") else fail
+
+            description = Description {
+                head = ""
+                owner = ""
+                documentation = ""
+                start = CodePlace.from_json(start)
+                end = CodePlace.from_json(end)
+            }
+
+            if rest.remove_prefix("```lilac\n") {
+                description.head = taken_until(ref rest, "\n```")
+            }
+
+            if rest.remove_prefix("\nin `") {
+                description.owner = taken_until(ref rest, "`")
+            }
+
+            rest = rest.trimmed()
+            rest.remove_prefix("---")
+            description.documentation = rest.trimmed()
+        }
+    }
+}
+
+/// The function that is being called at a place, for somebody who writes its arguments
+/// ([CodeFile.ask_call]).
+CalledFunction: structure {
+    /// Its declaration as Lilac writes it, in one line.
+    head: String
+    /// Where each parameter stands in `head`.
+    parameters: List[StringRange]
+    /// Which of them the argument at the place is for, from 0 on. None for a function without any.
+    current: Optional[Int]
+    /// Its documentation, in Markdown. Empty without any.
+    documentation: String
+
+    private {
+        from_json: function (json: readonly JsonValue) called: CalledFunction else nothing {
+            signatures: readonly List[JsonValue] = json.find_array("signatures") else fail
+
+            if signatures.get_count() == 0 {
+                fail
+            }
+
+            signature: readonly JsonValue = ref signatures.read(0)
+            called = CalledFunction {
+                head = text_in(signature, "label")
+                parameters = List[StringRange].new()
+                current = .None
+                documentation = ""
+            }
+
+            if signature.find("documentation") -> documentation: readonly JsonValue {
+                called.documentation = text_in(documentation, "value")
+            }
+
+            if signature.find_array("parameters") -> parameters: readonly List[JsonValue] {
+                row: Int = 0
+                loop if row < parameters.get_count() {
+                    if range_in(called.head, parameters.read(row)) -> range: StringRange {
+                        called.parameters.add(range)
+                    }
+
+                    row += 1
+                }
+            }
+
+            if json.find_int("activeParameter") -> current: Int {
+                called.current = .Some(current)
+            }
+        }
+    }
+}
+
+private {
+    // What is before `mark`, which goes with it. All of it without one.
+    taken_until: function (text: ref String, mark: String) taken: String {
+        found: StringRange = text.find(mark) else {
+            taken = text
+            text = ""
+            return
+        }
+
+        taken = text.slice(StringRange.of(text.start_index(), found.get_start()))
+        text = text.slice(StringRange.of(found.get_end(), text.end_index()))
+    }
+
+    // A parameter's `label`, which has where it begins and ends, counted as columns are.
+    range_in: function (
+        head: readonly String,
+        parameter: readonly JsonValue
+    ) range: StringRange else nothing {
+        label: readonly List[JsonValue] = parameter.find_array("label") else fail
+
+        if label.get_count() != 2 {
+            fail
+        }
+
+        start: Int = label.read(0).as_int() else fail
+        end: Int = label.read(1).as_int() else fail
+        range = StringRange.of(
+            CodePlace { line = 1, column = start + 1 }.index_in(head),
+            CodePlace { line = 1, column = end + 1 }.index_in(head)
+        )
+    }
+
+    description_in: function (answer: readonly JsonValue) found: Optional[Description] {
+        found = .None
+
+        if Description.from_json(answer) -> description: Description {
+            found = .Some(description)
+        }
+    }
+
+    call_in: function (answer: readonly JsonValue) found: Optional[CalledFunction] {
+        found = .None
+
+        if CalledFunction.from_json(answer) -> called: CalledFunction {
+            found = .Some(called)
+        }
+    }
+}

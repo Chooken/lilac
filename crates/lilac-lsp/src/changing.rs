@@ -1,4 +1,4 @@
-//! `lilac/change`, `lilac/rename`, `lilac/extract` and `lilac/accepts`: changes of a file by its tree, for programs
+//! `lilac/change`, `lilac/rename`, `lilac/extract`, `lilac/accepts`, `lilac/corrections` and `lilac/layout`: changes of a file by its tree, for programs
 //! that show code as something else than text (`docs/code-api-plan.md`, "Changing").
 //!
 //! An edit is made of places in the text, so what nobody asked to change is never written again
@@ -16,6 +16,7 @@ mod rename;
 mod tests;
 mod text;
 mod usings;
+mod whole;
 
 use std::path::PathBuf;
 
@@ -32,6 +33,8 @@ pub use invert::{inversion, Opposite};
 pub use offers::{offers, ExtractJob};
 pub use rename::{renamable, rename, Renamed};
 pub use text::{Changed, Code, Cut};
+pub(crate) use whole::layout_cuts;
+pub use whole::{corrections, layout};
 
 use crate::meaning::Asked;
 use crate::navigate;

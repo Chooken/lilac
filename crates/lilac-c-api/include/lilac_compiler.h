@@ -102,6 +102,10 @@
  *                      value. The compiler has checked it
  *     "lilac/accepts"  { "files": […] }: the `problems` that the project would have with the `files` of
  *                      one of the above and doesn't have now
+ *     "lilac/corrections"  { "textDocument", "range": …, "message": text }: what would correct the problem
+ *                      that was published with these. Each of the `corrections` has a `title`, `files` as
+ *                      above, and whether the compiler is `sure` of it
+ *     "lilac/layout"   { "textDocument" }: the change that lays the file out as `lilac fmt` does
  *
  * Those from `lilac/meaning` to `lilac/membersOf` are about the text that the last check read, and answered at
  * once. `current` is false when something changed since. `why` says why there is no answer, for
@@ -136,7 +140,7 @@ extern "C" {
 #endif
 
 /* What `lilac_compiler_version` returns for this header. */
-#define LILAC_COMPILER_VERSION 5
+#define LILAC_COMPILER_VERSION 6
 
 /* The version of the library's interface. Use it only when it is the header's. */
 uint32_t lilac_compiler_version(void);

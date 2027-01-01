@@ -471,6 +471,10 @@ impl Server {
             let result = compile::guarded(|| self.change_response(&request));
             return self.answer(request, result.map(|change| Some(Ok(change))));
         }
+        if matches!(&*request.method, "lilac/corrections" | "lilac/layout") {
+            let result = compile::guarded(|| self.whole_response(&request));
+            return self.answer(request, result.map(|reply| Some(Ok(reply))));
+        }
         if request.method == "lilac/extract" {
             let ways = compile::guarded(|| self.extract_ways(&request));
             return self.start_check(request, ways, false);
@@ -977,7 +981,14 @@ impl Server {
     }
 
     fn text_at(&self, uri: &Url) -> Option<String> {
-        if let Some(document) = self.documents.get(uri) {
+        // The compiler's own addresses may be spelled otherwise than the client's.
+        let same = |open: &Url| canonical_file_uri(open) == canonical_file_uri(uri);
+        let open = self.documents.get(uri).or_else(|| {
+            let mut all = self.documents.iter();
+            all.find(|(open, _)| same(open))
+                .map(|(_, document)| document)
+        });
+        if let Some(document) = open {
             return Some(document.text.clone());
         }
         std::fs::read_to_string(roots::url_to_path(uri)?).ok()
@@ -993,6 +1004,36 @@ impl Server {
         };
         let mut reply = result.unwrap_or_else(|why| serde_json::json!({ "why": why }));
         reply["current"] = serde_json::json!(is_current || reply["why"].is_null());
+        reply
+    }
+
+    /// The replies to `lilac/corrections`, which has the problem's `range` and `message`, and to
+    /// `lilac/layout`.
+    fn whole_response(&self, request: &Request) -> serde_json::Value {
+        let is_current = self.compiled == Some(self.generation);
+        let result = self.text_of(request).and_then(|(uri, text)| {
+            if request.method == "lilac/layout" {
+                let change = changing::layout(uri, &text)?;
+                return Ok(serde_json::json!({ "files": [change.written()], "made": [] }));
+            }
+            if !is_current {
+                return Err(changing::NOT_CURRENT.to_owned());
+            }
+
+            let published = self.published.get(&uri);
+            let published = published.or_else(|| self.published.get(&canonical_file_uri(&uri)));
+            let problems = published.iter().flat_map(|published| &published.0);
+            let asked = problems.filter(|problem| {
+                serde_json::json!(problem.range) == request.params["range"]
+                    && request.params["message"] == *problem.message
+            });
+            let found = asked.flat_map(|problem| {
+                changing::corrections(problem, &uri, |file| self.text_at(file))
+            });
+            Ok(serde_json::json!({ "corrections": found.collect::<Vec<_>>() }))
+        });
+        let mut reply = result.unwrap_or_else(|why| serde_json::json!({ "why": why }));
+        reply["current"] = (is_current || request.method == "lilac/layout").into();
         reply
     }
 

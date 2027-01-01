@@ -1,0 +1,157 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Testing
+
+private {
+    described: function (file: ref CodeFile, place: CodePlace) found: Optional[Description] {
+        found = file.ask_description(place).wait(LONG) else {
+            @panic("there is no answer")
+        }
+    }
+
+    called_at: function (file: ref CodeFile, place: CodePlace) found: Optional[CalledFunction] {
+        found = file.ask_call(place).wait(LONG) else {
+            @panic("there is no answer")
+        }
+    }
+
+    corrections_of: function (
+        file: ref CodeFile,
+        problem: readonly Problem
+    ) found: List[Correction] {
+        reply: Reply[List[Correction]] = file.ask_corrections(problem).wait(LONG) else {
+            @panic("there is no answer")
+        }
+
+        expect_text($"{reply.missing}", "")
+        expect(reply.is_current)
+        found = reply.value
+    }
+}
+
+test "what stands at a place is described, in a text that isn't saved" {
+    folder: String = make_project("explaining", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+
+    // Asked before the first check has ended.
+    text: String = LAMP.replacing("fill", "fill_up").replacing("As much as", "All that")
+    file.set_text(text)
+
+    fill: Description = described(
+        ref file,
+        place_in(text, "lamp.fill_up", 6)
+    ).get() else {
+        @panic("it is a function")
+    }
+
+    expect_equal(fill.head, "Lamp.fill_up: function (self) nothing")
+    expect_equal(fill.owner, "")
+    expect(fill.documentation.starts_with("All that it holds."))
+    expect(fill.start == place_in(text, "lamp.fill_up", 5))
+    expect(fill.end == place_in(text, "lamp.fill_up", 12))
+
+    oil: Description = described(ref file, place_in(text, "self.oil", 6)).get() else {
+        @panic("it is a field")
+    }
+
+    expect_equal(oil.head, "oil: Int")
+    expect_equal(oil.owner, "Lamp")
+    expect_equal(oil.documentation, "What it burns.")
+    expect(described(ref file, CodePlace { line = 2, column = 1 }).is_none())
+    remove_project(folder)
+}
+
+test "a call says which argument is being written" {
+    folder: String = make_project("explaining-calls", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    declared: String =
+        "\n/// Lights a lamp.\nlit: function (oil: Int, glow: Int) Int => oil + glow\n"
+    text: String = LAMP.replacing("lamp.fill()", "lit(1, )") + declared
+    file.set_text(text)
+
+    lit: CalledFunction = called_at(ref file, place_in(text, "lit(1, ", 7)).get() else {
+        @panic("it is a call")
+    }
+
+    expect_equal(lit.head, "lit: function (oil: Int, glow: Int) Int")
+    expect_equal(lit.parameters.get_count(), 2)
+    expect_equal(lit.head.slice(lit.parameters.read(0)), "oil: Int")
+    expect_equal(lit.head.slice(lit.parameters.read(1)), "glow: Int")
+    expect(lit.current == .Some(1))
+    expect_equal(lit.documentation, "Lights a lamp.")
+
+    // At once after an edit, which no check has seen.
+    typed: String = text.replacing("lit(1, )", "lit(")
+    file.set_text(typed)
+    again: CalledFunction = called_at(ref file, place_in(typed, "lit(", 4)).get() else {
+        @panic("it is a call")
+    }
+
+    expect(again.current == .Some(0))
+    expect(called_at(ref file, place_in(typed, "main", 1)).is_none())
+    remove_project(folder)
+}
+
+test "a problem has corrections, which are changes" {
+    folder: String = make_project("explaining-corrections", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    wrong: String = LAMP.replacing("self.oil", "self.oyl")
+    file.set_text(wrong)
+    problem: Problem = next_problems(ref code).get(0)
+
+    found: List[Correction] = corrections_of(ref file, problem)
+    expect_equal(found.get_count(), 1)
+    expect_equal(found.read(0).title, "Change to `oil`")
+    expect(not found.read(0).is_sure)
+    take(ref code, found.read(0).change)
+    expect_equal(text_now(file), LAMP)
+    expect_equal(next_problems(ref code).get_count(), 0)
+
+    // It is gone.
+    expect_equal(corrections_of(ref file, problem).get_count(), 0)
+
+    // What is missing at the top, which the compiler is sure of.
+    file.set_text(LAMP.replacing("lamp.fill()", "print_line(\"on\")"))
+    missing: Problem = next_problems(ref code).get(0)
+    using_it: List[Correction] = corrections_of(ref file, missing)
+
+    expect_equal(using_it.get_count(), 1)
+    expect(using_it.read(0).is_sure)
+    take(ref code, using_it.read(0).change)
+    expect(text_now(file).contains("using Standard.Io\n"))
+    expect_equal(next_problems(ref code).get_count(), 0)
+
+    // And one in how it is written, where there is no whole tree.
+    file.set_text(LAMP.replacing("Lamp: structure", "Lamp: object"))
+    old_word: Problem = next_problems(ref code).get(0)
+    newer: List[Correction] = corrections_of(ref file, old_word)
+    expect_equal(newer.get_count(), 1)
+    take(ref code, newer.read(0).change)
+    expect_equal(text_now(file), LAMP)
+    remove_project(folder)
+}
+
+test "a file is laid out, and only what is needed changes" {
+    folder: String = make_project("explaining-layout", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+
+    // The text of the disk, which is laid out already.
+    expect_equal(change_from(file.ask_layout()).files.read(0).edits.get_count(), 0)
+
+    file.set_text(LAMP.replacing("light: Int = 0", "light :Int=0"))
+    change: CodeChange = change_from(file.ask_layout())
+    expect_equal(change.files.read(0).edits.get_count(), 4)
+    take(ref code, change)
+    expect_equal(text_now(file), LAMP)
+
+    file.set_text("light: Int = = 0\n")
+    expect(why_not(file.ask_layout()).contains("mistake"))
+    file.set_text("// Generated by a test.\nlight :Int = 0\n")
+    expect(why_not(file.ask_layout()).contains("program"))
+    remove_project(folder)
+}

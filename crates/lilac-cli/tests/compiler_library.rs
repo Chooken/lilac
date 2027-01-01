@@ -62,7 +62,7 @@ fn the_librarys_tests_pass() {
         let said = String::from_utf8_lossy(&ran.stdout);
         let errors = String::from_utf8_lossy(&ran.stderr);
         assert!(ran.status.success(), "{mode}:\n{said}\n{errors}");
-        assert!(said.contains("28 passed"), "{mode}:\n{said}");
+        assert!(said.contains("32 passed"), "{mode}:\n{said}");
     }
 }
 

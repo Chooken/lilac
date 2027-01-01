@@ -87,6 +87,18 @@ if reply.is_current {
 They are answered at once, from the last check. An answer says whether something was changed since (`is_current`), and one about
 what was written after the check says that nobody knows yet.
 
+For somebody who writes code as text, there are questions about a place in it. All of them take what was given with `set_text`, saved
+or not.
+
+| Ask | For | Answered |
+|---|---|---|
+| `ask_members(place)` | What can stand there | From the text of now |
+| `ask_call(place)` | The function whose arguments are written there, and which one | At once |
+| `ask_description(place)` | What a name is and its documentation, or a value's type | After the check |
+| `ask_definition(place)` | Where a name is declared | After the check |
+| `ask_corrections(problem)` | What would correct a problem, as changes | After the check |
+| `ask_layout()` | The change that `lilac fmt` would make | At once |
+
 A place that a running program names, in a stack trace or a note (`build.notes`), leads to its node: `file.ask_tree_of(text)`
 has the tree of the text it was built from, `built.statement_at(line, column)` the statement there, and `tree.same(statement)` finds
 that in the text of now.

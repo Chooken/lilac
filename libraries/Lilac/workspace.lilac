@@ -230,6 +230,7 @@ Workspace: structure {
                 texts = Map[String, OpenText].new()
                 changes = 0
                 is_checking = true
+                has_checked = false
                 held = List[HeldQuestion].new()
             }
 

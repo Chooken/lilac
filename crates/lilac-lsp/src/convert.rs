@@ -203,7 +203,7 @@ pub fn to_lsp_diagnostic(
     })
 }
 
-/// The diagnostic's fixes as `{ "fixes": [{ uri, range, newText }] }`, the
+/// The diagnostic's fixes as `{ "fixes": [{ uri, edit, sure }] }`, the
 /// data `textDocument/codeAction` turns into quick fixes
 /// ([`crate::actions`]); `None` without any.
 fn fixes(
@@ -221,6 +221,7 @@ fn fixes(
             Some(serde_json::json!({
                 "uri": uri_of(suggestion.span.file)?,
                 "edit": edit,
+                "sure": suggestion.is_sure,
             }))
         })
         .collect();

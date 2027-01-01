@@ -2379,7 +2379,10 @@
   breaks that.** `serve` goes on with `main_loop` after a panic outside a compile.
 - `initializationOptions` has what only it needs (`server::Options`): `bundledLibraries`, since the program's
   own folder says nothing there, and `reportChecks`, the notification `lilac/checked` with how many
-  changes a check knew of and what went wrong in the compiler. `lilac-lsp` sends nothing new without them.
+  changes a check knew of and what went wrong in the compiler. `lilac-lsp` sends nothing new without them. `hints: false` leaves out the faded
+  hints, which were nearly all there was of a library's files.
+- `Server::publish` sends a file's problems when they, or the version of its text, aren't what was sent last. So nothing may count on a message for each file after each
+  check. `Workspace.next_news` reads for a millisecond, since it is called in every frame.
 - `lilac/tree`, `lilac/items` and `lilac_compiler_read` are its own ("The tree of a file"). **A change of what a
   function or one of these messages gives raises `VERSION`**, in the crate, the header and `compiler.lilac`.
 - `Config::planted` is a mistake for tests: a panic, or a check without end, at a function of a given
@@ -2466,6 +2469,8 @@
   `E103`) is told in `ask_would_accept`'s documentation: say it there when there is more.
 - `Trees::numbers_after` keeps the numbers of a change until the file has that text, so `made` still names what was put in.
 - An editor gets its offers from the text alone (`offers.rs`), and the one that is picked is worked out by `codeAction/resolve` in a check of its own.
+- What comes from the compiler and not from an edit is in `whole.rs`: `lilac/corrections` (the fixes of a problem that was published, found by its
+  range and text) and `lilac/layout`, in which only spaces, line ends and commas change (`layout_cuts`), so that a cursor stays where it is.
 - `tests/changes_on_projects.rs` makes random changes of every kind, and what was accepted has to compile. Run it in Release with
   `LILAC_CHANGE_COUNT=1000` after a change here, on Waffle too (`LILAC_CHANGE_PROJECT`). A new edit needs a row there.
 

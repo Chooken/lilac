@@ -327,7 +327,37 @@ CodeChange: structure {
     }
 }
 
+/// A change that would correct a [Problem] ([CodeFile.ask_corrections]).
+Correction: structure {
+    /// What it does, in a few words, such as ``Change to `oil` ``.
+    title: String
+    /// Whether the compiler is sure that this is what was meant. `lilac fix` makes those by itself.
+    /// The others are for somebody to choose.
+    is_sure: Bool
+    /// The change, for [Workspace.apply].
+    change: CodeChange
+}
+
 private {
+    corrections_in: function (answer: readonly JsonValue) reply: Reply[List[Correction]] {
+        corrections: List[Correction] = List[Correction].new()
+
+        if answer.find_array("corrections") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+                corrections.add(Correction {
+                    title = text_in(own, "title")
+                    is_sure = bool_in(own, "sure")
+                    change = CodeChange.from_json(own)
+                })
+                row += 1
+            }
+        }
+
+        reply = reply_of[List[Correction]](answer, corrections)
+    }
+
     change_in: function (answer: readonly JsonValue) Reply[CodeChange] =>
         reply_of[CodeChange](answer, CodeChange.from_json(answer))
 

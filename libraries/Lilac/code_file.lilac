@@ -164,16 +164,74 @@ CodeFile: structure {
     /// Asks what can stand at `place`: behind a point the fields and functions of what is before
     /// it, elsewhere all names that can be used there.
     ask_members: function (self, place: CodePlace) question: Question[List[Member]] {
-        // It says what can stand in a text only when it was given that text.
-        if not self.state.read().texts.contains(self.path) {
-            if self.get_text() -> text: String {
-                self.set_text(text)
-            }
-        }
-
+        self.give_text()
         params: JsonObject = self.params_at(place)
         id: Int = self.state.value().ask("textDocument/completion", params)
         question = Question[List[Member]] { state = self.state, id = id, reader = ref members_in }
+    }
+
+    /// Asks what stands at `place`: how a name is declared and what its documentation says, or the
+    /// type of a value. None when there is nothing to say, such as between two lines.
+    ///
+    /// While the project is being checked, the answer comes after that.
+    ask_description: function (self, place: CodePlace) question: Question[Optional[Description]] {
+        params: JsonObject = self.params_at(place)
+        id: Int = self.state.value().ask_checked("textDocument/hover", params)
+        question = Question[Optional[Description]] {
+            state = self.state
+            id = id
+            reader = ref description_in
+        }
+    }
+
+    /// Asks which function's arguments are being written at `place`, and which of them. None
+    /// outside the brackets of a call.
+    ///
+    /// It is answered at once, also while the project is being checked, from the text of now and
+    /// what the last check knew. So for a function or a variable that was written just now there is
+    /// none until the next [News].
+    ask_call: function (self, place: CodePlace) question: Question[Optional[CalledFunction]] {
+        self.give_text()
+        params: JsonObject = self.params_at(place)
+        id: Int = self.state.value().ask_after_first_check("textDocument/signatureHelp", params)
+        question = Question[Optional[CalledFunction]] {
+            state = self.state
+            id = id
+            reader = ref call_in
+        }
+    }
+
+    /// Asks what would correct `problem`, which is one of this file: the same that an editor's
+    /// quick fixes are. There are none when the compiler knows none, or when the problem is gone.
+    ///
+    /// While the project is being checked, the answer comes after that.
+    ask_corrections: function (
+        self,
+        problem: readonly Problem
+    ) question: Question[Reply[List[Correction]]] {
+        range: JsonObject = JsonObject.new()
+        range.set("start", .Object(problem.start.to_json()))
+        range.set("end", .Object(problem.end.to_json()))
+
+        params: JsonObject = self.params()
+        params.set("range", .Object(range))
+        params.set("message", .Text(problem.text))
+        id: Int = self.state.value().ask_checked("lilac/corrections", params)
+        question = Question[Reply[List[Correction]]] {
+            state = self.state
+            id = id
+            reader = ref corrections_in
+        }
+    }
+
+    /// Asks for the change that lays the file out as `lilac fmt` does. It is refused while the text
+    /// has a mistake in how it is written, and for a file that a program writes.
+    ///
+    /// It is answered at once, from the text of now. Only spaces, line ends and commas are in the
+    /// change, where nothing else differs, so a cursor can stay at its letter.
+    ask_layout: function (self) question: Question[Reply[CodeChange]] {
+        id: Int = self.state.value().ask("lilac/layout", self.params())
+        question = self.change_question(id)
     }
 
     /// Asks where the name at `place` is declared. There can be several: a hole in a text leads to
@@ -275,6 +333,17 @@ CodeFile: structure {
     }
 
     private {
+        // Some answers are about a text only when the compiler was given that text.
+        give_text: function (self) nothing {
+            if self.state.read().texts.contains(self.path) {
+                return
+            }
+
+            if self.get_text() -> text: String {
+                self.set_text(text)
+            }
+        }
+
         params: function (self: readonly CodeFile) params: JsonObject {
             document: JsonObject = JsonObject.new()
             document.set("uri", .Text(address_of(self.path)))

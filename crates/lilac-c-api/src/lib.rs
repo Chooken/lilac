@@ -27,7 +27,7 @@ static OPEN: Mutex<BTreeMap<u64, Arc<Workspace>>> = Mutex::new(BTreeMap::new());
 static LAST: AtomicU64 = AtomicU64::new(0);
 
 /// Raised when what is in the header changes.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// Has the system's allocator give back the memory that it holds and nobody uses. After a check that is as
 /// much again as what is used, and it would keep that until the program ends.

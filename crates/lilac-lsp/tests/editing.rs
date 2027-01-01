@@ -947,7 +947,7 @@ fn fix_all_makes_every_sure_fix() {
     handle.join().expect("server thread");
 }
 
-/// "Format document": what `lilac fmt` does to the file, as one edit, and none for a
+/// "Format document": what `lilac fmt` does to the file, a place at a time, and none for a
 /// file that doesn't parse or that a program wrote.
 #[test]
 fn a_document_is_laid_out() {
@@ -964,12 +964,15 @@ fn a_document_is_laid_out() {
         request(&client, "textDocument/formatting", params).expect("an answer")
     };
     let edits: Vec<lsp_types::TextEdit> = serde_json::from_value(ask()).expect("edits");
-    let [edit] = edits.as_slice() else {
-        panic!("one edit: {edits:?}");
-    };
-    let at = lsp_types::Position::new;
-    assert_eq!((edit.range.start, edit.range.end), (at(1, 1), at(1, 7)));
-    assert_eq!(edit.new_text, ": Int = ");
+    let places: Vec<_> = edits
+        .iter()
+        .map(|edit| {
+            let (start, end) = (edit.range.start, edit.range.end);
+            assert_eq!((start.line, end.line), (1, 1));
+            (start.character, end.character, edit.new_text.as_str())
+        })
+        .collect();
+    assert_eq!(places, [(1, 2, ""), (3, 3, " "), (6, 6, " "), (7, 7, " ")]);
 
     did_change(&client, &uri, 2, "x: Int = 1\n");
     assert_eq!(ask(), serde_json::json!([]));

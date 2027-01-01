@@ -13,8 +13,8 @@ use lsp_types::{
     WorkspaceEdit,
 };
 
+use crate::changing::layout_cuts;
 use crate::convert::LineIndex;
-use crate::documents::Edit;
 use crate::handlers::file_for;
 use crate::index::Retained;
 
@@ -129,8 +129,7 @@ pub fn fix_all(
     }))
 }
 
-/// The edits that lay a document out as `lilac fmt` does: one, from the first character that
-/// changes to the last. `None` for one that doesn't parse, whose errors are shown
+/// The edits that lay a document out as `lilac fmt` does ([`layout_cuts`]). `None` for one that doesn't parse, whose errors are shown
 /// already, or that a program wrote.
 #[must_use]
 pub fn format(lines: &LineIndex) -> Option<Vec<TextEdit>> {
@@ -139,13 +138,25 @@ pub fn format(lines: &LineIndex) -> Option<Vec<TextEdit>> {
         return None;
     }
     let laid_out = lilac_format::format(text, FileId(0)).ok()?;
-    if laid_out == text {
-        return Some(Vec::new());
+    let edits = layout_cuts(text, &laid_out).into_iter().map(|cut| {
+        let range = Range::new(lines.position(cut.start), lines.position(cut.end));
+        TextEdit::new(range, cut.text)
+    });
+    Some(edits.collect())
+}
+
+/// What the fix `edit` is called.
+pub(crate) fn fix_title(edit: &TextEdit) -> String {
+    let new = edit.new_text.trim();
+    if new.is_empty() {
+        return "Remove this".to_owned();
     }
-    let change = Edit::between(text, &laid_out, 0);
-    let range = Range::new(lines.position(change.start), lines.position(change.end));
-    let new = &laid_out[change.start..change.start + change.len];
-    Some(vec![TextEdit::new(range, new.to_owned())])
+    let verb = if edit.range.start == edit.range.end {
+        "Add"
+    } else {
+        "Change to"
+    };
+    format!("{verb} `{new}`")
 }
 
 /// One quick fix per fix of each diagnostic in the request's context.
@@ -186,13 +197,8 @@ pub fn code_actions(params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
             } else {
                 uri
             };
-            let verb = if edit.range.start == edit.range.end {
-                "Add"
-            } else {
-                "Change to"
-            };
             actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                title: format!("{verb} `{}`", edit.new_text.trim()),
+                title: fix_title(&edit),
                 kind: Some(CodeActionKind::QUICKFIX),
                 diagnostics: Some(vec![diagnostic.clone()]),
                 edit: Some(WorkspaceEdit {
