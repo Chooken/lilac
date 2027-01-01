@@ -1,0 +1,20 @@
+# Each length that used it but the first said that it must be constant.
+
+#### test.lilac
+WIDTH: @bit8 => 300
+
+Row: structure {
+    cells: @array(@bit8, WIDTH)
+    more: @array(@bit8, WIDTH)
+}
+
+main: function () nothing { }
+
+#### fails: check test.lilac
+error[E060]: value needs 9 bits but @bit8 holds 8
+ --> test.lilac:1:17
+  |
+1 | WIDTH: @bit8 => 300
+  |                 ^^^ literal overflows
+
+error: aborting due to 1 previous error

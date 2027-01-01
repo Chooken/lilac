@@ -1,0 +1,28 @@
+# The same for two constants that name each other, when a length names one of them.
+
+#### test.lilac
+A: @bit32 => B
+B: @bit32 => A
+
+Row: structure {
+    cells: @array(@bit8, A)
+}
+
+main: function () nothing { }
+
+#### fails: check test.lilac
+error[E093]: an array length must be constant
+ --> test.lilac:5:26
+  |
+5 |     cells: @array(@bit8, A)
+  |                          ^ not a constant expression
+  |
+  = help: use literals, constants, and `=>` functions of them
+
+error[E022]: cyclic constant
+ --> test.lilac:1:14
+  |
+1 | A: @bit32 => B
+  |              ^ constants cannot refer to themselves
+
+error: aborting due to 2 previous errors

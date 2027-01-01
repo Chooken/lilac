@@ -18,6 +18,7 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, Length, TypeRef};
 
 use crate::body::FnCx;
+use crate::expr::tail_span;
 use crate::literals::{integer_magnitude, is_foldable_literal};
 use crate::sigs::NEGATE_HOOK;
 use crate::{Checker, State};
@@ -176,6 +177,12 @@ impl Checker<'_> {
             );
             return Constant::Failed;
         }
+        // One has a value only while the program runs, whatever its type is. That may need this one.
+        if let Some(global) = self.global_named(expr) {
+            self.record_use(tail_span(span, &self.res.def(global).name), global);
+            self.not_constant(span, None, place);
+            return Constant::Failed;
+        }
         let errors = self.diags.error_count();
         // A type being laid out is no part of what the value uses.
         let stack = std::mem::take(&mut self.layouts.type_stack);
@@ -192,6 +199,11 @@ impl Checker<'_> {
         self.layouts.type_stack = stack;
         self.layouts.deferred_refs = deferred;
         self.layouts.undecided_hooks.extend(undecided);
+        if let Some(def) = self.lengths.circle.take() {
+            let name = self.res.def(def).name.clone();
+            let _ = self.length_cycle(&name, span);
+            return Constant::Failed;
+        }
         if hir.ty.is_error() || self.diags.error_count() > errors {
             return Constant::Failed;
         }
@@ -207,15 +219,10 @@ impl Checker<'_> {
             return Constant::Open;
         }
 
-        // A sum of literals is a number already, even when values of its type run a hook: this one
-        // never exists while the program runs.
-        if let (HirExprKind::Int(bits), true) = (&hir.kind, self.is_bit(hir.ty.id)) {
-            let width = self.bit_width(hir.ty.id);
-            return Constant::Known(Value::Int(*bits, width), hir.ty);
-        }
-
-        match Evaluator::new(&*self).constant_or_panic(&hir) {
+        match Evaluator::for_types(&*self).constant_or_panic(&hir) {
             Ok(value) => Constant::Known(value, hir.ty),
+            // Its mistake was reported, maybe for somebody else who uses it.
+            Err(None) if self.uses_mistake(&hir) => Constant::Failed,
             Err(panic) => {
                 self.not_constant(hir.span, panic.as_ref(), place);
                 Constant::Failed
@@ -319,6 +326,27 @@ impl Checker<'_> {
             }
         }
         None
+    }
+
+    /// Whether a constant that the value of `expr` uses, at any depth, has a mistake in it.
+    fn uses_mistake(&self, expr: &HirExpr) -> bool {
+        let mut seen = HashSet::default();
+        let mut waiting = vec![expr];
+        while let Some(expr) = waiting.pop() {
+            let mut is_wrong = false;
+            expr.walk(&mut |expr| match &expr.kind {
+                HirExprKind::Poison => is_wrong = true,
+                HirExprKind::Const(def) if seen.insert(*def) => {
+                    is_wrong |= expr.ty.is_error();
+                    waiting.extend(self.out.consts.get(def));
+                }
+                _ => {}
+            });
+            if is_wrong {
+                return true;
+            }
+        }
+        false
     }
 
     /// The types whose syntax holds a computed length, directly or through

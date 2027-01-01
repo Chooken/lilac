@@ -2643,9 +2643,16 @@ impl Checker<'_> {
         else {
             return TypeRef::ERROR;
         };
+        // Its type has a length that is worked out from it, which says so.
+        if self.lengths.stating.contains(&def) {
+            self.lengths.circle = Some(def);
+            return TypeRef::ERROR;
+        }
         let ty = ty.clone();
         let env = self.const_env(def);
+        self.lengths.stating.push(def);
         let (mut resolved, written) = self.with_env(env, |c| c.resolve_written(&ty));
+        self.lengths.stating.pop();
         if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
             let name = self.res.def(def).name.clone();
             self.stored_ref(written, &ty, Holder::Global { name: &name });
@@ -2690,7 +2697,11 @@ impl Checker<'_> {
     /// `E022` for each checked constant whose value needs itself.
     pub(crate) fn check_constant_cycles(&mut self) {
         let mut done = HashSet::default();
-        let consts: Vec<DefId> = self.out.consts.keys().copied().collect();
+        // In the program's order, so that a circle is always said at the same one.
+        let consts = self.res.ids();
+        let consts: Vec<DefId> = consts
+            .filter(|def| self.out.consts.contains_key(def))
+            .collect();
         for def in consts {
             self.const_cycle(def, &mut Vec::new(), &mut done);
         }
@@ -2752,11 +2763,15 @@ impl Checker<'_> {
         let env = self.const_env(def);
         self.lengths.checking.push(def);
         let locals = std::mem::take(&mut self.lengths.body_locals);
-        let hir = self.with_env(env, |c| {
+        let mut hir = self.with_env(env, |c| {
             let mut fcx = FnCx::new(Span::dummy());
             let hir = c.check_expr(&mut fcx, &value, Some(ty.id));
             c.coerce(hir, ty, value.span())
         });
+        // Nobody can go by a value whose type is unknown. What is wrong in it was said.
+        if ty.is_error() {
+            hir = HirExpr::poison(value.span());
+        }
         self.lengths.body_locals = locals;
         self.lengths.checking.pop();
         self.out.consts.insert(def, hir);

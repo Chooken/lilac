@@ -338,19 +338,27 @@ impl Checker<'_> {
     /// The bytes of the text literal that `expr` is, itself or through
     /// constants.
     pub(crate) fn literal_text(&mut self, expr: &HirExpr) -> Option<Vec<u8>> {
+        self.text_through(expr, &mut Vec::new())
+    }
+
+    /// [`Checker::literal_text`], through the constants `seen`: one that names itself is none.
+    fn text_through(&mut self, expr: &HirExpr, seen: &mut Vec<DefId>) -> Option<Vec<u8>> {
         match &expr.kind {
             HirExprKind::Str(bytes) => Some(bytes.clone()),
-            HirExprKind::Const(def) if !self.lengths.checking.contains(def) => {
+            HirExprKind::Const(def)
+                if !self.lengths.checking.contains(def) && !seen.contains(def) =>
+            {
+                seen.push(*def);
                 self.ensure_const(*def);
                 let value = self.out.consts.get(def).cloned()?;
-                self.literal_text(&value)
+                self.text_through(&value, seen)
             }
             HirExprKind::Call {
                 callee: HirCallee::Func(key),
                 args,
                 ..
             } if self.res.def(key.def).name == CONVERSION_HOOK => match args.as_slice() {
-                [from] if from.ty.id == Builtin::ByteBuffer.id() => self.literal_text(from),
+                [from] if from.ty.id == Builtin::ByteBuffer.id() => self.text_through(from, seen),
                 _ => None,
             },
             _ => None,

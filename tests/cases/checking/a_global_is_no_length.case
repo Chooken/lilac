@@ -1,0 +1,22 @@
+# Whatever its type is, and though that names the alias again.
+
+#### test.lilac
+Cells: alias @array(@bit8, count)
+count: Row
+
+Row: structure {
+    cells: Cells
+}
+
+main: function () nothing { }
+
+#### fails: check test.lilac
+error[E093]: an array length must be constant
+ --> test.lilac:1:28
+  |
+1 | Cells: alias @array(@bit8, count)
+  |                            ^^^^^ not a constant expression
+  |
+  = help: use literals, constants, and `=>` functions of them
+
+error: aborting due to 1 previous error

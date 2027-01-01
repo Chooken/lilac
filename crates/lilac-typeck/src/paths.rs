@@ -12,7 +12,7 @@
 use lilac_ast::Expr;
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::{HirExpr, HirExprKind, MemberReceiver, SemanticKind};
-use lilac_resolve::{DefId, Lookup, NsId, Segment};
+use lilac_resolve::{DefId, DefKind, Lookup, NsId, Segment};
 use lilac_span::Span;
 
 /// The path head that names the program's root namespace (`@root.main`).
@@ -251,6 +251,28 @@ impl Checker<'_> {
         };
         let (path, _) = self.path_prefix(fcx, expr)?;
         Some((path, *span))
+    }
+
+    /// The global that `expr`, outside any body, names. What is wrong with the name is left to whoever
+    /// checks it.
+    pub(crate) fn global_named(&self, expr: &Expr) -> Option<DefId> {
+        let segment = match expr {
+            Expr::Ident(name, _) => {
+                if self.env.param(name).is_some() || self.own_member(name).is_some() {
+                    return None;
+                }
+                match self.lookup_head(name) {
+                    Head::One(segment) => segment,
+                    _ => return None,
+                }
+            }
+            Expr::Member { .. } => self.path_prefix(&FnCx::new(Span::dummy()), expr)?.1?,
+            _ => return None,
+        };
+        let Segment::Def(def) = segment else {
+            return None;
+        };
+        matches!(self.res.def(def).kind, DefKind::Global { .. }).then_some(def)
     }
 
     /// The path a chain spells and what it names (`None` past a namespace

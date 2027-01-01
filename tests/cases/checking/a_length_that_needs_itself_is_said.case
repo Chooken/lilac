@@ -1,0 +1,24 @@
+# A constant whose own type needs it sent the compiler round until its stack was full.
+
+#### test.lilac
+OWN: @array(@bit8, OWN) => OWN
+
+FIRST: @array(@bit8, SECOND) => @array(@bit8, 2) { 1, 2 }
+SECOND: @bit32 => FIRST
+
+main: function () nothing { }
+
+#### fails: check test.lilac
+error[E093]: an array length needs itself to be known
+ --> test.lilac:1:20
+  |
+1 | OWN: @array(@bit8, OWN) => OWN
+  |                    ^^^ `OWN` depends on this length
+
+error[E093]: an array length needs itself to be known
+ --> test.lilac:3:22
+  |
+3 | FIRST: @array(@bit8, SECOND) => @array(@bit8, 2) { 1, 2 }
+  |                      ^^^^^^ `FIRST` depends on this length
+
+error: aborting due to 2 previous errors

@@ -1547,16 +1547,14 @@ fn compute_visible(
         }
     }
 
-    // Such a name says where this file's `using`s are.
+    // Such a name says where this file's `using`s are, in the order that they are written in.
     let is_shared = clashing.is_empty();
     for name in clashing {
-        let found = targets.iter().filter_map(|(target, site)| {
+        let sites = targets.iter().filter_map(|(target, site)| {
             let id = *items(*target).get(&name)?;
-            (resolved.def(id).vis == Visibility::Public).then_some((id, *site))
+            (resolved.def(id).vis == Visibility::Public).then_some(*site)
         });
-        let mut found: Vec<(DefId, Span)> = found.collect();
-        found.sort_by_key(|(id, _)| *id);
-        let sites = found.into_iter().map(|(_, site)| site).collect();
+        let sites = sites.collect();
         visible.insert(name, Lookup::Ambiguous(sites));
     }
     let visible = Arc::new(visible);

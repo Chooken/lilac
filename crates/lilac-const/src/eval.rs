@@ -60,6 +60,8 @@ pub struct Evaluator<'a, F: Facts> {
     hooked: RefCell<HashMap<TypeId, bool>>,
     /// The answers of [`Evaluator::compares_parts`] so far.
     parts: RefCell<HashMap<TypeId, bool>>,
+    /// Whether the value is part of a type ([`Evaluator::for_types`]).
+    is_for_types: bool,
 }
 
 /// Whether `expr` is a `@panic(…)` or a `@check_failed(…)`.
@@ -80,6 +82,16 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             facts,
             hooked: RefCell::default(),
             parts: RefCell::default(),
+            is_for_types: false,
+        }
+    }
+
+    /// An evaluator of what is part of a type, such as an array's length. That never exists while
+    /// the program runs, so a hook of its type is none that would be left out.
+    pub fn for_types(facts: &'a F) -> Self {
+        Self {
+            is_for_types: true,
+            ..Self::new(facts)
         }
     }
 
@@ -329,7 +341,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     /// Whether dropping or copying a `ty` runs a hook, of its own or of
     /// something in it.
     fn has_hooks(&self, ty: TypeRef) -> bool {
-        if ty.is_ref {
+        if ty.is_ref || self.is_for_types {
             return false;
         }
         if let Some(known) = self.hooked.borrow().get(&ty.id) {

@@ -151,6 +151,10 @@ pub(crate) struct Lengths {
     pub open: Option<Span>,
     /// The constants and functions being checked, outermost first.
     pub checking: Vec<DefId>,
+    /// The constants and globals whose types are being worked out, outermost first.
+    pub stating: Vec<DefId>,
+    /// The one of `stating` that the length being worked out needs the type of.
+    pub circle: Option<DefId>,
     /// The names of the locals the body being checked has declared so far.
     pub body_locals: HashSet<String>,
 }

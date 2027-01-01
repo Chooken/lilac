@@ -6,6 +6,9 @@
 
 Row: structure {
     cells: @array(@bit32, 2 + 2)
+    more: @array(@bit32, WIDTH)
 }
+
+WIDTH: @bit8 => 4
 
 #### passes: check test.lilac
