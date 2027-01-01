@@ -15,6 +15,9 @@ CodeFile: structure {
 
     /// Has the compiler read `text` in place of what the file holds, such as what somebody is
     /// typing. The file on the disk stays as it is.
+    ///
+    /// All of the text goes to the compiler. For one letter in a long text, [CodeFile.replace_text]
+    /// is much quicker.
     set_text: function (self, text: String) nothing {
         state: ref WorkspaceState = ref self.state.value()
         document: JsonObject = JsonObject.new()
@@ -22,7 +25,7 @@ CodeFile: structure {
         params: JsonObject = JsonObject.new()
 
         if state.texts.get(self.path) -> open: ref OpenText {
-            open.text = text
+            open.letters = letters_of(text)
             open.version += 1
             document.set("version", .from_int(open.version))
 
@@ -37,12 +40,52 @@ CodeFile: structure {
             return
         }
 
-        state.texts.add(self.path, OpenText { text = text, version = 1 })
+        state.texts.add(self.path, OpenText { letters = letters_of(text), version = 1 })
         document.set("languageId", .Text("lilac"))
         document.set("version", .from_int(1))
         document.set("text", .Text(text))
         params.set("textDocument", .Object(document))
         state.tell_change("textDocument/didOpen", params)
+    }
+
+    /// Puts `text` in the place of the bytes `range` in the text that the compiler reads, which is
+    /// what [CodeFile.get_text] gives. A range without any bytes puts it in between.
+    ///
+    /// ```
+    /// // Somebody wrote an `x` behind the first ten bytes.
+    /// file.replace_text(Range.of(10, 10), "x") else {
+    ///     file.set_text(all)
+    /// }
+    /// ```
+    ///
+    /// Only this goes to the compiler, so it takes as long for a long text as for a short one.
+    /// Several changes are several calls, each about the text that the last one left. It fails, and
+    /// changes nothing, when the range isn't in the text or splits a letter, and when the file can't
+    /// be read.
+    replace_text: function (self, range: Range, text: String) nothing else nothing {
+        self.give_text()
+        state: ref WorkspaceState = ref self.state.value()
+        open: ref OpenText = state.texts.get(self.path) else fail
+        start: Int = range.min()
+        end: Int = range.max()
+
+        if not open.can_part_at(start) or not open.can_part_at(end) {
+            fail
+        }
+
+        open.letters.replace_range(Range.of(start, end), text.bytes().unsafe_slice())
+        open.version += 1
+
+        document: JsonObject = JsonObject.new()
+        document.set("uri", .Text(address_of(self.path)))
+        document.set("version", .from_int(open.version))
+
+        params: JsonObject = JsonObject.new()
+        params.set("textDocument", .Object(document))
+        params.set("start", .from_int(start))
+        params.set("end", .from_int(end))
+        params.set("text", .Text(text))
+        state.tell_change("lilac/didEdit", params)
     }
 
     /// Goes back to what the file holds on the disk.
@@ -61,7 +104,7 @@ CodeFile: structure {
     /// can't be read.
     get_text: function (self: readonly CodeFile) text: String else error: Error {
         if self.state.read().texts.read(self.path) -> open: readonly OpenText {
-            text = open.text
+            text = String.from_bytes_lossy(open.letters.view().unsafe_slice())
             return
         }
 
@@ -449,6 +492,11 @@ Question[T]: structure {
 }
 
 private {
+    letters_of: function (text: readonly String) letters: List[Byte] {
+        letters = List[Byte].new()
+        letters.add_slice(text.bytes().unsafe_slice())
+    }
+
     tree_in: function (answer: readonly JsonValue) CodeTree => CodeTree.from_json(answer)
 
     members_in: function (answer: readonly JsonValue) members: List[Member] {

@@ -128,6 +128,70 @@ test "a text that isn't saved is what is checked" {
     remove_project(folder)
 }
 
+test "a few letters are changed without sending all of the text" {
+    folder: String = make_project("workspace-edits", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    replace: function (at: String, old: Int, new: String) nothing = function (
+        at: String,
+        old: Int,
+        new: String
+    ) nothing {
+        text: String = file.get_text() else {
+            @panic("the file can't be read")
+        }
+
+        place: StringRange = text.find(at) else {
+            @panic($"there is no {at}")
+        }
+
+        from: Int = place.get_start().get_offset()
+        file.replace_text(Range.of(from, from + old), new) else {
+            @panic("the place is in the text")
+        }
+    }
+
+    // The first one is in the text of the disk.
+    replace("How bright", 3, "// \u{1F600} é")
+    replace("lamp.fill()", 11, "lamp.empty()\n    lamp.fill()")
+    replace("empty", 0, "x")
+    wanted: String = LAMP.replacing("How", "// \u{1F600} é")
+    wanted = wanted.replacing("lamp.fill()", "lamp.xempty()\n    lamp.fill()")
+    text: String = file.get_text() else {
+        @panic("the file can't be read")
+    }
+
+    expect_equal(text, wanted)
+    problems: List[Problem] = next_problems(ref code)
+    expect_equal(problems.get_count(), 1)
+    expect(problems.read(0).text.contains("xempty"))
+    expect_equal(problems.read(0).start.line, 18)
+
+    // In the middle of a letter, and outside.
+    letter: StringRange = text.find("é") else {
+        @panic("it is there")
+    }
+
+    middle: Int = letter.get_start().get_offset() + 1
+    count: Int = text.bytes().get_count()
+    ranges: List[Range] = List[Range] {
+        Range.of(middle, middle), Range.of(0, middle), Range.of(-1, 0), Range.of(0, count + 1)
+    }
+
+    ranges.for_each((range: ref Range) {
+        if file.replace_text(range, "a") {
+            @panic($"{range} is no place")
+        }
+    })
+
+    replace("lamp.xempty()\n    ", 18, "")
+    expect_equal(next_problems(ref code).get_count(), 0)
+
+    file.use_saved_text()
+    expect_equal(next_problems(ref code).get_count(), 0)
+    remove_project(folder)
+}
+
 test "members and definitions have answers" {
     folder: String = make_project("workspace-questions", LAMP)
     code: Workspace = open_project(folder)

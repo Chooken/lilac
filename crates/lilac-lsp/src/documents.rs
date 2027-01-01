@@ -194,6 +194,18 @@ impl Documents {
         document.version = version;
     }
 
+    /// Puts `text` in the place of the bytes `start..end`. What isn't in the text, or would split a
+    /// letter, is no change.
+    pub fn edit(&mut self, uri: &Url, version: i32, (start, end): (usize, usize), text: &str) {
+        let Some(document) = self.map.get_mut(uri) else {
+            return;
+        };
+        if document.text.get(start..end).is_some() {
+            document.replace(start, end, text, version);
+            document.version = version;
+        }
+    }
+
     /// Drops `uri`'s edits up to `version`: no compile older than the one
     /// that saw `version` will answer for it again.
     pub fn forget_edits(&mut self, uri: &Url, version: i32) {
@@ -297,6 +309,24 @@ mod tests {
         docs.close(&uri);
         assert!(docs.overlay().is_empty());
         assert!(docs.path_of(&uri).is_none());
+    }
+
+    #[test]
+    fn bytes_are_replaced() {
+        let mut docs = Documents::new();
+        let uri = Url::parse("file:///c:/proj/main.lilac").expect("uri");
+        docs.open(&open_item(&uri, "a\u{e9}c\n"));
+        docs.edit(&uri, 2, (1, 3), "b\nb");
+        // In the middle of a letter, backwards and past the end.
+        docs.edit(&uri, 3, (4, 6), "\u{e9}");
+        docs.edit(&uri, 4, (5, 6), "x");
+        docs.edit(&uri, 5, (2, 1), "x");
+        docs.edit(&uri, 6, (2, 90), "x");
+        let document = docs.get(&uri).expect("it is open");
+        assert_eq!(document.text, "ab\nb\u{e9}");
+        assert_eq!(document.version, 3);
+        assert_eq!(document.lines().position(4), Position::new(1, 1));
+        assert_eq!(document.edits_after(Some(1)).len(), 2);
     }
 
     #[test]

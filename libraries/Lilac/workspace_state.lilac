@@ -7,9 +7,24 @@ using Standard.Os as Os
 private {
     // A text that the compiler has in place of the file's.
     OpenText: structure {
-        text: String
+        // In UTF-8.
+        letters: List[Byte]
         // Each change counts one up.
         version: Int
+
+        // Whether `place` is in the text, and not in the middle of a letter.
+        can_part_at: function (self: readonly OpenText, place: Int) can: Bool {
+            count: Int = self.letters.get_count()
+
+            if place < 0 or place >= count {
+                can = place == count
+                return
+            }
+
+            // In UTF-8 every byte of a letter but its first is between these.
+            letter: Byte = self.letters.read(place)
+            can = letter < 0x80 or letter > 0xBF
+        }
     }
 
     HeldQuestion: structure {

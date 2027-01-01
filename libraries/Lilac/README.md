@@ -87,6 +87,9 @@ if reply.is_current {
 They are answered at once, from the last check. An answer says whether something was changed since (`is_current`), and one about
 what was written after the check says that nobody knows yet.
 
+`file.set_text(text)` gives the compiler what somebody is writing, and `file.replace_text(range, text)` only what they changed, which
+takes no longer for a long file.
+
 For somebody who writes code as text, there are questions about a place in it. All of them take what was given with `set_text`, saved
 or not.
 

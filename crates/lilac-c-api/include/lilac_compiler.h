@@ -24,8 +24,9 @@
  *     "reportChecks": true                a notification `lilac/checked` after each
  *                                         check, behind the problems it found.
  *                                         Its `changes` counts the notifications of
- *                                         changes (`didOpen`, `didChange`, `didClose`
- *                                         and `didChangeWatchedFiles`) that the check
+ *                                         changes (`didOpen`, `didChange`, `didClose`,
+ *                                         `didChangeWatchedFiles` and `lilac/didEdit`)
+ *                                         that the check
  *                                         knew of, and its `current` is false when the
  *                                         workspace has seen more since.
  *                                         `failed` is there when the compiler made a
@@ -39,6 +40,10 @@
  *
  * The problems of a file come when they aren't those that came last, and with each new text
  * of an open file.
+ *
+ * The notification `lilac/didEdit` is `didChange` for one place, which is named by its bytes, so
+ * that nobody has to count lines: { "textDocument": { "uri": …, "version": … }, "start": 10, "end": 12,
+ * "text": … }.
  *
  * These requests are Lilac's own:
  *

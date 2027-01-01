@@ -994,6 +994,28 @@ impl Server {
         std::fs::read_to_string(roots::url_to_path(uri)?).ok()
     }
 
+    /// `lilac/didEdit`: `textDocument/didChange` for one place, by its bytes. So whoever sends it
+    /// needs to count no lines.
+    fn edit(&mut self, params: &serde_json::Value) {
+        let document = &params["textDocument"];
+        let uri = document["uri"]
+            .as_str()
+            .and_then(|uri| Url::parse(uri).ok());
+        let version = document["version"].as_i64();
+        let version = version.and_then(|version| i32::try_from(version).ok());
+        let byte = |name: &str| usize::try_from(params[name].as_u64()?).ok();
+
+        if let (Some(uri), Some(version), Some(start), Some(end), Some(text)) = (
+            uri,
+            version,
+            byte("start"),
+            byte("end"),
+            params["text"].as_str(),
+        ) {
+            self.documents.edit(&uri, version, (start, end), text);
+        }
+    }
+
     /// The replies to `lilac/change` and `lilac/rename` ([`crate::changing`]).
     fn change_response(&mut self, request: &Request) -> serde_json::Value {
         let is_current = self.compiled == Some(self.generation);
@@ -1342,6 +1364,10 @@ impl Server {
                     self.documents.change(&params);
                     self.touch();
                 }
+            }
+            "lilac/didEdit" => {
+                self.edit(&notification.params);
+                self.touch();
             }
             "textDocument/didClose" => {
                 if let Ok(params) =
