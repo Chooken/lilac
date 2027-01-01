@@ -18,3 +18,6 @@ docs/errors/*.md text eol=lf
 
 # A save from the first day of `Standard.Archive`.
 *.archive binary
+
+# Programs with what the compiler says about them, where a line break may matter.
+tests/cases/** -text
