@@ -243,6 +243,13 @@ same type:
 Scores: alias Map[String, List[Int]]
 ```
 
+An alias can be generic too. Each use says what to put in, so `Grid[Int, 8]` is
+eight arrays of eight `Int`s:
+
+```lilac
+Grid[T, SIZE: Int]: alias Array[Array[T, SIZE], SIZE]
+```
+
 ## Hooks
 
 A **hook** is a function with a special `@name` that the language calls for

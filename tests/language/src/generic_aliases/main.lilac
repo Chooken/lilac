@@ -1,0 +1,76 @@
+// An alias with generic parameters names a type for each list of arguments: the same type that is
+// written out elsewhere, with its statics, literals and hooks.
+
+using Transcript
+
+Pair[A, B]: structure {
+    first: A
+    second: B
+
+    of: function (first: A, second: B) Pair[A, B] => Pair[A, B] { first = first, second = second }
+
+    second_of: function (self: readonly Pair[A, B]) B => self.second
+}
+
+Both[T]: alias Pair[T, T]
+Swapped[A, B]: alias Pair[B, A]
+Same[T]: alias T
+Nested[T]: alias Both[Both[T]]
+Change[T]: alias function (value: T) T
+Cells[T, COUNT: @bit8]: alias @array(T, COUNT)
+Square[T, SIZE: @bit8]: alias Cells[Cells[T, SIZE], SIZE]
+Words: alias Both[@bit32]
+
+// It counts for `Both[@bit8]` too.
+@add: function (left: Pair[@bit8, @bit8], right: Pair[@bit8, @bit8]) Both[@bit8] =>
+    Both[@bit8] {
+        first = @i_add_8(left.first, right.first)
+        second = @i_add_8(left.second, right.second)
+    }
+
+double: function (value: @bit32) @bit32 => @i_add_32(value, value)
+
+changed[T]: function (change: ref Change[T], value: T) result: T {
+    result = change(value)
+}
+
+last_of[T]: function (pair: Both[T]) last: T {
+    last = pair.second
+}
+
+check: function (ok: @bit8, code: @bit32) nothing {
+    if ok == 0x0 {
+        Transcript.fail_with(code)
+    }
+}
+
+program: function () nothing {
+    both: Both[@bit8] = Pair[@bit8, @bit8] { first = 0x1, second = 0x2 }
+    made: Both[@bit8].of(0x3, 0x4)
+    sum: Pair[@bit8, @bit8] = both + made
+    check(sum.second == 0x6, 0x1)
+    check(made.second_of() == 0x4, 0x2)
+
+    swapped: Swapped[@bit8, @bit32] = Pair[@bit32, @bit8].of(0x5, 0x6)
+    check(@size_of(Swapped[@bit8, @bit32]) == @size_of(Pair[@bit32, @bit8]), 0x3)
+    check(swapped.second == 0x6, 0x4)
+
+    same: Same[@bit8] = made.first
+    check(same == 0x3, 0x5)
+
+    nested: Nested[@bit8] = Nested[@bit8] { first = both, second = made }
+    check(nested.second.first == 0x3, 0x6)
+
+    check(changed[@bit32](ref double, 0x15) == 0x2A, 0x7)
+    check(last_of(made) == 0x4, 0x8)
+    check(@size_of(Square[@bit16, 3]) == 0x12, 0x9)
+
+    words: Words = Both[@bit32].of(0x7, 0x8)
+    check(words.first == 0x7, 0xA)
+    print_line("ok")
+}
+
+test "generic_aliases" {
+    program()
+    Transcript.expect_printed("ok\n")
+}

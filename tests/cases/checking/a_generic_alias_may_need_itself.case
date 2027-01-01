@@ -1,0 +1,32 @@
+# With a larger argument each time it would never end, so what it is given does not matter.
+
+#### test.lilac
+Box[T]: structure {
+    value: T
+}
+
+Own[T]: alias Box[Own[Box[T]]]
+
+One[T]: alias Other[T]
+Other[T]: alias One[T]
+
+main: function () nothing {}
+
+#### fails: check test.lilac
+error[E074]: alias `Own` refers to itself
+ --> test.lilac:5:19
+  |
+5 | Own[T]: alias Box[Own[Box[T]]]
+  |                   ^^^ `Own` is needed to know what `Own` names
+
+error[E074]: alias `One` refers to itself
+ --> test.lilac:8:17
+  |
+7 | One[T]: alias Other[T]
+  | --- declared here
+8 | Other[T]: alias One[T]
+  |                 ^^^ `One` is needed to know what `One` names
+  |
+  = note: the aliases name each other: `One` → `Other` → `One`
+
+error: aborting due to 2 previous errors

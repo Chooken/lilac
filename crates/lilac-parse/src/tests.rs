@@ -2120,7 +2120,7 @@ fn aliases_parse() {
         .map(|item| item.name.as_str())
         .collect();
     assert_eq!(names, ["Format", "Bytes", "Callback"]);
-    let ItemKind::Alias { ty } = &program.items[1].kind else {
+    let ItemKind::Alias { ty, .. } = &program.items[1].kind else {
         panic!("expected an alias, got {:?}", program.items[1].kind);
     };
     let TypeShape::Named { name, args } = &ty.shape else {
@@ -2128,7 +2128,7 @@ fn aliases_parse() {
     };
     assert_eq!(name, "List");
     assert_eq!(args.len(), 1);
-    let ItemKind::Alias { ty } = &program.items[2].kind else {
+    let ItemKind::Alias { ty, .. } = &program.items[2].kind else {
         panic!("expected an alias");
     };
     assert!(matches!(ty.shape, TypeShape::Function(_)));
@@ -2137,7 +2137,7 @@ fn aliases_parse() {
 #[test]
 fn bad_aliases_are_e001_and_parsing_goes_on() {
     for src in [
-        "Thing[T]: alias @bit8\nmain: function () nothing {}\n",
+        "@condition[T]: alias @bit8\nmain: function () nothing {}\n",
         "Thing: alias ref @bit8\nmain: function () nothing {}\n",
         "@thing: alias @bit8\nmain: function () nothing {}\n",
     ] {

@@ -204,6 +204,11 @@ impl Parser {
                         generic_spans,
                         generic_types,
                         ..
+                    }
+                    | ItemKind::Alias {
+                        generic_spans,
+                        generic_types,
+                        ..
                     },
                 ..
             }) => {
@@ -350,9 +355,7 @@ impl Parser {
             TokenKind::KwExtern | TokenKind::KwExport => {
                 self.parse_extern_rest(diags, &kind_token, generic_params)?
             }
-            TokenKind::KwAlias => {
-                self.parse_alias_rest(diags, &name, name_span, &generic_params)?
-            }
+            TokenKind::KwAlias => self.parse_alias_rest(diags, &name, name_span, generic_params)?,
             TokenKind::KwStructure => {
                 let members = self.parse_object_members(diags)?;
                 return Ok(Item {
@@ -435,7 +438,7 @@ impl Parser {
         }
     }
 
-    /// The type after `name: alias`. An alias is not generic, is not a
+    /// The type after `name: alias`. An alias is not a
     /// hook (but `@condition`, which names the type of conditions), and
     /// names a type rather than a reference: `ref` goes where the alias is
     /// used.
@@ -444,7 +447,7 @@ impl Parser {
         diags: &mut lilac_error::Diags,
         name: &str,
         name_span: Span,
-        generic_params: &[String],
+        generic_params: Vec<String>,
     ) -> Result<ItemKind, ErrorGuaranteed> {
         // The type is read first, so the next item parses after an error.
         let ty = self.parse_type(diags);
@@ -452,11 +455,11 @@ impl Parser {
         if name.starts_with('@') && name != "@condition" {
             return Err(self.err(diags, name_span, "a hook is a function, not an alias"));
         }
-        if !generic_params.is_empty() {
+        if name.starts_with('@') && !generic_params.is_empty() {
             return Err(self.err(
                 diags,
                 name_span,
-                "an alias takes no generic parameters; it may name an instance (`alias List[@bit8]`)",
+                "the type of conditions is one type, so `@condition` takes no generic parameters",
             ));
         }
         if ty.is_ref {
@@ -466,7 +469,12 @@ impl Parser {
                 "an alias names a type, not a reference; write `ref` where the alias is used",
             ));
         }
-        Ok(ItemKind::Alias { ty })
+        Ok(ItemKind::Alias {
+            ty,
+            generic_params,
+            generic_spans: Vec::new(),
+            generic_types: Vec::new(),
+        })
     }
 
     /// What follows `name: either` (or `name: tagless either`): the tag

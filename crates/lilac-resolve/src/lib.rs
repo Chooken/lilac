@@ -1183,6 +1183,7 @@ impl Collector<'_> {
     }
 
     /// Collects one item (and its members); `None` for non-definitions.
+    #[allow(clippy::too_many_lines)]
     fn item(&mut self, item: &Item, vis: Visibility, parent: Option<DefId>) -> Option<DefId> {
         let kind = match &item.kind {
             ItemKind::Func(decl)
@@ -1207,7 +1208,7 @@ impl Collector<'_> {
                 tag_type: tag_type.clone(),
                 body: TypeBody::default(),
             },
-            ItemKind::Alias { ty } => DefKind::Alias(ty.clone()),
+            ItemKind::Alias { ty, .. } => DefKind::Alias(ty.clone()),
             ItemKind::Field { ty } => DefKind::Field(ty.clone()),
             ItemKind::Const { ty, value } => DefKind::Const {
                 ty: ty.clone(),
@@ -1243,6 +1244,12 @@ impl Collector<'_> {
             ..
         }
         | ItemKind::Enum {
+            generic_params,
+            generic_spans,
+            generic_types,
+            ..
+        }
+        | ItemKind::Alias {
             generic_params,
             generic_spans,
             generic_types,

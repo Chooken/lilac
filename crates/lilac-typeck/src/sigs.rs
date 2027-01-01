@@ -159,14 +159,7 @@ impl Checker<'_> {
                 .collect();
             // It is resolved once for every instance.
             if let Some(span) = c.lengths.open.take() {
-                c.diags.emit(
-                    Diagnostic::error(
-                        codes::E093,
-                        "a signature cannot work out a value from a generic parameter",
-                    )
-                    .label(span, true, "only a parameter's name can stand here")
-                    .help("take the result as a generic parameter of its own"),
-                );
+                c.worked_out_value(span, "a signature");
                 return None;
             }
             for (out, ty) in decl

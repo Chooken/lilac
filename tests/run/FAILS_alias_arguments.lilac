@@ -1,5 +1,5 @@
 // expect-error: E044
-// An alias is not generic: it takes no arguments where it is used.
+// An alias without generic parameters takes no arguments where it is used.
 
 Holder[T]: structure {
     value: T

@@ -243,14 +243,20 @@ impl Checker<'_> {
         args: &[AstType],
         bare_function: bool,
     ) -> TypeRef {
-        if !args.is_empty() {
-            self.arity_error(ty, name, Some(def), args.len());
+        if args.len() != self.res.def(def).generic_params.len() {
+            self.arity_error(ty.span, name, Some(def), args.len());
             return TypeRef::ERROR;
         }
+        let Some(args) = self.argument_list(def, args) else {
+            return TypeRef::ERROR;
+        };
         // The alias's own error was reported at its declaration.
-        let target = self.alias_type(def, ty.name_span);
+        let mut target = self.alias_type(def, ty.name_span);
         if target.is_error() {
             return TypeRef::ERROR;
+        }
+        if !args.is_empty() {
+            target = self.types.substitute(target, &args);
         }
         if target.is_ref && ty.is_ref {
             self.diags.emit(
@@ -311,7 +317,7 @@ impl Checker<'_> {
         }
         if let Some(index) = self.env.param(name) {
             if !args.is_empty() {
-                self.arity_error(ty, name, None, args.len());
+                self.arity_error(ty.span, name, None, args.len());
                 return TypeRef::ERROR;
             }
             return TypeRef {
@@ -321,7 +327,7 @@ impl Checker<'_> {
         }
         if let Some(id) = self.types.builtin(name) {
             if !args.is_empty() {
-                self.arity_error(ty, name, None, args.len());
+                self.arity_error(ty.span, name, None, args.len());
                 return TypeRef::ERROR;
             }
             if name == "unknown" && !ty.is_ref {
@@ -360,22 +366,29 @@ impl Checker<'_> {
             return TypeRef::ERROR;
         };
         self.record_use(name_span, def);
-        let declared = self.res.def(def).generic_params.len();
-        if args.len() != declared {
-            self.arity_error(ty, name, Some(def), args.len());
+        if args.len() != self.res.def(def).generic_params.len() {
+            self.arity_error(ty.span, name, Some(def), args.len());
             return TypeRef::ERROR;
         }
-        let mut resolved_args = Vec::with_capacity(declared);
-        for (position, arg) in args.iter().enumerate() {
-            let resolved = self.argument_syntax(def, position, arg);
-            if resolved.is_error() {
-                return TypeRef::ERROR;
-            }
-            resolved_args.push(resolved);
-        }
+        let Some(resolved_args) = self.argument_list(def, args) else {
+            return TypeRef::ERROR;
+        };
         let mut resolved = self.type_of_def(def, resolved_args);
         resolved.is_ref = ty.is_ref;
         resolved
+    }
+
+    /// The types of `args`, which are given to `def`; `None` after an error.
+    fn argument_list(&mut self, def: DefId, args: &[AstType]) -> Option<Vec<TypeRef>> {
+        let mut resolved = Vec::with_capacity(args.len());
+        for (position, arg) in args.iter().enumerate() {
+            let arg = self.argument_syntax(def, position, arg);
+            if arg.is_error() {
+                return None;
+            }
+            resolved.push(arg);
+        }
+        Some(resolved)
     }
 
     /// Whether `name` is a generic parameter of the type being checked that
@@ -405,7 +418,7 @@ impl Checker<'_> {
     }
 
     /// `E044` for a type applied to the wrong number of arguments.
-    fn arity_error(&mut self, ty: &AstType, name: &str, def: Option<DefId>, found: usize) {
+    pub(crate) fn arity_error(&mut self, span: Span, name: &str, def: Option<DefId>, found: usize) {
         let declared = def.map_or_else(Vec::new, |def| self.res.def(def).generic_params.clone());
         let noun = if declared.len() == 1 {
             "argument"
@@ -417,7 +430,7 @@ impl Checker<'_> {
             format!("wrong number of generic arguments for `{name}`"),
         )
         .label(
-            ty.span,
+            span,
             true,
             format!("expected {} generic {noun}, found {found}", declared.len()),
         );
@@ -950,8 +963,9 @@ impl Checker<'_> {
                 // type too large (`E067`) is still reported.
                 DefKind::Alias(_) => {
                     let span = def.span;
+                    let is_generic = !def.generic_params.is_empty();
                     let ty = self.alias_type(id, def.name_span);
-                    if !ty.is_error() {
+                    if !ty.is_error() && !is_generic {
                         let env = self.env_of(id, Vec::new(), None);
                         let _ = self.with_env(env, |c| c.ensure_type(ty, span));
                     }

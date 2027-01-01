@@ -358,7 +358,8 @@ impl Checker<'_> {
             .res
             .ids()
             .map(|id| self.res.def(id))
-            .filter(|def| def.is_type() && def.generic_types.iter().any(Option::is_some))
+            .filter(|def| def.is_type() || matches!(def.kind, DefKind::Alias(_)))
+            .filter(|def| def.generic_types.iter().any(Option::is_some))
             .map(|def| def.name.clone())
             .collect();
         loop {

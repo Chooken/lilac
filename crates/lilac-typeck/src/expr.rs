@@ -857,7 +857,7 @@ impl Checker<'_> {
                     Ok(Some(def)) if self.res.def(def).is_type() => def,
                     Ok(Some(def)) if matches!(self.res.def(def).kind, DefKind::Alias(_)) => {
                         self.record_use(path_tail(*span, name), def);
-                        let ty = self.alias_type(def, *span);
+                        let ty = self.plain_alias_type(def, name, *span);
                         if ty.is_error() {
                             // Reported at the alias.
                             return Some(Err(self.diags.already_reported()));
@@ -2382,7 +2382,7 @@ impl Checker<'_> {
                     let tail = path_tail(ty.name_span, name);
                     self.record_use(tail, def);
                     self.record_semantic(tail, SemanticKind::UserType);
-                    let target = self.alias_type(def, ty.name_span);
+                    let target = self.plain_alias_type(def, name, ty.name_span);
                     if target.is_error() || self.ensure_type(target, span).is_err() {
                         return self.struct_lit_failed(fcx, fields, span);
                     }

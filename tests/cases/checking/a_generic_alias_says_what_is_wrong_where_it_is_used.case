@@ -1,0 +1,27 @@
+# What it names may be no type at all for some arguments.
+
+#### test.lilac
+Box[T]: structure {
+    value: T
+}
+
+Lanes[T]: alias @vector(T, 4)
+
+right: function (lanes: Lanes[@bit32]) nothing {}
+
+Row: structure {
+    cells: Lanes[Box[@bit8]]
+}
+
+main: function () nothing {}
+
+#### fails: check test.lilac
+error[E107]: a vector cannot have lanes of `Box[@bit8]`
+  --> test.lilac:10:12
+   |
+10 |     cells: Lanes[Box[@bit8]]
+   |            ^^^^^^^^^^^^^^^^^ not a lane's type
+   |
+   = help: a lane is a `@bit8`, `@bit16`, `@bit32`, `@bit64`, `@fbit32` or `@fbit64`
+
+error: aborting due to 1 previous error

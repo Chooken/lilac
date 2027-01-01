@@ -776,6 +776,43 @@ fn aliases_hover_navigate_and_rename() {
     handle.join().expect("server thread");
 }
 
+/// A generic alias is shown with its parameters, and each use of it is one.
+#[test]
+fn generic_aliases_hover_and_rename() {
+    let text = "\
+Pair[A, B]: structure {
+    first: A
+    second: B
+}
+Both[T]: alias Pair[T, T]
+main: function () nothing {
+    here: Both[@bit8] = Both[@bit8] { first = 0x1, second = 0x2 }
+}
+";
+    let (client, handle) = start_server();
+    initialize(&client, serde_json::json!({ "capabilities": {} }));
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    did_open(&client, &uri, text);
+    let published = publish_for(&client, &uri);
+    let is_hint = |severity| severity == Some(lsp_types::DiagnosticSeverity::HINT);
+    let mut said = published.diagnostics.iter();
+    assert!(said.all(|one| is_hint(one.severity)), "{published:?}");
+
+    let use_site = at(text, "here: Both", 0, 7);
+    let hover = request(&client, "textDocument/hover", position(&uri, use_site)).expect("hover");
+    let hover = hover.to_string();
+    assert!(hover.contains("Both[T]: alias Pair[T, T]"), "{hover}");
+
+    let uses = [0, 1, 2].map(|one| at(text, "Both", one, 0));
+    assert_eq!(
+        starts(&references(&client, &uri, use_site, true)),
+        uses.to_vec()
+    );
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 /// `ref f` and `ref Type.method` are uses of the function (references,
 /// rename), and a called function-reference field is a use of the field
 /// (hover, references).

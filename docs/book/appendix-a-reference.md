@@ -46,6 +46,7 @@ Name: either { Plain  WithValue: Type ... }     // an either
 Name: either(Uint32) { QUIT = 0x100  NEXT }     // an either with C's tag numbers
 Name: tagless either { a: A  b: B }             // a C union: payloads as fields
 Name: alias Type                                // another name for a type
+Name[T]: alias Type                             // one for each T
 name: function (a: A, b: ref B) out: C { ... }  // a function, outs named
 name: function (a: readonly A) nothing { ... }  // a function that only reads `a`
 name: function (a: A) C => expression           // a one-expression function

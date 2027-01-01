@@ -1,0 +1,65 @@
+# Nothing is guessed for it, in a type or in a value.
+
+#### test.lilac
+Box[T]: structure {
+    value: T
+
+    new: function (value: T) Box[T] => Box[T] { value = value }
+}
+
+Two[T]: alias @array(T, 2)
+Boxed[T]: alias Box[T]
+
+take: function (few: Two, many: Two[@bit8, @bit8], held: Two[ref @bit8]) nothing {}
+
+main: function () nothing {
+    Boxed.new(0x1)
+    literal: Two[@bit8] = Two { 0x1, 0x2 }
+}
+
+#### fails: check test.lilac
+error[E044]: wrong number of generic arguments for `Two`
+  --> test.lilac:10:22
+   |
+ 7 | Two[T]: alias @array(T, 2)
+   | -------------------------- declared with `[T]`
+...
+10 | take: function (few: Two, many: Two[@bit8, @bit8], held: Two[ref @bit8]) nothing {}
+   |                      ^^^ expected 1 generic argument, found 0
+
+error[E044]: wrong number of generic arguments for `Two`
+  --> test.lilac:10:33
+   |
+ 7 | Two[T]: alias @array(T, 2)
+   | -------------------------- declared with `[T]`
+...
+10 | take: function (few: Two, many: Two[@bit8, @bit8], held: Two[ref @bit8]) nothing {}
+   |                                 ^^^^^^^^^^^^^^^^^ expected 1 generic argument, found 2
+
+error[E087]: a generic argument cannot be a reference, found `ref @bit8`
+  --> test.lilac:10:62
+   |
+10 | take: function (few: Two, many: Two[@bit8, @bit8], held: Two[ref @bit8]) nothing {}
+   |                                                              ^^^^^^^^^ a reference
+   |
+   = help: wrap it in a structure with a `ref` field, or own the value through `Shared`
+
+error[E044]: wrong number of generic arguments for `Boxed`
+  --> test.lilac:13:5
+   |
+ 8 | Boxed[T]: alias Box[T]
+   | ---------------------- declared with `[T]`
+...
+13 |     Boxed.new(0x1)
+   |     ^^^^^ expected 1 generic argument, found 0
+
+error[E044]: wrong number of generic arguments for `Two`
+  --> test.lilac:14:27
+   |
+ 7 | Two[T]: alias @array(T, 2)
+   | -------------------------- declared with `[T]`
+...
+14 |     literal: Two[@bit8] = Two { 0x1, 0x2 }
+   |                           ^^^ expected 1 generic argument, found 0
+
+error: aborting due to 5 previous errors

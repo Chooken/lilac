@@ -3942,6 +3942,12 @@ in the end was far from the mistake. [Its plan](nan-checks-plan.md) has the rese
 - **`tools/profile`** reads its options with it, and the book's search tool does.
 - **Not reached:** 38 KiB, which was the goal for what it adds to a program. It is 60 KiB in Release-Small and 78 in Release.
 
+## Generic aliases
+
+`Grid[T, SIZE: Int]: alias Array[Array[T, SIZE], SIZE]` (2027-01-01, asked for while the compiler is written again). It is found out once, as a
+signature is, and each use puts its arguments in (`Checker::resolve_alias_use`), so an alias is still only another name. All arguments are
+written, `N * 2` can't be worked out in one (`E093`), and messages show the type, never the alias's name.
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

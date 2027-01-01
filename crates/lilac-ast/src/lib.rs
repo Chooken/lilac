@@ -92,6 +92,13 @@ pub enum ItemKind {
     Alias {
         /// The type it names (never `ref`).
         ty: Type,
+        /// Generic parameters (`Pair[T]: alias Both[T, T]`).
+        generic_params: Vec<String>,
+        /// Each generic parameter's name span, in order.
+        generic_spans: Vec<Span>,
+        /// For each generic parameter that takes a value, the type of that
+        /// (`Int` in `[N: Int]`).
+        generic_types: Vec<Option<Type>>,
     },
     /// `using Standard` (folder import, non-transitive), or `using *.C`
     /// (relative to the importing file's own namespace).

@@ -2169,9 +2169,13 @@ Callback: alias function (Event) nothing
   (inside a type body it is `E036`), namespaced and visible like any item
   (`private { }`, `using`), and its name clashes like one (`E020`). It is
   not a value (`E021`).
-* It is **not generic**: `Name[T]: alias …` is a syntax error (`E001`),
-  but it may name an instance. Generic arguments on an alias where it is
-  used, and a generic type named without its arguments, are `E044`.
+* It may be **generic**: `Name[T, N: Int]: alias …` names a type for each
+  list of arguments, and each use gives all of them (`Grid[Int, 8]`,
+  `Both[Int].of(1, 2)`, `Both[Int] { … }`), as `E044` says of any other
+  count. What it names is found out once, for all arguments: a parameter
+  may stand there, but nothing worked out from one (`N * 2` is `E093`).
+  Messages show the type that a generic alias stands for, never its name.
+  `@condition` takes no parameters (`E001`).
 * It names a type, never a reference: `Name: alias ref T` is `E001`;
   write `ref Name` where it is used. `unknown` lives only behind a `ref`,
   so `alias unknown` is `E023`. A function type also lives only behind
