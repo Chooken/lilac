@@ -17,7 +17,7 @@ use lilac_ty::{Builtin, ConstValue, TypeId, TypeKind, TypeRef};
 
 use crate::lengths::{Constant, Place};
 use crate::paths::path_expr;
-use crate::sigs::{CONVERSION_HOOK, NEGATE_HOOK};
+use crate::sigs::CONVERSION_HOOK;
 use crate::{Checker, Env};
 
 /// Where the numbers of parameters nothing replaces start, past any that a
@@ -413,7 +413,7 @@ impl Checker<'_> {
         let width = self.integer_width(TypeRef::value(ty));
         if let Some((width, bits)) = width.zip(value.integer()) {
             // A type of numbers below zero can be negated.
-            let is_signed = self.decls.hooks.taking(NEGATE_HOOK, 0, ty).next().is_some();
+            let is_signed = self.can_negate(ty);
             let unused = u64::BITS - width;
             return if is_signed {
                 ((bits << unused).cast_signed() >> unused).to_string()

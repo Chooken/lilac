@@ -550,7 +550,7 @@ impl Checker<'_> {
     }
 
     /// Whether `ty` has a `@negate` hook (taking it by value or by `ref`).
-    fn can_negate(&self, ty: TypeId) -> bool {
+    pub(crate) fn can_negate(&self, ty: TypeId) -> bool {
         let mut hooks = self.decls.hooks.taking(NEGATE_HOOK, 0, ty);
         hooks.any(|hook| hook.sig.params.len() == 1)
     }
