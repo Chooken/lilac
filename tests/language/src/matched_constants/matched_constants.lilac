@@ -1,0 +1,84 @@
+// A constant may be a `match` that captures. What it captures is the constant's own, so a function
+// that names it keeps its locals, and what is copied out of it is dropped once.
+
+using Standard
+using Standard.Memory
+using Transcript
+
+Color: either {
+    Red
+    Shade: Int
+    Name: Optional[Int]
+}
+
+Counted: structure {
+    number: Int
+
+    @on_copy: function (self) copy: Counted {
+        alive += 1
+        copy = Counted { number = self.number }
+    }
+
+    @on_drop: function (self) nothing {
+        alive -= 1
+    }
+}
+
+Holder: either {
+    None
+    One: Counted
+}
+
+alive: Int = 0
+
+SHADE: Color => .Shade(4)
+NAME: Color => .Name(.Some(9))
+
+NEXT: Int => match SHADE {
+    .Shade -> value: Int => value + 1
+} else 2
+
+TWICE: Int => match NAME {
+    .Name -> value: Optional[Int] => (match value {
+        .Some -> inner: Int => inner * 2
+    } else 1)
+} else 3
+
+counted: function (number: Int) made: Counted {
+    alive += 1
+    made = Counted { number = number }
+}
+
+HELD: Holder => .One(counted(7))
+
+TAKEN: Counted => match HELD {
+    .One -> value: Counted => value
+} else counted(1)
+
+PICKED: Counted => match HELD {
+    .One -> value: Counted => (if value.number == 8 then value else counted(2))
+} else counted(1)
+
+IN_GLOBAL: Int = TWICE + NEXT
+
+program: function () nothing {
+    first: Int = 100
+    second: Int = NEXT + first
+    third: Int = TWICE + second
+    print_line($"{first} {second} {third} {IN_GLOBAL}")
+
+    turn: Int = 0
+    loop if turn < 3 {
+        taken: Counted = TAKEN
+        picked: Counted = PICKED
+        print_line($"{taken.number} {picked.number} {alive}")
+        turn += 1
+    }
+
+    print_line($"{alive} left")
+}
+
+test "a constant's captures are its own and drop once" {
+    program()
+    Transcript.expect_printed("100 105 123 23\n7 2 2\n7 2 2\n7 2 2\n0 left\n")
+}

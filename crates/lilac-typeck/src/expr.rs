@@ -2766,7 +2766,11 @@ impl Checker<'_> {
         let mut hir = self.with_env(env, |c| {
             let mut fcx = FnCx::new(Span::dummy());
             let hir = c.check_expr(&mut fcx, &value, Some(ty.id));
-            c.coerce(hir, ty, value.span())
+            let hir = c.coerce(hir, ty, value.span());
+            if !fcx.locals.is_empty() {
+                c.wait_for_constant(def, fcx, hir.span);
+            }
+            hir
         });
         // Nobody can go by a value whose type is unknown. What is wrong in it was said.
         if ty.is_error() {

@@ -236,8 +236,9 @@ impl<'c, 'a> Builder<'c, 'a> {
         ty.is_ref && self.of.c.types.is_func(ty.id)
     }
 
+    /// Nothing says what type a local in a constant has, so it is taken for one.
     fn local_is_value(&self, at: usize, local: LocalId) -> bool {
-        self.is_value(self.of.funcs[at].locals[local.0 as usize].ty)
+        at == NOWHERE || self.is_value(self.of.funcs[at].locals[local.0 as usize].ty)
     }
 
     /// Out `out` of `expr` flows to `node`.

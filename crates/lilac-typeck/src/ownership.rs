@@ -6,9 +6,13 @@
 //! What it finds is reported as if it had run right after its body checked: a
 //! [`Waiting`] body remembers where its errors go.
 
-use lilac_hir::{FuncKey, HirFunc};
-use lilac_span::parallel;
+use lilac_hir::{
+    FuncKey, HirBlock, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirStmt, LocalId,
+};
+use lilac_resolve::DefId;
+use lilac_span::{parallel, Span};
 
+use crate::body::FnCx;
 use crate::places::Decided;
 use crate::sink::{has_error, Pending};
 use crate::{Checker, State};
@@ -38,6 +42,71 @@ impl Checker<'_> {
             diagnostics: self.diags.count(),
             failures: self.generics.failures.len(),
         });
+    }
+
+    /// Leaves the ownership of what the constant `def` captures for later.
+    pub(crate) fn wait_for_constant(&mut self, def: DefId, fcx: FnCx, span: Span) {
+        let frame = HirFunc {
+            key: FuncKey::plain(def),
+            params: Vec::new(),
+            returns: Vec::new(),
+            failure: None,
+            locals: fcx.locals,
+            body: None,
+            inline: true,
+            flags: Vec::new(),
+            slots: Vec::new(),
+            ruled_out: fcx.ruled_out,
+            span,
+        };
+        self.out.const_frames.insert(def, frame);
+        self.work.waiting_constants.push(def);
+    }
+
+    /// Runs the pass over the constants that wait, each as the `=>` function it would be.
+    fn decide_constants(&mut self) {
+        for def in std::mem::take(&mut self.work.waiting_constants) {
+            let Some(value) = self.out.consts.get(&def) else {
+                continue;
+            };
+            let mut is_wrong = false;
+            value.walk(&mut |expr| is_wrong |= matches!(expr.kind, HirExprKind::Poison));
+            if is_wrong {
+                continue;
+            }
+            let (value, ty, span) = (value.clone(), value.ty, value.span);
+            let Some(mut func) = self.out.const_frames.remove(&def) else {
+                continue;
+            };
+
+            let out = LocalId(u32::try_from(func.locals.len()).expect("few locals"));
+            func.locals.push(HirLocal {
+                name: String::new(),
+                ty,
+                span,
+            });
+            func.returns.push(out);
+            func.body = Some(HirBlock {
+                stmts: vec![HirStmt::Assign {
+                    place: HirExpr::new(ty, span, HirExprKind::Local(out)),
+                    value,
+                    old: HirOld::Full,
+                }],
+                span,
+            });
+
+            let decided = self.with_copy_rules(|rules, c| c.decide_places(&mut func, rules));
+            let held = self.keep_lent(&func.key, decided);
+            self.report(held);
+            let first = func
+                .body
+                .take()
+                .and_then(|body| body.stmts.into_iter().next());
+            if let Some(HirStmt::Assign { value, .. }) = first {
+                self.out.consts.insert(def, value);
+            }
+            self.out.const_frames.insert(def, func);
+        }
     }
 
     /// Adds `func` to the program. Gives its place.
@@ -72,6 +141,7 @@ impl Checker<'_> {
     /// Runs the pass over every body that waits, and settles each in the order
     /// they were checked.
     pub(crate) fn decide_ownership(&mut self) {
+        self.decide_constants();
         let waiting = std::mem::take(&mut self.work.waiting);
         if waiting.is_empty() {
             return;

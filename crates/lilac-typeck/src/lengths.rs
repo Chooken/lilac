@@ -283,10 +283,24 @@ impl Checker<'_> {
     /// length to be known first.
     pub(crate) fn check_used(&mut self, expr: &HirExpr) -> Option<DefId> {
         let mut seen = HashSet::default();
+        let mut compared = HashSet::default();
         let mut uses = Vec::new();
         collect_uses(expr, &mut uses);
         while let Some(used) = uses.pop() {
             match used {
+                Use::Parts(ty) => {
+                    for part in self.parts_of(ty) {
+                        if part.is_ref || !compared.insert(part.id) {
+                            continue;
+                        }
+                        if let Some(hook) = self.out.equality.get(&part.id) {
+                            uses.push(Use::Func(hook.key.clone()));
+                            uses.extend(hook.condition.clone().map(Use::Func));
+                        } else {
+                            uses.push(Use::Parts(part));
+                        }
+                    }
+                }
                 Use::Const(def) => {
                     if !seen.insert(FuncKey::plain(def)) {
                         continue;
@@ -496,6 +510,8 @@ enum Number {
 enum Use {
     Const(DefId),
     Func(FuncKey),
+    /// A type that is compared part by part, so by the `@eql` of each part that has one.
+    Parts(TypeRef),
 }
 
 fn collect_uses(expr: &HirExpr, uses: &mut Vec<Use>) {
@@ -513,6 +529,7 @@ fn push_use(expr: &HirExpr, uses: &mut Vec<Use>) {
             callee: HirCallee::Func(key),
             ..
         } => uses.push(Use::Func(key.clone())),
+        HirExprKind::PartsEq(left, _) => uses.push(Use::Parts(left.ty)),
         _ => {}
     }
 }

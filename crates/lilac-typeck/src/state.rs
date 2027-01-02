@@ -64,6 +64,8 @@ pub(crate) struct Worklist {
     pub front: usize,
     /// The checked bodies whose ownership is still to be settled.
     pub waiting: Vec<Waiting>,
+    /// The constants with captures, whose ownership is still to be settled.
+    pub waiting_constants: Vec<DefId>,
     /// Where each checked instance is in `out.funcs`.
     pub func_index: HashMap<FuncKey, usize>,
     /// Whether every hook is parked until something checked uses it, not

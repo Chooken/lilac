@@ -339,7 +339,20 @@ impl Lower<'_> {
             }
             HirExprKind::Format(format) => self.format_value(state, func, expr, format),
             HirExprKind::Const(def) => match self.hir.consts.get(def) {
-                Some(value) => self.value(state, func, value),
+                Some(value) => {
+                    let Some(own) = self.hir.const_frames.get(def) else {
+                        return self.value(state, func, value);
+                    };
+                    // What it captures has numbers of its own, which are others' in `func`.
+                    let places = std::mem::take(&mut state.places);
+                    for (_, flag) in &own.flags {
+                        let place = self.declare(state, own, *flag);
+                        state.emit(LirInst::Zero { place, span });
+                    }
+                    let value = self.value(state, own, value);
+                    state.places = places;
+                    value
+                }
                 None => lilac_error::bug!(span, "use of an unchecked constant"),
             },
             HirExprKind::SizeOf(ty) => {

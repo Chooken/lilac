@@ -104,6 +104,9 @@ pub struct HirProgram {
     pub funcs: Vec<HirFunc>,
     /// Checked module constants (lowering inlines them at each use).
     pub consts: HashMap<DefId, HirExpr>,
+    /// The locals in those that have any, what a `match` in one captures, and their drop flags: a
+    /// function with no body.
+    pub const_frames: HashMap<DefId, HirFunc>,
     /// Checked global variables.
     pub globals: HashMap<DefId, HirGlobal>,
     /// Layout of every concrete object/enum type that occurs in the program.

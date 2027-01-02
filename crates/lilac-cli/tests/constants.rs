@@ -106,6 +106,20 @@ const CASES: &[Case] = &[
     ),
     ("@bit8", "0x4", "0x9", "pick(Shape.Square(@extend_zero(A)))"),
     ("@bit8", "0x4", "0x9", "pick(Shape.None)"),
+    (
+        "@bit8",
+        "0x4",
+        "0x9",
+        "match Shape.Square(@extend_zero(A)) { .Square -> side: @bit64 => side } else 0x3",
+    ),
+    ("Int", "-7", "2", "match A { 2 => 0x1 -7 => 0x5 } else 0x3"),
+    // By the `@eql` of each part.
+    (
+        "Int64",
+        "-7",
+        "2",
+        "@extend_zero(ends(A, B) == ends(-7, B))",
+    ),
     // `Standard`'s operators, through their hooks.
     ("Int64", "-7", "2", "(A / B * 100 + A % B) as @bit64"),
     ("Int8", "100", "27", "(A + B) as Int64 as @bit64"),
@@ -163,6 +177,12 @@ Shape: either {
     Square: @bit64
 }
 
+Ends: structure {
+    from: Int64
+    to: Int64
+}
+
+ends: function (from: Int64, to: Int64) r: Ends => Ends { from = from, to = to }
 pair: function (a: @bit8, b: @bit8) r: Pair => Pair { first = @extend_zero(a), second = @extend_zero(b) }
 pick: function (s: Shape) r: @bit64 => match s {
     .Square -> side: @bit64 => @i_mul_64(side, side)
